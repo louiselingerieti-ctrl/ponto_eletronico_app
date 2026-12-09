@@ -30,6 +30,20 @@ class FakeRecordsServer {
   final created = <Map<String, Object?>>[];
   final cancelled = <String>[];
 
+  /// Alertas por e-mail (GET/PUT /v1/me/notification-preferences), no
+  /// formato do backend: o catálogo inteiro, inclusive o do RH e os obrigatórios.
+  final alerts = <Map<String, Object?>>[
+    {'kind': 'punch.receipt', 'label': 'Comprovante da batida', 'audience': 'employee', 'mandatory': false, 'scheduled': false, 'enabled': true},
+    {'kind': 'punch.code_used', 'label': 'Batida feita com o seu código', 'audience': 'employee', 'mandatory': true, 'scheduled': false, 'enabled': true},
+    {'kind': 'attendance.missed_entry', 'label': 'Esquecimento da entrada', 'audience': 'employee', 'mandatory': false, 'scheduled': true, 'enabled': false},
+    {'kind': 'adjustment.requested', 'label': 'Pedido de ajuste novo para decidir', 'audience': 'hr', 'mandatory': false, 'scheduled': false, 'enabled': true},
+    {'kind': 'adjustment.decided', 'label': 'Pedido de ajuste decidido', 'audience': 'employee', 'mandatory': false, 'scheduled': false, 'enabled': true},
+    {'kind': 'security.new_login', 'label': 'Entrada por um aparelho novo', 'audience': 'account', 'mandatory': true, 'scheduled': false, 'enabled': true},
+    {'kind': 'digest.daily', 'label': 'Resumo do dia para o RH', 'audience': 'hr', 'mandatory': false, 'scheduled': true, 'enabled': true},
+  ];
+  final alertPuts = <Map<String, Object?>>[];
+  (int, String)? alertPutError;
+
   static Map<String, Object?> punch(int n, String recordedAt, {String kind = 'entry', String status = 'confirmed', String source = 'app',
           String locationStatus = 'inside', String? areaName = 'Loja Centro', int? distanceM = 30, bool mock = false, int? nsr, String? workDate,
           String? method, Map<String, Object?>? review}) =>
@@ -121,7 +135,7 @@ class FakeRecordsServer {
         if (h != null) await h;
         if (r.headers['cookie'] != cookie) return _error(401, 'unauthenticated');
         if (r.headers['x-tenant-id'] != tenant) return _error(400, 'tenant_required');
-        if (r.method == 'POST' && r.headers['origin'] != 'https://api.exemplo.test') return _error(403, 'origin_not_allowed');
+        if (r.method != 'GET' && r.headers['origin'] != 'https://api.exemplo.test') return _error(403, 'origin_not_allowed');
         final f = failWith;
         if (f != null) return _error(f.$1, f.$2);
         final path = r.url.path;
@@ -157,6 +171,19 @@ class FakeRecordsServer {
           final a = adjustment(300 + created.length, workDate: b['workDate'] as String, reason: b['reason'] as String);
           adjustments.insert(0, a);
           return _json(a, 201);
+        }
+        if (path == '/v1/me/notification-preferences') {
+          if (r.method == 'GET') return _json({'items': alerts});
+          if (r.method == 'PUT') {
+            final e = alertPutError;
+            if (e != null) return _error(e.$1, e.$2);
+            final b = jsonDecode(r.body) as Map<String, Object?>;
+            alertPuts.add(b);
+            for (final i in (b['items'] as List).cast<Map<String, Object?>>()) {
+              alerts.firstWhere((a) => a['kind'] == i['kind'])['enabled'] = i['enabled'];
+            }
+            return _json({'items': alerts});
+          }
         }
         final cancel = RegExp(r'^/v1/attendance-adjustments/([0-9a-f-]+)/cancel$').firstMatch(path);
         if (r.method == 'POST' && cancel != null) {

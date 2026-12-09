@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../features/profile/email_alerts.dart' show EmailAlert;
 import '../../features/punch/punch_models.dart' show PunchKind, LocationVerdict;
 import '../../features/records/records_models.dart';
 import 'session_store.dart';
@@ -15,6 +16,7 @@ import 'session_store.dart';
 /// - GET  /v1/me/attendance-adjustments?employmentLinkId&limit&cursor
 /// - POST /v1/me/attendance-adjustments                  → 201
 /// - POST /v1/attendance-adjustments/{id}/cancel         → 200
+/// - GET/PUT /v1/me/notification-preferences ({items})  (alertas por e-mail)
 /// Todas levam `X-Tenant-Id`; as escritas, `Origin` igual à origem da API.
 ///
 /// Nunca registra (log) cookie ou corpo de resposta.
@@ -99,6 +101,7 @@ class BackendRecordsGateway implements RecordsGateway {
       'adjustment_punch_already_disregarded' => RecordsFailure.alreadyDisregarded,
       'adjustment_already_closed' => RecordsFailure.alreadyClosed,
       'company_inactive' => RecordsFailure.companyInactive,
+      'notification_kind_mandatory' => RecordsFailure.alertMandatory,
       _ => RecordsFailure.server,
     };
   }
@@ -195,6 +198,36 @@ class BackendRecordsGateway implements RecordsGateway {
   @override
   Future<Adjustment> cancelAdjustment(String tenantId, String adjustmentId) async =>
       _adjustment(await _post(tenantId, '/v1/attendance-adjustments/${Uri.encodeComponent(adjustmentId)}/cancel', null, 200));
+
+  // ---------------------------------------------------- alertas por e-mail
+
+  static const _alertsPath = '/v1/me/notification-preferences';
+
+  @override
+  Future<List<EmailAlert>> emailAlerts(String tenantId) async => _alerts(await _get(tenantId, _alertsPath));
+
+  @override
+  Future<List<EmailAlert>> updateEmailAlerts(String tenantId, Map<String, bool> changes) async {
+    final headers = await _headers(tenantId, write: true);
+    final body = jsonEncode({
+      'items': [for (final e in changes.entries) {'kind': e.key, 'enabled': e.value}]
+    });
+    return _alerts(_check(await _send(() => _client.put(_u(_alertsPath), headers: headers, body: body)), 200));
+  }
+
+  static List<EmailAlert> _alerts(Map<String, Object?> j) => [
+        for (final raw in _list(j['items']).map(_map))
+          if (raw['mandatory'] is bool && raw['enabled'] is bool)
+            EmailAlert(
+              kind: _str(raw, 'kind'),
+              label: _str(raw, 'label'),
+              audience: _str(raw, 'audience'),
+              mandatory: raw['mandatory'] as bool,
+              enabled: raw['enabled'] as bool,
+            )
+          else
+            throw const RecordsException(RecordsFailure.server),
+      ];
 
   // ------------------------------------------------------------- conversão
 

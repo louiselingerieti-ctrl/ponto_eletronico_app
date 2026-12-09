@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show immutable;
 
+import '../profile/email_alerts.dart' show EmailAlert;
 import '../punch/punch_models.dart' show PunchKind, LocationVerdict;
 
 /// O lado do PRÓPRIO colaborador no servidor (mesmas rotas do portal):
@@ -229,6 +230,7 @@ enum RecordsFailure {
   alreadyDisregarded('Essa batida já foi desconsiderada por outra solicitação aprovada.'),
   alreadyClosed('Esta solicitação já foi decidida ou cancelada. A lista foi atualizada.'),
   companyInactive('A empresa está desativada no sistema. Procure o RH.'),
+  alertMandatory('Este aviso é obrigatório e não pode ser desligado.'),
   server('O servidor não respondeu como esperado. Tente de novo em instantes.');
 
   const RecordsFailure(this.message);
@@ -258,4 +260,11 @@ abstract interface class RecordsGateway {
       {required String employmentLinkId, required String workDate, required String reason, required List<AdjustmentItemInput> items});
 
   Future<Adjustment> cancelAdjustment(String tenantId, String adjustmentId);
+
+  /// Alertas por e-mail da própria pessoa: o catálogo inteiro, como o
+  /// servidor devolve (a tela filtra o que a pessoa escolhe).
+  Future<List<EmailAlert>> emailAlerts(String tenantId);
+
+  /// Grava só os tipos mudados ({kind: enabled}); devolve o estado salvo.
+  Future<List<EmailAlert>> updateEmailAlerts(String tenantId, Map<String, bool> changes);
 }
