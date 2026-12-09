@@ -49,8 +49,14 @@ void main() {
   });
 
   test('endereço do servidor não fica fixo no código', () {
+    // Única exceção: o portal de produção como destino padrão do link de
+    // "Esqueci minha senha" (AppServices.defaultPortalUrl), quando o build
+    // não traz PORTAL_URL. A API continua só no build (API_BASE_URL).
+    const portalDefault = "Uri.parse('https://ponto.margemshop.com.br')";
     for (final f in files) {
-      expect(f.readAsStringSync().contains('margemshop'), isFalse, reason: rel(f));
+      var src = f.readAsStringSync();
+      if (rel(f).endsWith('lib/app/app_services.dart')) src = src.replaceFirst(portalDefault, '');
+      expect(src.contains('margemshop'), isFalse, reason: rel(f));
     }
   });
 

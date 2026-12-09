@@ -372,6 +372,38 @@ class BackendAuthGateway implements AuthGateway {
     return me;
   }
 
+  /// POST /v1/auth/request-password-reset {email, redirectTo}, sem cookie e
+  /// com `Origin` da API (checagem do Better Auth), como o portal. 200 vem
+  /// igual exista ou não a conta. RESET_PASSWORD_DISABLED = servidor sem
+  /// envio de e-mail configurado.
+  @override
+  Future<void> requestPasswordReset(String email, {required Uri redirectTo}) async {
+    final http.Response r;
+    try {
+      r = await _client
+          .post(
+            _u('/v1/auth/request-password-reset'),
+            headers: {
+              'content-type': 'application/json',
+              'accept': 'application/json',
+              'origin': _origin,
+            },
+            body: jsonEncode({'email': email.trim().toLowerCase(), 'redirectTo': redirectTo.toString()}),
+          )
+          .timeout(timeout);
+    } on TimeoutException {
+      throw const AuthException(AuthFailure.network);
+    } on http.ClientException {
+      throw const AuthException(AuthFailure.network);
+    }
+    if (r.statusCode == 200) return;
+    if (r.statusCode == 429) throw const AuthException(AuthFailure.resetRateLimited);
+    if ((_errorCode(r) ?? '').toUpperCase() == 'RESET_PASSWORD_DISABLED') {
+      throw const AuthException(AuthFailure.resetUnavailable);
+    }
+    throw const AuthException(AuthFailure.resetFailed);
+  }
+
   @override
   Future<void> signOut() async {
     final cookie = await _store.read();

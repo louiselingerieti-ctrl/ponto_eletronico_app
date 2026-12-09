@@ -9,6 +9,7 @@ import '../../shared/widgets/cdf_widgets.dart';
 import '../delivery/delivery_widgets.dart';
 import '../delivery/sync_page.dart';
 import '../permissions/permissions_page.dart';
+import 'email_alerts_page.dart';
 
 class ProfilePage extends StatelessWidget {
   const ProfilePage({super.key});
@@ -61,6 +62,13 @@ class ProfilePage extends StatelessWidget {
         title: 'Áreas autorizadas',
         subtitle: 'Onde você pode registrar o ponto',
         action: TextAction('Consultar áreas', onPressed: () => AppShell.of(context).openAreas()),
+      ),
+      SettingRow(
+        icon: Lucide.inbox,
+        title: 'Alertas por e-mail',
+        subtitle: 'O que chega no seu e-mail.',
+        action: TextAction('Escolher alertas',
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const EmailAlertsPage()))),
       ),
       _PortalRow(icon: Lucide.lockKeyhole, title: 'Alterar senha', subtitle: 'No portal, em Minha conta.', url: at('/conta')),
       _PortalRow(

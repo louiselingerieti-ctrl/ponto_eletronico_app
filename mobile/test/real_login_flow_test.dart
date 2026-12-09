@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:casa_futuro_colaborador/app/app.dart';
 import 'package:casa_futuro_colaborador/app/app_services.dart';
+import 'package:casa_futuro_colaborador/features/session/session_models.dart';
 import 'package:casa_futuro_colaborador/integration/backend/backend_auth_gateway.dart';
 import 'package:casa_futuro_colaborador/integration/backend/session_store.dart';
 import 'package:flutter/material.dart';
@@ -58,8 +61,83 @@ void main() {
   testWidgets('senha errada: mensagem clara e continua no login', (t) async {
     await pumpReal(t);
     await login(t, 'errada');
-    expect(find.text('E-mail ou senha incorretos.'), findsOneWidget);
+    expect(find.text('E-mail ou senha incorretos. Esqueceu a senha? Toque em Esqueci minha senha.'),
+        findsOneWidget);
     expect(find.text('Bom dia, Ana.'), findsNothing);
+  });
+
+  group('esqueci minha senha', () {
+    const sent = 'Se houver uma conta com este e-mail, enviamos um link para criar uma senha nova. '
+        'Ele vale por 1 hora. Abra o link (no celular ou no computador), crie a senha e volte aqui para entrar.';
+
+    Future<void> openReset(WidgetTester t, String typed) async {
+      await t.enterText(find.byType(TextFormField).first, typed);
+      await tapText(t, 'Esqueci minha senha');
+    }
+
+    testWidgets('link → tela com e-mail do login → enviar → mensagem neutra → voltar', (t) async {
+      final (_, fake, _) = await pumpReal(t);
+      await openReset(t, 'Pessoa@Exemplo.test');
+      expect(find.text('Recuperar seu acesso'), findsOneWidget);
+      final field = t.widget<TextFormField>(find.byType(TextFormField));
+      expect(field.controller!.text, 'Pessoa@Exemplo.test');
+
+      await tapText(t, 'Enviar link');
+      expect(find.text(sent), findsOneWidget);
+      final r = fake.requests.last;
+      expect(r.url.path, '/v1/auth/request-password-reset');
+      expect(jsonDecode(r.body), {
+        'email': 'pessoa@exemplo.test',
+        // Sem PORTAL_URL no build: o portal de produção.
+        'redirectTo': 'https://ponto.margemshop.com.br/redefinir-senha',
+      });
+
+      await tapText(t, 'Voltar para entrar');
+      expect(find.text('Recuperar seu acesso'), findsNothing);
+      expect(find.text('Entrar'), findsOneWidget);
+    });
+
+    testWidgets('usa o PORTAL_URL do build no link', (t) async {
+      final fake = FakeBackend();
+      final s = AppServices(
+        now: () => demoNow,
+        auth: BackendAuthGateway(
+            baseUrl: Uri.parse('https://api.exemplo.test'), store: MemorySessionStore(), client: fake.client),
+        portalUrl: Uri.parse('https://portal.exemplo.test'),
+      );
+      addTearDown(s.dispose);
+      expect(s.passwordResetRedirect.toString(), 'https://portal.exemplo.test/redefinir-senha');
+    });
+
+    testWidgets('e-mail inválido: aviso no campo e nada enviado', (t) async {
+      final (_, fake, _) = await pumpReal(t);
+      await openReset(t, 'sem-arroba');
+      await tapText(t, 'Enviar link');
+      expect(find.text('Informe um e-mail válido.'), findsOneWidget);
+      expect(fake.requests.where((r) => r.url.path == '/v1/auth/request-password-reset'), isEmpty);
+    });
+
+    testWidgets('erros: muitas tentativas, envio desligado, genérico', (t) async {
+      final (_, fake, _) = await pumpReal(t);
+      await openReset(t, 'pessoa@exemplo.test');
+
+      fake.resetStatus = 429;
+      await tapText(t, 'Enviar link');
+      expect(find.text('Muitas tentativas. Aguarde alguns minutos.'), findsOneWidget);
+
+      fake
+        ..resetStatus = 400
+        ..resetBody = '{"code":"RESET_PASSWORD_DISABLED"}';
+      await tapText(t, 'Enviar link');
+      expect(find.text('O envio de e-mail não está disponível agora. Fale com o RH.'), findsOneWidget);
+
+      fake
+        ..resetStatus = 500
+        ..resetBody = 'erro interno';
+      await tapText(t, 'Enviar link');
+      expect(find.text(AuthFailure.resetFailed.message), findsOneWidget);
+      expect(find.text(sent), findsNothing);
+    });
   });
 
   Future<void> fillNewPassword(WidgetTester t, String current, String next, String confirm) async {

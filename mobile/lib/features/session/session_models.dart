@@ -65,7 +65,8 @@ class Membership {
 /// Falhas de autenticação, já traduzidas para o que a tela precisa mostrar.
 /// Nunca carregam senha, cookie ou corpo da resposta.
 enum AuthFailure {
-  invalidCredentials('E-mail ou senha incorretos.'),
+  invalidCredentials(
+      'E-mail ou senha incorretos. Esqueceu a senha? Toque em Esqueci minha senha.'),
   accountInactive('Esta conta está desativada. Procure o RH.'),
   passwordChangeRequired(
       'Sua senha é temporária. Troque-a pelo portal da empresa antes de usar o app.'),
@@ -90,6 +91,9 @@ enum AuthFailure {
   weakPassword('A nova senha precisa ter de 12 a 128 caracteres.'),
   passwordChangeUnavailable(
       'Não foi possível trocar a senha pelo app agora. Tente pelo portal da empresa.'),
+  resetRateLimited('Muitas tentativas. Aguarde alguns minutos.'),
+  resetUnavailable('O envio de e-mail não está disponível agora. Fale com o RH.'),
+  resetFailed('Não foi possível enviar agora. Tente novamente em instantes.'),
   network('Sem conexão com o servidor. Verifique a internet e tente de novo.'),
   server('O servidor não respondeu como esperado. Tente de novo em instantes.');
 
@@ -139,6 +143,12 @@ abstract interface class AuthGateway {
   /// Troca a própria senha (ex.: senha temporária no primeiro acesso).
   /// Encerra as outras sessões da conta. Devolve a conta atualizada.
   Future<SessionUser> changePassword(String currentPassword, String newPassword);
+
+  /// "Esqueci minha senha": pede ao servidor o e-mail com o link (1 hora,
+  /// uso único) para a página [redirectTo] do portal. O servidor responde
+  /// igual exista ou não a conta. Falhas: network, resetRateLimited,
+  /// resetUnavailable, resetFailed.
+  Future<void> requestPasswordReset(String email, {required Uri redirectTo});
 
   /// Encerra a sessão no servidor (quando possível) e apaga do aparelho.
   Future<void> signOut();

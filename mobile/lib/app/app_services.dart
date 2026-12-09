@@ -31,6 +31,27 @@ class AppServices extends ChangeNotifier {
   /// verificação em duas etapas no Perfil. Opcional: sem ele, só o texto.
   final Uri? portalUrl;
 
+  /// Portal de produção: destino do link de "Esqueci minha senha" quando o
+  /// build não traz PORTAL_URL (o Perfil continua sem link nesse caso).
+  static final defaultPortalUrl = Uri.parse('https://ponto.margemshop.com.br');
+
+  /// Página do portal que o link do e-mail abre para criar a senha nova.
+  Uri get passwordResetRedirect {
+    final p = portalUrl ?? defaultPortalUrl;
+    return p.replace(path: '${p.path}/redefinir-senha');
+  }
+
+  /// "Esqueci minha senha". No modo real pede o e-mail ao servidor (lança
+  /// [AuthException]); na demonstração só simula o envio.
+  Future<void> requestPasswordReset(String email) async {
+    final a = auth;
+    if (a == null) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      return;
+    }
+    await a.requestPasswordReset(email, redirectTo: passwordResetRedirect);
+  }
+
   /// Histórico, comprovantes e solicitações do servidor. Só no modo real.
   final RecordsGateway? records;
 

@@ -56,6 +56,10 @@ class FakeBackend {
     });
   }
 
+  /// "Esqueci minha senha": status e corpo que o servidor falso devolve.
+  int resetStatus = 200;
+  String resetBody = '{"status":true}';
+
   /// Better Auth confia na origem do próprio baseURL; aqui, a da API falsa.
   String trustedOrigin = 'https://api.exemplo.test';
   bool get _originOk => requests.last.headers['origin'] == trustedOrigin;
@@ -151,6 +155,9 @@ class FakeBackend {
             return http.Response('{"token":"novo"}', 200, headers: {
               'set-cookie': '__Secure-ponto.session_token=$validToken; Max-Age=43200; Path=/; HttpOnly; Secure',
             });
+          case 'POST /v1/auth/request-password-reset':
+            if (!_originOk) return http.Response('{"code":"MISSING_OR_NULL_ORIGIN"}', 403);
+            return http.Response(resetBody, resetStatus);
           case 'POST /v1/auth/sign-out':
             if (!_originOk) return http.Response('{"code":"MISSING_OR_NULL_ORIGIN"}', 403);
             if (authed) validToken = null; // sessão encerrada no servidor
@@ -445,5 +452,58 @@ void main() {
       expect(e.toString().contains(segredo), isFalse);
       expect(e.failure.message.contains(segredo), isFalse);
     }
+  });
+
+  group('esqueci minha senha', () {
+    final redirect = Uri.parse('https://portal.exemplo.test/redefinir-senha');
+
+    test('POST com e-mail aparado e minúsculo, redirectTo, JSON e Origin da API', () async {
+      await gw.requestPasswordReset('  Pessoa.Teste@Exemplo.TEST ', redirectTo: redirect);
+      final r = fake.requests.single;
+      expect(r.method, 'POST');
+      expect(r.url.toString(), 'https://api.exemplo.test/v1/auth/request-password-reset');
+      expect(jsonDecode(r.body), {
+        'email': 'pessoa.teste@exemplo.test',
+        'redirectTo': 'https://portal.exemplo.test/redefinir-senha',
+      });
+      expect(r.headers['content-type'], startsWith('application/json'));
+      expect(r.headers['accept'], 'application/json');
+      expect(r.headers['origin'], 'https://api.exemplo.test');
+      expect(r.headers.containsKey('cookie'), isFalse);
+    });
+
+    Future<AuthFailure?> failureFor(int status, String body) async {
+      fake
+        ..resetStatus = status
+        ..resetBody = body;
+      try {
+        await gw.requestPasswordReset('pessoa@exemplo.test', redirectTo: redirect);
+        return null;
+      } on AuthException catch (e) {
+        return e.failure;
+      }
+    }
+
+    test('429: muitas tentativas', () async {
+      expect(await failureFor(429, '{"message":"Too many requests"}'), AuthFailure.resetRateLimited);
+    });
+
+    test('RESET_PASSWORD_DISABLED: envio indisponível', () async {
+      expect(await failureFor(400, '{"code":"RESET_PASSWORD_DISABLED","message":"Reset password is not enabled"}'),
+          AuthFailure.resetUnavailable);
+      expect(await failureFor(400, '{"error":{"code":"reset_password_disabled"}}'), AuthFailure.resetUnavailable);
+    });
+
+    test('outros erros: genérico', () async {
+      expect(await failureFor(500, 'x'), AuthFailure.resetFailed);
+      expect(await failureFor(400, '{"code":"INVALID_EMAIL"}'), AuthFailure.resetFailed);
+    });
+
+    test('sem rede: sem conexão', () async {
+      final off = BackendAuthGateway(
+          baseUrl: base, store: store, client: MockClient((_) async => throw http.ClientException('offline')));
+      await expectLater(off.requestPasswordReset('pessoa@exemplo.test', redirectTo: redirect),
+          throwsA(isA<AuthException>().having((e) => e.failure, 'failure', AuthFailure.network)));
+    });
   });
 }

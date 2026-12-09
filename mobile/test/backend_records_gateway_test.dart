@@ -168,4 +168,46 @@ void main() {
     store.value = null;
     expect(await failureOf(gw.adjustments(tenant, link)), RecordsFailure.sessionExpired);
   });
+
+  group('alertas por e-mail', () {
+    test('GET /v1/me/notification-preferences com X-Tenant-Id; lê o catálogo', () async {
+      final list = await gw.emailAlerts(tenant);
+      final req = server.requests.single;
+      expect(req.method, 'GET');
+      expect(req.url.path, '/v1/me/notification-preferences');
+      expect(req.headers['x-tenant-id'], tenant);
+      expect(list.length, server.alerts.length);
+      final receipt = list.first;
+      expect(receipt.kind, 'punch.receipt');
+      expect(receipt.label, 'Comprovante da batida');
+      expect(receipt.audience, 'employee');
+      expect(receipt.mandatory, isFalse);
+      expect(receipt.enabled, isTrue);
+    });
+
+    test('PUT com {items: [{kind, enabled}]}, X-Tenant-Id e Origin; devolve o estado salvo', () async {
+      final list = await gw.updateEmailAlerts(tenant, {'punch.receipt': false, 'attendance.missed_entry': true});
+      final req = server.requests.single;
+      expect(req.method, 'PUT');
+      expect(req.url.path, '/v1/me/notification-preferences');
+      expect(req.headers['x-tenant-id'], tenant);
+      expect(req.headers['origin'], 'https://api.exemplo.test');
+      expect(req.headers['content-type'], startsWith('application/json'));
+      expect(jsonDecode(req.body), {
+        'items': [
+          {'kind': 'punch.receipt', 'enabled': false},
+          {'kind': 'attendance.missed_entry', 'enabled': true},
+        ]
+      });
+      expect(list.firstWhere((a) => a.kind == 'punch.receipt').enabled, isFalse);
+    });
+
+    test('organização suspensa e aviso obrigatório', () async {
+      server.failWith = (403, 'tenant_suspended');
+      expect(await failureOf(gw.emailAlerts(tenant)), RecordsFailure.tenantSuspended);
+      server.failWith = null;
+      server.alertPutError = (400, 'notification_kind_mandatory');
+      expect(await failureOf(gw.updateEmailAlerts(tenant, {'punch.code_used': false})), RecordsFailure.alertMandatory);
+    });
+  });
 }
