@@ -42,6 +42,7 @@ class Membership {
     required this.tenantActive,
     required this.membershipActive,
     required this.roles,
+    this.tenantSuspended = false,
   });
 
   final String tenantId;
@@ -50,6 +51,9 @@ class Membership {
   final bool tenantActive;
   final bool membershipActive;
   final List<String> roles;
+
+  /// A organização foi suspensa pela plataforma (tenantStatus suspended).
+  final bool tenantSuspended;
 
   bool get usable => tenantActive && membershipActive;
 
@@ -78,6 +82,10 @@ enum AuthFailure {
       'O Google não liberou o login para este aplicativo. É um ajuste de configuração: avise quem administra o sistema e, por enquanto, entre com e-mail e senha.'),
   googleNotCompleted(
       'O login com Google não foi concluído. Se você escolheu uma conta e voltou para esta tela, o Google não liberou este aplicativo: entre com e-mail e senha e avise quem administra o sistema.'),
+  googleTwoFactor('Esta conta usa verificação em duas etapas: entre com e-mail e senha.'),
+  twoFactorInvalidCode('Código inválido. Confira e tente de novo.'),
+  twoFactorTooManyAttempts('Muitas tentativas com código errado. Entre de novo com e-mail e senha.'),
+  twoFactorExpired('O tempo para digitar o código acabou. Entre de novo com e-mail e senha.'),
   currentPasswordWrong('A senha temporária não confere.'),
   weakPassword('A nova senha precisa ter de 12 a 128 caracteres.'),
   passwordChangeUnavailable(
@@ -96,6 +104,14 @@ final class AuthException implements Exception {
   String toString() => 'AuthException(${failure.name})';
 }
 
+
+/// A senha conferiu, mas a conta tem verificação em duas etapas: falta o
+/// código do app autenticador (ou um código de reserva). Ainda não há sessão.
+final class TwoFactorRequired implements Exception {
+  const TwoFactorRequired();
+  @override
+  String toString() => 'TwoFactorRequired';
+}
 /// Porta de autenticação. Implementações:
 /// - `BackendAuthGateway` (lib/integration): backend real, sessão por cookie
 ///   (provisório até o backend aceitar token para o app — D-AUTH-1);
@@ -103,6 +119,13 @@ final class AuthException implements Exception {
 abstract interface class AuthGateway {
   /// Entra com e-mail e senha. A senha não é guardada em lugar nenhum.
   Future<SessionUser> signIn(String email, String password);
+
+  /// Conclui o login com verificação em duas etapas: código de 6 dígitos do
+  /// app autenticador. Só vale depois de [signIn] lançar [TwoFactorRequired].
+  Future<SessionUser> verifyTotp(String code);
+
+  /// O mesmo, com um código de reserva (cada um vale uma vez).
+  Future<SessionUser> verifyBackupCode(String code);
 
   /// Entra com o ID token que o Google emitiu no aparelho. O servidor confere
   /// a assinatura e só aceita conta JÁ cadastrada (não cria conta).
@@ -134,3 +157,6 @@ abstract interface class GoogleIdTokenSource {
   /// Esquece a conta escolhida, para o seletor aparecer de novo na próxima vez.
   Future<void> signOut();
 }
+
+/// Qual código o passo da verificação em duas etapas pede.
+enum TwoFactorMode { totp, backup }

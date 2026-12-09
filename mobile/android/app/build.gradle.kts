@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.demo.casa_futuro_colaborador"
+    namespace = "br.com.ponto.ponto_colaborador"
     // flutter_local_notifications 23 exige compilar com o SDK 37 ou mais novo.
     // Só muda contra qual SDK se compila; minSdk e targetSdk continuam os do Flutter.
     compileSdk = maxOf(flutter.compileSdkVersion, 37)
@@ -21,8 +21,9 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "dev.demo.casa_futuro_colaborador"
+        // Mesmo padrão do tablet (br.com.ponto.ponto_terminal). Trocar o ID faz o
+        // Android tratar como outro app: a versão demo precisa ser desinstalada.
+        applicationId = "br.com.ponto.ponto_colaborador"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

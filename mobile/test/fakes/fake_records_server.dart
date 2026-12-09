@@ -1,0 +1,171 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+/// Servidor FALSO das rotas do próprio colaborador (histórico, efeitos de
+/// ajustes, comprovante e solicitações), com o contrato do backend
+/// (punch.contracts.ts e adjustment.contracts.ts). Dados 100% fictícios.
+class FakeRecordsServer {
+  static const tenant = '00000000-0000-4000-8000-0000000000a1';
+  static const link = '00000000-0000-4000-8000-0000000000b1';
+  static String id(int n) => '00000000-0000-4000-8000-${n.toString().padLeft(12, '0')}';
+
+  final requests = <http.Request>[];
+  String cookie = '__Secure-ponto.session_token=tok.sig';
+
+  /// Erro forçado em todas as rotas (status, código).
+  (int, String)? failWith;
+  (int, String)? createError;
+
+  final punches = <Map<String, Object?>>[];
+  Map<String, Object?> effects = {'included': <Object>[], 'disregarded': <Object>[]};
+  final adjustments = <Map<String, Object?>>[];
+  /// Página seguinte (com cursor) da lista de solicitações.
+  final olderAdjustments = <Map<String, Object?>>[];
+
+  /// Segura as respostas até completar (para testar resposta atrasada).
+  Future<void>? hold;
+  String? nextCursor;
+  final created = <Map<String, Object?>>[];
+  final cancelled = <String>[];
+
+  static Map<String, Object?> punch(int n, String recordedAt, {String kind = 'entry', String status = 'confirmed', String source = 'app',
+          String locationStatus = 'inside', String? areaName = 'Loja Centro', int? distanceM = 30, bool mock = false, int? nsr, String? workDate,
+          String? method, Map<String, Object?>? review}) =>
+      {
+        'id': id(n),
+        'companyId': id(900),
+        'employmentLinkId': link,
+        'establishmentId': null,
+        'personName': 'Pessoa Exemplo',
+        'registrationCode': null,
+        'kind': kind,
+        'source': source,
+        'recordedAt': recordedAt,
+        'receivedAt': recordedAt,
+        'deviceId': null,
+        'clockQuality': null,
+        'workDate': workDate ?? recordedAt.substring(0, 10),
+        'status': status,
+        'confirmedAt': status == 'confirmed' ? recordedAt : null,
+        'faceDeadline': null,
+        'locationStatus': locationStatus,
+        'areaId': null,
+        'areaName': areaName,
+        'distanceM': distanceM,
+        'mockLocation': mock,
+        'location': null,
+        'canSeeEvidence': true,
+        'identificationMethod': method,
+        'hasPhoto': true,
+        'review': review,
+        'nsr': status == 'confirmed' ? (nsr ?? n) : null,
+      };
+
+  static Map<String, Object?> adjustment(int n, {String status = 'pending', String workDate = '2026-11-10', List<Map<String, Object?>>? items,
+          String reason = 'Esqueci de registrar a saída.', bool canCancel = true, String? decisionNote, bool byEmployee = true}) =>
+      {
+        'id': id(n),
+        'companyId': id(900),
+        'employmentLinkId': link,
+        'establishmentId': null,
+        'personName': 'Pessoa Exemplo',
+        'registrationCode': null,
+        'workDate': workDate,
+        'requestedEntry': null,
+        'requestedExit': null,
+        'items': items ??
+            [
+              {'id': id(n + 500), 'kind': 'include', 'at': '${workDate}T21:00:00.000Z', 'punchId': null}
+            ],
+        'createdByEmployee': byEmployee,
+        'appliedDirectly': false,
+        'reason': reason,
+        'status': status,
+        'decisionNote': decisionNote,
+        'createdBy': {'accountId': id(700), 'name': byEmployee ? 'Pessoa Exemplo' : 'Pessoa do RH'},
+        'decidedBy': status == 'pending' ? null : {'accountId': id(701), 'name': 'Pessoa do RH'},
+        'decidedAt': status == 'pending' ? null : '2026-11-11T13:00:00.000Z',
+        'createdAt': '2026-11-10T22:00:00.000Z',
+        'updatedAt': '2026-11-10T22:00:00.000Z',
+        'permissions': {'canDecide': false, 'canCancel': status == 'pending' && canCancel},
+      };
+
+  Map<String, Object?> receipt(String punchId) => {
+        'punchId': punchId,
+        'title': 'Comprovante de Registro de Ponto do Trabalhador',
+        'employer': {'name': 'Empresa Exemplo Ltda', 'cnpj': '11222333000181'},
+        'place': 'Loja Centro',
+        'employee': {'name': 'Pessoa Exemplo', 'cpf': '12345678909'},
+        'markedAt': '2026-11-11T11:01:00.000Z',
+        'markedAtLocal': '11/11/2026 08:01',
+        'timeZone': 'America/Sao_Paulo',
+        'kind': 'entry',
+        'nsr': 12,
+        'hash': 'a' * 64,
+        'collector': 'app',
+        'rep': {'type': 'REP-P', 'inpiRegistration': null},
+        'signed': false,
+      };
+
+  http.Response _json(Object body, [int status = 200]) =>
+      http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json; charset=utf-8'});
+  http.Response _error(int status, String code) => _json({
+        'error': {'code': code, 'message': 'x'}
+      }, status);
+
+  MockClient get client => MockClient((r) async {
+        requests.add(r);
+        final h = hold;
+        if (h != null) await h;
+        if (r.headers['cookie'] != cookie) return _error(401, 'unauthenticated');
+        if (r.headers['x-tenant-id'] != tenant) return _error(400, 'tenant_required');
+        if (r.method == 'POST' && r.headers['origin'] != 'https://api.exemplo.test') return _error(403, 'origin_not_allowed');
+        final f = failWith;
+        if (f != null) return _error(f.$1, f.$2);
+        final path = r.url.path;
+        final q = r.url.queryParameters;
+        if (r.method == 'GET' && path == '/v1/me/punches') {
+          final from = q['from']!, to = q['to']!;
+          return _json({
+            'items': [
+              for (final p in punches)
+                if ((p['workDate'] as String).compareTo(from) >= 0 && (p['workDate'] as String).compareTo(to) <= 0) p
+            ]
+          });
+        }
+        if (r.method == 'GET' && path == '/v1/me/attendance-effects') return _json(effects);
+        final receiptMatch = RegExp(r'^/v1/me/punches/([0-9a-f-]+)/receipt$').firstMatch(path);
+        if (r.method == 'GET' && receiptMatch != null) {
+          final p = punches.where((x) => x['id'] == receiptMatch.group(1)).firstOrNull;
+          if (p == null) return _error(404, 'time_punch_not_found');
+          if (p['status'] != 'confirmed') return _error(404, 'receipt_not_available');
+          return _json(receipt(p['id'] as String));
+        }
+        if (r.method == 'GET' && path == '/v1/me/attendance-adjustments') {
+          return _json({
+            'items': q['cursor'] == null ? adjustments : olderAdjustments,
+            'page': {'nextCursor': q['cursor'] == null ? nextCursor : null}
+          });
+        }
+        if (r.method == 'POST' && path == '/v1/me/attendance-adjustments') {
+          final e = createError;
+          if (e != null) return _error(e.$1, e.$2);
+          final b = jsonDecode(r.body) as Map<String, Object?>;
+          created.add(b);
+          final a = adjustment(300 + created.length, workDate: b['workDate'] as String, reason: b['reason'] as String);
+          adjustments.insert(0, a);
+          return _json(a, 201);
+        }
+        final cancel = RegExp(r'^/v1/attendance-adjustments/([0-9a-f-]+)/cancel$').firstMatch(path);
+        if (r.method == 'POST' && cancel != null) {
+          cancelled.add(cancel.group(1)!);
+          final a = adjustments.firstWhere((x) => x['id'] == cancel.group(1));
+          a['status'] = 'cancelled';
+          a['permissions'] = {'canDecide': false, 'canCancel': false};
+          return _json(a);
+        }
+        return http.Response('not found', 404);
+      });
+}

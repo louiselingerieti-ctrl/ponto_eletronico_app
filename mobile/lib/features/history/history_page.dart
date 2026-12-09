@@ -8,6 +8,7 @@ import '../../shared/widgets/cdf_widgets.dart';
 import '../delivery/delivery_widgets.dart';
 import '../punch/punch_controller.dart';
 import '../punch/punch_models.dart';
+import '../records/real_history_page.dart';
 
 /// Pontos registrados (+ Registrar: localização + foto) e detecções
 /// automáticas, sempre separados, cada um com o seu estado de envio. Não
@@ -18,6 +19,7 @@ class HistoryPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
+    if (s.realMode) return const RealHistoryPage();
     final b = s.backend;
     final now = b.now();
     final groups = <DateTime, List<DetectionView>>{};
@@ -28,7 +30,6 @@ class HistoryPage extends StatelessWidget {
     return PageBody(onRefresh: s.refresh, children: [
       const PageIntro('Meu histórico', 'Detecções, registros manuais e envio'),
       if (punch != null) _RealPunches(controller: punch),
-      const DemoDataNotice(),
       if (punch == null)
         for (final m in b.manualPunches) _manualRow(m),
       if (groups.isEmpty)

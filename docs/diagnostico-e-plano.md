@@ -326,7 +326,8 @@ Pedido da usuária: o mesmo login com Google do portal, também no app.
 - **Ambiente `production` do repositório** (Settings → Environments):
   - secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
     `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`;
-  - variables: `API_BASE_URL` e `GOOGLE_SERVER_CLIENT_ID`.
+  - variables: `API_BASE_URL` e `GOOGLE_SERVER_CLIENT_ID`; opcional
+    `PORTAL_URL` (links de senha e 2FA no Perfil).
 - **Chave de release:** fica fora do repositório. Nesta máquina, o Gradle
   a lê de `mobile/android/key.properties` (ignorado pelo git); sem chave, o
   release local sai assinado com a de debug. O workflow falha se o APK

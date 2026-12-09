@@ -17,7 +17,7 @@ Future<void> loadAppFonts() async {
     await l.load();
   }
 
-  await load('PublicSans', 'assets/fonts/PublicSans-wght.ttf');
+  await load('Manrope', 'assets/fonts/Manrope-wght.ttf');
   await load('Lucide', 'assets/icons/lucide.ttf');
 }
 

@@ -1,0 +1,277 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../../features/punch/punch_models.dart' show PunchKind, LocationVerdict;
+import '../../features/records/records_models.dart';
+import 'session_store.dart';
+
+/// Rotas do PRÓPRIO colaborador no backend REAL, com a sessão por cookie do
+/// login. Contrato (backend origin/main, docs/api-inventory.md):
+/// - GET  /v1/me/punches?employmentLinkId&from&to        → {items: Punch[]}
+/// - GET  /v1/me/attendance-effects?employmentLinkId&from&to
+/// - GET  /v1/me/punches/{id}/receipt                    (404 receipt_not_available)
+/// - GET  /v1/me/attendance-adjustments?employmentLinkId&limit&cursor
+/// - POST /v1/me/attendance-adjustments                  → 201
+/// - POST /v1/attendance-adjustments/{id}/cancel         → 200
+/// Todas levam `X-Tenant-Id`; as escritas, `Origin` igual à origem da API.
+///
+/// Nunca registra (log) cookie ou corpo de resposta.
+class BackendRecordsGateway implements RecordsGateway {
+  BackendRecordsGateway({required Uri baseUrl, required SessionStore store, http.Client? client, this.timeout = const Duration(seconds: 20)})
+      : _base = baseUrl.replace(path: ''),
+        // ignore: prefer_initializing_formals
+        _store = store,
+        _client = client ?? http.Client();
+
+  final Uri _base;
+  final SessionStore _store;
+  final http.Client _client;
+  final Duration timeout;
+
+  Uri _u(String path, [Map<String, String>? query]) => _base.replace(path: path, queryParameters: query);
+
+  Future<Map<String, String>> _headers(String tenantId, {bool write = false}) async {
+    final cookie = await _store.read();
+    if (cookie == null) throw const RecordsException(RecordsFailure.sessionExpired);
+    return {
+      'accept': 'application/json',
+      'cookie': cookie,
+      'x-tenant-id': tenantId,
+      if (write) 'content-type': 'application/json',
+      if (write) 'origin': _base.origin,
+    };
+  }
+
+  Future<Map<String, Object?>> _get(String tenantId, String path, [Map<String, String>? query]) async {
+    final headers = await _headers(tenantId);
+    return _check(await _send(() => _client.get(_u(path, query), headers: headers)), 200);
+  }
+
+  Future<Map<String, Object?>> _post(String tenantId, String path, Object? body, int expected) async {
+    final headers = await _headers(tenantId, write: true);
+    return _check(await _send(() => _client.post(_u(path), headers: headers, body: body == null ? null : jsonEncode(body))), expected);
+  }
+
+  Future<http.Response> _send(Future<http.Response> Function() call) async {
+    try {
+      return await call().timeout(timeout);
+    } on TimeoutException {
+      throw const RecordsException(RecordsFailure.network);
+    } on http.ClientException {
+      throw const RecordsException(RecordsFailure.network);
+    }
+  }
+
+  Map<String, Object?> _check(http.Response r, int expected) {
+    if (r.statusCode != expected && !(expected == 201 && r.statusCode == 200)) throw RecordsException(_failure(r));
+    try {
+      final d = jsonDecode(utf8.decode(r.bodyBytes));
+      if (d is Map<String, Object?>) return d;
+    } on FormatException {
+      // cai no erro abaixo
+    }
+    throw const RecordsException(RecordsFailure.server);
+  }
+
+  static RecordsFailure _failure(http.Response r) {
+    String? code;
+    try {
+      final d = jsonDecode(utf8.decode(r.bodyBytes));
+      if (d is Map && d['error'] is Map) code = (d['error'] as Map)['code'] as String?;
+    } catch (_) {
+      // sem corpo legível
+    }
+    if (r.statusCode == 401) return RecordsFailure.sessionExpired;
+    return switch (code) {
+      'tenant_suspended' => RecordsFailure.tenantSuspended,
+      'employment_link_not_found' => RecordsFailure.noLink,
+      'receipt_not_available' => RecordsFailure.receiptNotAvailable,
+      'adjustment_pending_conflict' => RecordsFailure.pendingConflict,
+      'invalid_work_date' => RecordsFailure.invalidWorkDate,
+      'work_date_outside_employment' => RecordsFailure.outsideEmployment,
+      'adjustment_time_required' => RecordsFailure.timeRequired,
+      'invalid_clock_time' => RecordsFailure.invalidClock,
+      'adjustment_in_future' => RecordsFailure.inFuture,
+      'adjustment_punch_not_found' => RecordsFailure.punchNotFound,
+      'adjustment_duplicate_item' => RecordsFailure.duplicateItem,
+      'adjustment_punch_already_disregarded' => RecordsFailure.alreadyDisregarded,
+      'adjustment_already_closed' => RecordsFailure.alreadyClosed,
+      'company_inactive' => RecordsFailure.companyInactive,
+      _ => RecordsFailure.server,
+    };
+  }
+
+  // ------------------------------------------------------------- leituras
+
+  @override
+  Future<List<OwnPunch>> punches(String tenantId, String employmentLinkId, {required String from, required String to}) async {
+    final j = await _get(tenantId, '/v1/me/punches', {'employmentLinkId': employmentLinkId, 'from': from, 'to': to});
+    return [for (final raw in _list(j['items'])) _punch(raw)];
+  }
+
+  @override
+  Future<AttendanceEffects> effects(String tenantId, String employmentLinkId, {required String from, required String to}) async {
+    final j = await _get(tenantId, '/v1/me/attendance-effects', {'employmentLinkId': employmentLinkId, 'from': from, 'to': to});
+    return AttendanceEffects(
+      included: [
+        for (final raw in _list(j['included']).map(_map))
+          IncludedEffect(
+            adjustmentId: _str(raw, 'adjustmentId'),
+            workDate: _str(raw, 'workDate'),
+            at: _date(raw['at']),
+            reason: _str(raw, 'reason'),
+            decidedByName: _str(raw, 'decidedByName'),
+          )
+      ],
+      disregarded: [
+        for (final raw in _list(j['disregarded']).map(_map))
+          DisregardedEffect(
+            punchId: _str(raw, 'punchId'),
+            workDate: _str(raw, 'workDate'),
+            reason: _str(raw, 'reason'),
+            decidedByName: _str(raw, 'decidedByName'),
+          )
+      ],
+    );
+  }
+
+  @override
+  Future<PunchReceipt> receipt(String tenantId, String punchId) async {
+    final j = await _get(tenantId, '/v1/me/punches/${Uri.encodeComponent(punchId)}/receipt');
+    final employer = _map(j['employer']);
+    final employee = _map(j['employee']);
+    final nsr = j['nsr'];
+    if (nsr is! int || j['signed'] is! bool) throw const RecordsException(RecordsFailure.server);
+    final cnpj = employer['cnpj'];
+    return PunchReceipt(
+      punchId: _str(j, 'punchId'),
+      title: _str(j, 'title'),
+      employerName: _str(employer, 'name'),
+      employerCnpj: cnpj is String ? cnpj : null,
+      place: _str(j, 'place'),
+      employeeName: _str(employee, 'name'),
+      employeeCpf: _str(employee, 'cpf'),
+      markedAtLocal: _str(j, 'markedAtLocal'),
+      kind: PunchKind.parse(j['kind']),
+      nsr: nsr,
+      hash: _str(j, 'hash'),
+      fromTerminal: j['collector'] == 'terminal',
+      signed: j['signed'] as bool,
+    );
+  }
+
+  @override
+  Future<AdjustmentPage> adjustments(String tenantId, String employmentLinkId, {String? cursor}) async {
+    final j = await _get(tenantId, '/v1/me/attendance-adjustments', {
+      'employmentLinkId': employmentLinkId,
+      'limit': '50',
+      'cursor': ?cursor,
+    });
+    final page = j['page'];
+    final next = page is Map ? page['nextCursor'] : null;
+    return AdjustmentPage(items: [for (final raw in _list(j['items'])) _adjustment(raw)], nextCursor: next is String ? next : null);
+  }
+
+  // -------------------------------------------------------------- escritas
+
+  @override
+  Future<Adjustment> createAdjustment(String tenantId,
+      {required String employmentLinkId, required String workDate, required String reason, required List<AdjustmentItemInput> items}) async {
+    final j = await _post(
+        tenantId,
+        '/v1/me/attendance-adjustments',
+        {
+          'employmentLinkId': employmentLinkId,
+          'workDate': workDate,
+          'reason': reason,
+          'items': [for (final i in items) i.toJson()],
+        },
+        201);
+    return _adjustment(j);
+  }
+
+  @override
+  Future<Adjustment> cancelAdjustment(String tenantId, String adjustmentId) async =>
+      _adjustment(await _post(tenantId, '/v1/attendance-adjustments/${Uri.encodeComponent(adjustmentId)}/cancel', null, 200));
+
+  // ------------------------------------------------------------- conversão
+
+  static OwnPunch _punch(Object? raw) {
+    final m = _map(raw);
+    final review = m['review'];
+    final nsr = m['nsr'];
+    final distance = m['distanceM'];
+    return OwnPunch(
+      id: _str(m, 'id'),
+      kind: PunchKind.parse(m['kind']),
+      recordedAt: _date(m['recordedAt']),
+      workDate: _str(m, 'workDate'),
+      confirmed: m['status'] == 'confirmed',
+      fromTerminal: m['source'] == 'terminal',
+      byCode: m['identificationMethod'] == 'code',
+      verdict: switch (m['locationStatus']) {
+        'inside' => LocationVerdict.inside,
+        'outside' => LocationVerdict.outside,
+        'no_area' => LocationVerdict.noArea,
+        _ => LocationVerdict.unavailable,
+      },
+      areaName: m['areaName'] is String ? m['areaName'] as String : null,
+      distanceM: distance is int ? distance : null,
+      mockLocation: m['mockLocation'] == true,
+      notThePerson: review is Map && review['status'] == 'not_the_person',
+      nsr: nsr is int ? nsr : null,
+    );
+  }
+
+  static Adjustment _adjustment(Object? raw) {
+    final m = _map(raw);
+    final perms = m['permissions'];
+    final decidedBy = m['decidedBy'];
+    final decidedAt = m['decidedAt'];
+    final note = m['decisionNote'];
+    return Adjustment(
+      id: _str(m, 'id'),
+      workDate: _str(m, 'workDate'),
+      items: [
+        for (final i in m['items'] is List ? m['items'] as List : const <Object>[])
+          AdjustmentItem(
+            kind: _map(i)['kind'] == 'disregard' ? AdjustmentItemKind.disregard : AdjustmentItemKind.include,
+            at: _date(_map(i)['at']),
+            punchId: _map(i)['punchId'] is String ? _map(i)['punchId'] as String : null,
+          )
+      ],
+      reason: _str(m, 'reason'),
+      status: switch (m['status']) {
+        'pending' => AdjustmentStatus.pending,
+        'approved' => AdjustmentStatus.approved,
+        'rejected' => AdjustmentStatus.rejected,
+        'cancelled' => AdjustmentStatus.cancelled,
+        _ => throw const RecordsException(RecordsFailure.server),
+      },
+      createdAt: _date(m['createdAt']),
+      createdByName: _str(_map(m['createdBy']), 'name'),
+      createdByEmployee: m['createdByEmployee'] == true,
+      appliedDirectly: m['appliedDirectly'] == true,
+      canCancel: perms is Map && perms['canCancel'] == true,
+      requestedEntry: m['requestedEntry'] is String ? m['requestedEntry'] as String : null,
+      requestedExit: m['requestedExit'] is String ? m['requestedExit'] as String : null,
+      decisionNote: note is String ? note : null,
+      decidedByName: decidedBy is Map && decidedBy['name'] is String ? decidedBy['name'] as String : null,
+      decidedAt: decidedAt is String ? DateTime.tryParse(decidedAt)?.toUtc() : null,
+    );
+  }
+
+  static List<Object?> _list(Object? v) => v is List ? v : throw const RecordsException(RecordsFailure.server);
+  static Map<String, Object?> _map(Object? v) => v is Map<String, Object?> ? v : throw const RecordsException(RecordsFailure.server);
+  static String _str(Map<String, Object?> m, String key) {
+    final v = m[key];
+    return v is String ? v : throw const RecordsException(RecordsFailure.server);
+  }
+
+  static DateTime _date(Object? v) {
+    final d = v is String ? DateTime.tryParse(v) : null;
+    return d?.toUtc() ?? (throw const RecordsException(RecordsFailure.server));
+  }
+}

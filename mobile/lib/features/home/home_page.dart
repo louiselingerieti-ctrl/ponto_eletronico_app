@@ -31,19 +31,20 @@ class HomePage extends StatelessWidget {
 
     return PageBody(onRefresh: s.refresh, children: [
       PageIntro('${DatesPt.greeting(now)}, ${s.firstName}.', DatesPt.longDay(now)),
-      // Modo real: o ponto de hoje e as áreas são do servidor.
+      // Modo real: o ponto de hoje e as áreas, só do servidor. Detecções e
+      // fila de envio são da demonstração e não aparecem aqui.
       if (punch != null) ...[
         PunchTodayCard(controller: punch),
         _RealAreaCard(controller: punch),
+      ] else ...[
+        _DemoAreaCard(backend: b, last: last),
+        _DeliveryRow(backend: b),
+        SectionTitle('Atividade recente',
+            after: SectionAfter.surface,
+            action: TextAction('Ver histórico', onPressed: () => AppShell.of(context).goTab(AppTab.history))),
+        if (last != null) detectionRow(last) else const Note('Nenhuma detecção ainda.'),
+        const Note('A detecção de área é uma evidência de presença. Ela não confirma automaticamente sua jornada.'),
       ],
-      const DemoDataNotice(),
-      if (punch == null) _DemoAreaCard(backend: b, last: last),
-      _DeliveryRow(backend: b),
-      SectionTitle('Atividade recente',
-          after: SectionAfter.surface,
-          action: TextAction('Ver histórico', onPressed: () => AppShell.of(context).goTab(AppTab.history))),
-      if (last != null) detectionRow(last) else const Note('Nenhuma detecção ainda.'),
-      const Note('A detecção de área é uma evidência de presença. Ela não confirma automaticamente sua jornada.'),
     ]);
   }
 }

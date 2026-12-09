@@ -1,0 +1,261 @@
+import 'package:flutter/foundation.dart' show immutable;
+
+import '../punch/punch_models.dart' show PunchKind, LocationVerdict;
+
+/// O lado do PRÓPRIO colaborador no servidor (mesmas rotas do portal):
+/// histórico de pontos, correções aprovadas, comprovante de cada marcação e
+/// solicitações de ajuste. O servidor resolve tudo pela conta da sessão.
+
+/// Um ponto (GET /v1/me/punches). Horários em UTC.
+@immutable
+class OwnPunch {
+  const OwnPunch({
+    required this.id,
+    required this.kind,
+    required this.recordedAt,
+    required this.workDate,
+    required this.confirmed,
+    required this.fromTerminal,
+    required this.verdict,
+    this.byCode = false,
+    this.areaName,
+    this.distanceM,
+    this.mockLocation = false,
+    this.notThePerson = false,
+    this.nsr,
+  });
+
+  final String id;
+  final PunchKind kind;
+  final DateTime recordedAt;
+
+  /// Dia civil AAAA-MM-DD no fuso da operação (calculado pelo servidor).
+  final String workDate;
+
+  /// false = provisório (só a localização, sem selfie): não conta.
+  final bool confirmed;
+  final bool fromTerminal;
+
+  /// Terminal: código + foto (o RH confere). false = rosto.
+  final bool byCode;
+  final LocationVerdict verdict;
+  final String? areaName;
+  final int? distanceM;
+  final bool mockLocation;
+
+  /// O RH conferiu o ponto por código e disse que não é a pessoa.
+  final bool notThePerson;
+
+  /// Número sequencial do registro; só no ponto que vale.
+  final int? nsr;
+
+  /// Ponto do app fora do esperado: vale, mas fica sinalizado para o RH.
+  bool get flagged => !fromTerminal && (verdict == LocationVerdict.outside || verdict == LocationVerdict.unavailable || mockLocation);
+}
+
+@immutable
+class IncludedEffect {
+  const IncludedEffect({required this.adjustmentId, required this.workDate, required this.at, required this.reason, required this.decidedByName});
+  final String adjustmentId;
+  final String workDate;
+  final DateTime at;
+  final String reason;
+  final String decidedByName;
+}
+
+@immutable
+class DisregardedEffect {
+  const DisregardedEffect({required this.punchId, required this.workDate, required this.reason, required this.decidedByName});
+  final String punchId;
+  final String workDate;
+  final String reason;
+  final String decidedByName;
+}
+
+/// O que as solicitações APROVADAS mudaram (GET /v1/me/attendance-effects).
+/// As batidas originais nunca mudam.
+@immutable
+class AttendanceEffects {
+  const AttendanceEffects({this.included = const [], this.disregarded = const []});
+  final List<IncludedEffect> included;
+  final List<DisregardedEffect> disregarded;
+}
+
+/// Comprovante de Registro de Ponto do Trabalhador (Portaria 671).
+@immutable
+class PunchReceipt {
+  const PunchReceipt({
+    required this.punchId,
+    required this.title,
+    required this.employerName,
+    required this.employerCnpj,
+    required this.place,
+    required this.employeeName,
+    required this.employeeCpf,
+    required this.markedAtLocal,
+    required this.kind,
+    required this.nsr,
+    required this.hash,
+    required this.fromTerminal,
+    required this.signed,
+  });
+
+  final String punchId;
+  final String title;
+  final String employerName;
+  final String? employerCnpj;
+  final String place;
+  final String employeeName;
+  final String employeeCpf;
+
+  /// dd/mm/aaaa hh:mm no fuso da operação, já formatado pelo servidor.
+  final String markedAtLocal;
+  final PunchKind kind;
+  final int nsr;
+  final String hash;
+  final bool fromTerminal;
+  final bool signed;
+}
+
+enum AdjustmentStatus {
+  pending('Pendente'),
+  approved('Aprovada'),
+  rejected('Recusada'),
+  cancelled('Cancelada');
+
+  const AdjustmentStatus(this.label);
+  final String label;
+}
+
+enum AdjustmentItemKind { include, disregard }
+
+@immutable
+class AdjustmentItem {
+  const AdjustmentItem({required this.kind, required this.at, this.punchId});
+  final AdjustmentItemKind kind;
+
+  /// Instante da batida incluída, ou o horário da batida desconsiderada (UTC).
+  final DateTime at;
+  final String? punchId;
+}
+
+/// Solicitação de ajuste (pedido de correção do ponto).
+@immutable
+class Adjustment {
+  const Adjustment({
+    required this.id,
+    required this.workDate,
+    required this.items,
+    required this.reason,
+    required this.status,
+    required this.createdAt,
+    required this.createdByName,
+    required this.createdByEmployee,
+    required this.canCancel,
+    this.appliedDirectly = false,
+    this.requestedEntry,
+    this.requestedExit,
+    this.decisionNote,
+    this.decidedByName,
+    this.decidedAt,
+  });
+
+  final String id;
+  final String workDate;
+  final List<AdjustmentItem> items;
+  final String reason;
+  final AdjustmentStatus status;
+  final DateTime createdAt;
+  final String createdByName;
+  final bool createdByEmployee;
+  final bool appliedDirectly;
+  final bool canCancel;
+
+  /// Pedidos antigos: horários pedidos HH:MM.
+  final String? requestedEntry;
+  final String? requestedExit;
+  final String? decisionNote;
+  final String? decidedByName;
+  final DateTime? decidedAt;
+
+  /// O ajuste direto do RH aparece como tal, não como "Aprovada".
+  String get statusLabel => appliedDirectly ? 'Ajuste direto' : status.label;
+}
+
+@immutable
+class AdjustmentPage {
+  const AdjustmentPage({required this.items, this.nextCursor});
+  final List<Adjustment> items;
+  final String? nextCursor;
+}
+
+/// O que se pede: incluir uma batida (HH:MM; [nextDay] = depois da
+/// meia-noite de uma jornada noturna) ou desconsiderar uma batida original.
+@immutable
+class AdjustmentItemInput {
+  const AdjustmentItemInput.include(String this.time, {this.nextDay = false})
+      : kind = AdjustmentItemKind.include,
+        punchId = null;
+  const AdjustmentItemInput.disregard(String this.punchId)
+      : kind = AdjustmentItemKind.disregard,
+        time = null,
+        nextDay = false;
+
+  final AdjustmentItemKind kind;
+  final String? time;
+  final bool nextDay;
+  final String? punchId;
+
+  Map<String, Object?> toJson() => kind == AdjustmentItemKind.include
+      ? {'kind': 'include', 'time': time, 'nextDay': nextDay}
+      : {'kind': 'disregard', 'punchId': punchId};
+}
+
+/// Falhas, já com o texto da tela (os do pedido são os mesmos do portal).
+enum RecordsFailure {
+  network('Sem conexão com o servidor. Verifique a internet e tente de novo.'),
+  sessionExpired('Sua sessão terminou. Entre novamente.'),
+  tenantSuspended('O acesso desta empresa ao ponto está suspenso.'),
+  noLink('Sua conta não está ligada a um funcionário. Peça ao RH para ligar o seu cadastro à sua conta.'),
+  receiptNotAvailable('O comprovante só existe para o ponto que vale (com a selfie).'),
+  pendingConflict('Já existe uma solicitação pendente para este funcionário neste dia.'),
+  invalidWorkDate('Data inválida. A solicitação não pode ser de um dia futuro.'),
+  outsideEmployment('O dia está fora do período do vínculo (antes da admissão ou depois do desligamento).'),
+  timeRequired('Informe ao menos uma batida a incluir ou a desconsiderar.'),
+  invalidClock('Horário inválido.'),
+  inFuture('A batida incluída não pode ser num horário que ainda não chegou.'),
+  punchNotFound('Uma das batidas escolhidas não pode ser desconsiderada (não é deste funcionário neste dia). Atualize e tente de novo.'),
+  duplicateItem('A mesma batida foi escolhida duas vezes.'),
+  alreadyDisregarded('Essa batida já foi desconsiderada por outra solicitação aprovada.'),
+  alreadyClosed('Esta solicitação já foi decidida ou cancelada. A lista foi atualizada.'),
+  companyInactive('A empresa está desativada no sistema. Procure o RH.'),
+  server('O servidor não respondeu como esperado. Tente de novo em instantes.');
+
+  const RecordsFailure(this.message);
+  final String message;
+}
+
+final class RecordsException implements Exception {
+  const RecordsException(this.failure);
+  final RecordsFailure failure;
+  @override
+  String toString() => 'RecordsException(${failure.name})';
+}
+
+/// Porta do servidor (implementação real em lib/integration/backend).
+abstract interface class RecordsGateway {
+  /// Os pontos de um vínculo de [from] a [to] (dias civis, até 31 dias),
+  /// do mais antigo ao mais recente, inclusive os provisórios.
+  Future<List<OwnPunch>> punches(String tenantId, String employmentLinkId, {required String from, required String to});
+
+  Future<AttendanceEffects> effects(String tenantId, String employmentLinkId, {required String from, required String to});
+
+  Future<PunchReceipt> receipt(String tenantId, String punchId);
+
+  Future<AdjustmentPage> adjustments(String tenantId, String employmentLinkId, {String? cursor});
+
+  Future<Adjustment> createAdjustment(String tenantId,
+      {required String employmentLinkId, required String workDate, required String reason, required List<AdjustmentItemInput> items});
+
+  Future<Adjustment> cancelAdjustment(String tenantId, String adjustmentId);
+}

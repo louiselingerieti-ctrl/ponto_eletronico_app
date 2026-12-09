@@ -27,4 +27,17 @@ abstract final class BackendConfig {
     final id = _google.trim();
     return realLogin && id.endsWith('.apps.googleusercontent.com') ? id : null;
   }
+
+  /// Endereço do portal, opcional, para o Perfil mostrar os links de senha e
+  /// verificação em duas etapas:
+  ///   --dart-define=PORTAL_URL=https://(endereço-do-portal)
+  static const _portal = String.fromEnvironment('PORTAL_URL');
+
+  static Uri? get portalUrl => realLogin ? parsePortalUrl(_portal) : null;
+
+  static Uri? parsePortalUrl(String raw) {
+    final u = Uri.tryParse(raw.trim());
+    if (u == null || u.scheme != 'https' || u.host.isEmpty) return null;
+    return u.replace(path: u.path.replaceAll(RegExp(r'/+$'), ''));
+  }
 }

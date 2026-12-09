@@ -192,6 +192,7 @@ class BackendPunchGateway implements PunchGateway {
       (_, 'invalid_selfie') || (_, 'selfie_too_large') => PunchFailure.invalidSelfie,
       (_, 'employment_link_not_found') || (_, 'time_punch_not_found') => PunchFailure.noLink,
       (_, 'company_inactive') => PunchFailure.companyInactive,
+      (_, 'tenant_suspended') => PunchFailure.tenantSuspended,
       _ => PunchFailure.server,
     };
   }

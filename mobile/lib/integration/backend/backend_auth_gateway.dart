@@ -44,6 +44,7 @@ class BackendAuthGateway implements AuthGateway {
   final Duration timeout;
 
   static const _cookieNames = ['__Secure-ponto.session_token', 'ponto.session_token'];
+  static const _twoFactorCookieNames = ['__Secure-ponto.two_factor', 'ponto.two_factor'];
 
   static Uri _checkBase(Uri u) {
     if (u.scheme != 'https') {
@@ -56,8 +57,10 @@ class BackendAuthGateway implements AuthGateway {
 
   @override
   Future<SessionUser> signIn(String email, String password) async {
-    // Sessão anterior é descartada antes: a nova não pode herdar nada.
+    // Sessão anterior (e desafio de 2FA anterior) é descartada antes: a nova
+    // não pode herdar nada.
     await _store.clear();
+    _twoFactorCookie = null;
     final http.Response r;
     try {
       r = await _client
@@ -75,6 +78,13 @@ class BackendAuthGateway implements AuthGateway {
 
     switch (r.statusCode) {
       case 200:
+        if (_isTwoFactorChallenge(r)) {
+          // Só em memória: o desafio vale 10 min no servidor e não sobrevive
+          // ao app ser fechado.
+          _twoFactorCookie = _extractCookie(r.headers['set-cookie'], _twoFactorCookieNames);
+          if (_twoFactorCookie == null) throw const AuthException(AuthFailure.server);
+          throw const TwoFactorRequired();
+        }
         break;
       case 401:
       case 400:
@@ -89,6 +99,69 @@ class BackendAuthGateway implements AuthGateway {
     }
 
     return _openSession(r);
+  }
+
+  static bool _isTwoFactorChallenge(http.Response r) {
+    try {
+      final d = jsonDecode(utf8.decode(r.bodyBytes));
+      return d is Map && d['twoFactorRedirect'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Cookie assinado do desafio de duas etapas (`ponto.two_factor`).
+  String? _twoFactorCookie;
+
+  @override
+  Future<SessionUser> verifyTotp(String code) => _verifyTwoFactor('verify-totp', code);
+
+  @override
+  Future<SessionUser> verifyBackupCode(String code) => _verifyTwoFactor('verify-backup-code', code);
+
+  /// POST /v1/auth/two-factor/{verify-totp|verify-backup-code} {code}, com o
+  /// cookie do desafio e `Origin` da API (checagem do Better Auth). Sucesso →
+  /// Set-Cookie da sessão. Erros do plugin twoFactor: INVALID_CODE /
+  /// INVALID_BACKUP_CODE (fica no passo), TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE e
+  /// INVALID_TWO_FACTOR_COOKIE (o servidor descartou a senha conferida).
+  Future<SessionUser> _verifyTwoFactor(String path, String code) async {
+    final challenge = _twoFactorCookie;
+    if (challenge == null) throw const AuthException(AuthFailure.twoFactorExpired);
+    final http.Response r;
+    try {
+      r = await _client
+          .post(
+            _u('/v1/auth/two-factor/$path'),
+            headers: {
+              'content-type': 'application/json',
+              'accept': 'application/json',
+              'cookie': challenge,
+              'origin': _origin,
+            },
+            body: jsonEncode({'code': code.trim()}),
+          )
+          .timeout(timeout);
+    } on TimeoutException {
+      throw const AuthException(AuthFailure.network);
+    } on http.ClientException {
+      throw const AuthException(AuthFailure.network);
+    }
+    if (r.statusCode == 200) {
+      _twoFactorCookie = null;
+      return _openSession(r);
+    }
+    final errorCode = (_errorCode(r) ?? '').toUpperCase();
+    if (errorCode == 'TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE' || errorCode == 'INVALID_TWO_FACTOR_COOKIE') {
+      _twoFactorCookie = null;
+      throw AuthException(errorCode == 'INVALID_TWO_FACTOR_COOKIE'
+          ? AuthFailure.twoFactorExpired
+          : AuthFailure.twoFactorTooManyAttempts);
+    }
+    if (r.statusCode == 429) throw const AuthException(AuthFailure.rateLimited);
+    if (r.statusCode == 400 || r.statusCode == 401 || r.statusCode == 403) {
+      throw const AuthException(AuthFailure.twoFactorInvalidCode);
+    }
+    throw const AuthException(AuthFailure.server);
   }
 
   /// Guarda o cookie da sessão recém-criada e confirma a conta em /v1/me.
@@ -144,7 +217,9 @@ class BackendAuthGateway implements AuthGateway {
             ? AuthFailure.googleNoAccount
             : AuthFailure.googleNotLinked);
       case 403:
-        // E-mail não verificado pelo Google, ou conta desativada (hook do backend).
+        // Conta com verificação em duas etapas (só entra por senha + código),
+        // e-mail não verificado pelo Google, ou conta desativada (hook do backend).
+        if (code == 'TWO_FACTOR_USE_PASSWORD') throw const AuthException(AuthFailure.googleTwoFactor);
         throw AuthException(
             code == 'EMAIL_NOT_VERIFIED' ? AuthFailure.googleNotLinked : AuthFailure.accountInactive);
       case 429:
@@ -233,6 +308,7 @@ class BackendAuthGateway implements AuthGateway {
         tenantSlug: raw['tenantSlug'] as String,
         tenantName: raw['tenantName'] as String,
         tenantActive: raw['tenantStatus'] == 'active',
+        tenantSuspended: raw['tenantStatus'] == 'suspended',
         membershipActive: raw['membershipStatus'] == 'active',
         roles: List.unmodifiable(roles.cast<String>()),
       ));
@@ -360,9 +436,11 @@ class BackendAuthGateway implements AuthGateway {
 
   /// Extrai só `nome=valor` do cookie de sessão. Vários Set-Cookie podem vir
   /// juntos, separados por vírgula; o valor do cookie não tem vírgula.
-  static String? _extractSessionCookie(String? header) {
+  static String? _extractSessionCookie(String? header) => _extractCookie(header, _cookieNames);
+
+  static String? _extractCookie(String? header, List<String> names) {
     if (header == null) return null;
-    for (final name in _cookieNames) {
+    for (final name in names) {
       final m = RegExp('(?:^|[,;\\s])${RegExp.escape(name)}=([^;,\\s]+)').firstMatch(header);
       if (m != null && m.group(1)!.isNotEmpty) return '$name=${m.group(1)}';
     }

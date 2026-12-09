@@ -32,6 +32,7 @@ class FakePunchServer {
   String? registerError;
   String? faceError;
   int attendanceStatus = 200;
+  String attendanceErrorCode = 'internal_error';
 
   /// Quantas vezes o envio da foto cai por falta de rede (antes de chegar).
   int faceDrops = 0;
@@ -82,7 +83,7 @@ class FakePunchServer {
         if (r.method == 'POST' && r.headers['origin'] != 'https://api.exemplo.test') return _error(403, 'origin_not_allowed');
         final path = r.url.path;
         if (r.method == 'GET' && path == '/v1/me/attendance') {
-          if (attendanceStatus != 200) return _error(attendanceStatus, 'internal_error');
+          if (attendanceStatus != 200) return _error(attendanceStatus, attendanceErrorCode);
           return http.Response(jsonEncode(attendance), 200, headers: {'content-type': 'application/json; charset=utf-8'});
         }
         if (r.method == 'POST' && path == '/v1/me/punches') {
@@ -401,8 +402,7 @@ void main() {
 
       await tapText(t, 'Voltar ao início');
       expect(find.textContaining('Entrada às'), findsOneWidget);
-      await tapNav(t, 'Histórico');
-      expect(find.text('Entrada registrada').hitTestable(), findsOneWidget);
+      // O histórico vem de /v1/me/punches: ver real_history_test.dart.
     });
 
     testWidgets('saída: a pessoa escolhe e o servidor recebe o tipo escolhido', (t) async {
@@ -470,7 +470,8 @@ void main() {
       await pumpReal(t, setup: (_, l, _, _) => l.result = const LocationResult.failed(LocationProblem.denied));
       await tapNav(t, 'Registrar');
       await tapText(t, 'Relatar um problema');
-      expect(find.text('Conte o que aconteceu.').hitTestable(), findsOneWidget);
+      // No modo real abre o pedido de correção do ponto (o mesmo do portal).
+      expect(find.text('Pedir correção do ponto').hitTestable(), findsOneWidget);
     });
 
     testWidgets('foto sem rosto avisa; desistir da câmera não é erro; câmera indisponível bloqueia', (t) async {

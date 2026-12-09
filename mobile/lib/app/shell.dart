@@ -5,6 +5,7 @@ import '../features/history/history_page.dart';
 import '../features/home/home_page.dart';
 import '../features/profile/profile_page.dart';
 import '../features/registration/register_page.dart';
+import '../features/records/new_adjustment_page.dart';
 import '../features/requests/new_request_page.dart';
 import '../features/requests/requests_page.dart';
 import '../shared/icons/lucide.dart';
@@ -117,7 +118,17 @@ class AppShellState extends State<AppShell> {
   void openAreas() => _openIn(AppTab.home, const AreasPage());
 
   /// "Relatar um problema": nova solicitação, dentro de Solicitações.
-  void openNewRequest() => _openIn(AppTab.requests, const NewRequestPage());
+  void openNewRequest() {
+    final s = AppScope.of(context);
+    final link = s.link;
+    if (s.realMode) {
+      // Sem vínculo carregado, a lista mostra o motivo; a tela de
+      // solicitação da demonstração nunca abre no modo real.
+      if (link == null) return goTab(AppTab.requests);
+      return _openIn(AppTab.requests, NewAdjustmentPage(employmentLinkId: link.employmentLinkId));
+    }
+    _openIn(AppTab.requests, const NewRequestPage());
+  }
 
   /// Vai para a área e abre a página nela. A área que ainda não foi aberta
   /// só ganha o seu Navigator depois do próximo quadro.
@@ -443,12 +454,17 @@ class _NavItem extends StatelessWidget {
   }
 }
 
+/// Rodapé: na apresentação identifica os dados fictícios; com a conta real
+/// não há o que avisar e fica só o respiro da área segura do sistema.
 class DemoFooter extends StatelessWidget {
   const DemoFooter({super.key});
 
   @override
   Widget build(BuildContext context) {
     final c = context.cdf;
+    if (AppScope.of(context).realMode) {
+      return Container(width: double.infinity, color: c.paper, child: const SafeArea(top: false, child: SizedBox(height: 4)));
+    }
     return Container(
       width: double.infinity,
       color: c.paper,
@@ -458,10 +474,7 @@ class DemoFooter extends StatelessWidget {
           // Em tela baixa fica mais fino, mas não some: identifica os dados
           // fictícios.
           padding: EdgeInsets.all(CdfLayout.of(context).isShort ? 4 : 9),
-          child: Text(AppScope.of(context).realMode
-                  ? 'Conta real • detecções e pedidos em demonstração'
-                  : 'Demonstração • dados fictícios',
-              textAlign: TextAlign.center, style: cdfText(11, color: c.sub)),
+          child: Text('Demonstração • dados fictícios', textAlign: TextAlign.center, style: cdfText(11, color: c.sub)),
         ),
       ),
     );

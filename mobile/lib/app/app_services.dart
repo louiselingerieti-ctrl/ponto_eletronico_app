@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import '../demo/demo_backend.dart';
 import '../demo/demo_registration.dart';
 import '../features/punch/punch_controller.dart';
+import '../features/punch/punch_models.dart' show LinkAttendance, PunchFailure;
+import '../features/records/records_models.dart';
 import '../features/punch/punch_registration.dart';
 import '../features/registration/registration_controller.dart';
 import '../features/session/session_models.dart';
@@ -15,12 +17,87 @@ import '../features/session/session_models.dart';
 /// Em ambos, detecções, áreas e solicitações continuam SIMULADAS (o backend
 /// ainda não tem essas rotas) e a tela avisa isso no modo real.
 class AppServices extends ChangeNotifier {
-  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch})
+  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl})
       : _now = now,
+        records = auth != null ? records : null,
         // ignore: prefer_initializing_formals
         _demoSignedIn = signedIn,
         punch = auth != null && punch != null ? PunchController(punch) : null {
     _backend = DemoBackend(now: now)..addListener(notifyListeners);
+    this.punch?.addListener(_watchPunch);
+  }
+
+  /// Endereço do portal (PORTAL_URL no build), para os links de senha e
+  /// verificação em duas etapas no Perfil. Opcional: sem ele, só o texto.
+  final Uri? portalUrl;
+
+  /// Histórico, comprovantes e solicitações do servidor. Só no modo real.
+  final RecordsGateway? records;
+
+  /// Vínculos (empresa/estabelecimento) da pessoa, vindos de /v1/me/attendance.
+  List<LinkAttendance> get links => punch?.attendance?.links ?? const [];
+
+  String? _linkId;
+
+  /// O vínculo escolhido (o primeiro, se a pessoa não escolheu outro).
+  LinkAttendance? get link {
+    final ls = links;
+    if (ls.isEmpty) return null;
+    return ls.where((l) => l.employmentLinkId == _linkId).firstOrNull ?? ls.first;
+  }
+
+  void chooseLink(String employmentLinkId) {
+    _linkId = employmentLinkId;
+    notifyListeners();
+  }
+
+  /// Quantos pedidos de correção esta sessão já enviou. A lista de
+  /// solicitações observa este número para se recarregar e avisar, venha
+  /// o pedido dela mesma ou do "Relatar um problema" do Registrar.
+  int get adjustmentsSent => _adjustmentsSent;
+  int _adjustmentsSent = 0;
+  void adjustmentSent() {
+    _adjustmentsSent++;
+    notifyListeners();
+  }
+
+  /// Chama o servidor pela organização atual. Organização suspensa leva à
+  /// tela própria; sessão encerrada tira a pessoa do app. Relança a falha
+  /// para a tela mostrar o aviso.
+  Future<T> callRecords<T>(Future<T> Function(RecordsGateway gateway, String tenantId) call) async {
+    final g = records;
+    final m = _membership;
+    if (g == null) throw const RecordsException(RecordsFailure.server);
+    if (m == null) throw const RecordsException(RecordsFailure.sessionExpired);
+    try {
+      return await call(g, m.tenantId);
+    } on RecordsException catch (e) {
+      if (e.failure == RecordsFailure.tenantSuspended) markSuspended();
+      if (e.failure == RecordsFailure.sessionExpired) unawaited(_endSession(AuthFailure.sessionExpired));
+      rethrow;
+    }
+  }
+
+  /// O ponto de hoje mudou: as telas que dependem dos vínculos (histórico,
+  /// solicitações) acompanham. Organização suspensa com o app aberto leva à
+  /// tela própria.
+  void _watchPunch() {
+    if (punch?.error == PunchFailure.tenantSuspended) return markSuspended();
+    notifyListeners();
+  }
+
+  /// Organizações suspensas que impedem o uso do app (tela "Acesso
+  /// suspenso"). A sessão continua aberta só para a pessoa poder sair.
+  List<String>? _suspended;
+  bool get suspended => _suspended != null;
+  List<String> get suspendedTenants => _suspended ?? const [];
+
+  /// 403 tenant_suspended em qualquer chamada da organização atual.
+  void markSuspended() {
+    if (_suspended != null || !realMode) return;
+    final m = _membership;
+    _suspended = m == null ? const [] : [m.tenantName];
+    notifyListeners();
   }
 
   /// Ponto REAL (localização + selfie). Só existe no modo real e quando o
@@ -117,8 +194,56 @@ class AppServices extends ChangeNotifier {
       }
       final u = await a.signIn(email, password);
       return await _afterAuth(u);
+    } on TwoFactorRequired {
+      _twoFactor = TwoFactorMode.totp;
+      return false;
     } on AuthException catch (e) {
       _failure = e.failure;
+      return false;
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Verificação em duas etapas: a senha conferiu e falta o código. null =
+  /// passo do e-mail e senha.
+  TwoFactorMode? _twoFactor;
+  TwoFactorMode? get twoFactorStep => _twoFactor;
+
+  /// Alterna entre o código do app e um código de reserva.
+  void useBackupCode(bool on) {
+    if (_twoFactor == null) return;
+    _twoFactor = on ? TwoFactorMode.backup : TwoFactorMode.totp;
+    _failure = null;
+    notifyListeners();
+  }
+
+  /// "Voltar e entrar com outra conta".
+  void cancelTwoFactor() {
+    _twoFactor = null;
+    _failure = null;
+    notifyListeners();
+  }
+
+  /// Confere o código. Código errado mantém o passo; tentativas demais ou
+  /// passo vencido voltam ao e-mail e senha (o servidor descartou a senha).
+  Future<bool> verifyTwoFactor(String code) async {
+    final a = auth;
+    final mode = _twoFactor;
+    if (a == null || mode == null || _busy) return false;
+    _busy = true;
+    _failure = null;
+    notifyListeners();
+    try {
+      final u = mode == TwoFactorMode.totp ? await a.verifyTotp(code) : await a.verifyBackupCode(code);
+      _twoFactor = null;
+      return await _afterAuth(u);
+    } on AuthException catch (e) {
+      _failure = e.failure;
+      if (e.failure == AuthFailure.twoFactorTooManyAttempts || e.failure == AuthFailure.twoFactorExpired) {
+        _twoFactor = null;
+      }
       return false;
     } finally {
       _busy = false;
@@ -198,18 +323,30 @@ class AppServices extends ChangeNotifier {
     }
   }
 
+  /// Acessos ativos em organização suspensa pela plataforma.
+  static List<String> _suspendedNames(List<Membership> all) =>
+      [for (final m in all.where((m) => m.membershipActive && m.tenantSuspended)) m.tenantName];
+
   Future<bool> _afterAuth(SessionUser u) async {
     final a = auth!;
     if (u.mustChangePassword) {
       _passwordChangeFor = u;
       return false;
     }
-    final List<Membership> active;
+    final List<Membership> all;
     try {
-      active = (await a.memberships()).where((m) => m.usable).toList();
+      all = await a.memberships();
     } on AuthException catch (e) {
       await a.signOut();
       _failure = e.failure;
+      return false;
+    }
+    final active = all.where((m) => m.usable).toList();
+    final suspendedNow = _suspendedNames(all);
+    if (active.isEmpty && suspendedNow.isNotEmpty) {
+      // Como no portal: a pessoa vê o motivo e pode sair; nada foi apagado.
+      _user = u;
+      _suspended = suspendedNow;
       return false;
     }
     if (active.isEmpty) {
@@ -251,9 +388,14 @@ class AppServices extends ChangeNotifier {
     try {
       final u = await a.restore();
       if (u == null) return await _endSession(AuthFailure.sessionExpired);
-      final ms = (await a.memberships()).where((m) => m.usable && m.isEmployee).toList();
+      final all = await a.memberships();
+      final ms = all.where((m) => m.usable && m.isEmployee).toList();
       final same = ms.where((m) => m.tenantId == current.tenantId).firstOrNull;
       if (same == null) {
+        if (all.any((m) => m.tenantId == current.tenantId && m.membershipActive && m.tenantSuspended)) {
+          markSuspended();
+          return null;
+        }
         return await _endSession(AuthFailure.noActiveAccess);
       }
       _user = u;
@@ -305,6 +447,9 @@ class AppServices extends ChangeNotifier {
     _choices = const [];
     _passwordChangeFor = null;
     _failure = null;
+    _suspended = null;
+    _linkId = null;
+    _twoFactor = null;
     generation++;
     notifyListeners();
   }

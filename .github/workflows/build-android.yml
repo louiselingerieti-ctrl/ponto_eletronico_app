@@ -100,11 +100,14 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           API_BASE_URL: ${{ vars.API_BASE_URL }}
           GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
+          # Opcional: endereço do portal para os links de senha e 2FA no Perfil.
+          PORTAL_URL: ${{ vars.PORTAL_URL }}
         run: |
           flutter build apk --release \
             --build-number="$GITHUB_RUN_NUMBER" \
             --dart-define=API_BASE_URL="$API_BASE_URL" \
-            --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID"
+            --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID" \
+            --dart-define=PORTAL_URL="$PORTAL_URL"
 
       - name: Conferir a assinatura
         run: |
@@ -118,8 +121,9 @@ jobs:
             echo "### APK de release"
             echo ""
             echo "- Build: $GITHUB_RUN_NUMBER"
+            echo "- Pacote (applicationId): br.com.ponto.ponto_colaborador"
             echo "- API: $API_BASE_URL"
-            echo "- SHA-1 do certificado (o que vai na credencial Android do Google Cloud):"
+            echo "- SHA-1 do certificado (o que vai na credencial Android do Google Cloud, com o pacote acima):"
             echo '```'
             grep -i 'SHA-1' "$RUNNER_TEMP/certs.txt" | head -1
             echo '```'
