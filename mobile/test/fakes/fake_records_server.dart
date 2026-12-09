@@ -42,6 +42,14 @@ class FakeRecordsServer {
     {'kind': 'digest.daily', 'label': 'Resumo do dia para o RH', 'audience': 'hr', 'mandatory': false, 'scheduled': true, 'enabled': true},
   ];
   final alertPuts = <Map<String, Object?>>[];
+
+  /// Foto da ficha (GET /v1/me/photo). Imagem SINTÉTICA (PNG 1x1).
+  static const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  Map<String, Object?>? photo;
+
+  /// Servidor antigo, ainda sem a rota: 404 genérico, sem código.
+  bool photoRouteMissing = false;
+  int photoGets = 0;
   (int, String)? alertPutError;
 
   static Map<String, Object?> punch(int n, String recordedAt, {String kind = 'entry', String status = 'confirmed', String source = 'app',
@@ -150,6 +158,12 @@ class FakeRecordsServer {
           });
         }
         if (r.method == 'GET' && path == '/v1/me/attendance-effects') return _json(effects);
+        if (r.method == 'GET' && path == '/v1/me/photo' && !photoRouteMissing) {
+          photoGets++;
+          if (q['employmentLinkId'] != link) return _error(404, 'employment_link_not_found');
+          final ph = photo;
+          return ph == null ? _error(404, 'photo_not_found') : _json(ph);
+        }
         final receiptMatch = RegExp(r'^/v1/me/punches/([0-9a-f-]+)/receipt$').firstMatch(path);
         if (r.method == 'GET' && receiptMatch != null) {
           final p = punches.where((x) => x['id'] == receiptMatch.group(1)).firstOrNull;

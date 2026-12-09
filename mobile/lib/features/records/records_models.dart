@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../profile/email_alerts.dart' show EmailAlert;
@@ -6,6 +8,15 @@ import '../punch/punch_models.dart' show PunchKind, LocationVerdict;
 /// O lado do PRÓPRIO colaborador no servidor (mesmas rotas do portal):
 /// histórico de pontos, correções aprovadas, comprovante de cada marcação e
 /// solicitações de ajuste. O servidor resolve tudo pela conta da sessão.
+
+/// A foto da ficha da própria pessoa (GET /v1/me/photo), a mesma do
+/// reconhecimento facial. Só em memória: nunca gravada no aparelho.
+@immutable
+class ProfilePhoto {
+  const ProfilePhoto({required this.bytes, required this.mime});
+  final Uint8List bytes;
+  final String mime;
+}
 
 /// Um ponto (GET /v1/me/punches). Horários em UTC.
 @immutable
@@ -267,4 +278,8 @@ abstract interface class RecordsGateway {
 
   /// Grava só os tipos mudados ({kind: enabled}); devolve o estado salvo.
   Future<List<EmailAlert>> updateEmailAlerts(String tenantId, Map<String, bool> changes);
+
+  /// A foto da ficha do vínculo (da própria pessoa). null = sem foto, ou o
+  /// servidor não a mostra (vínculo que não é dela, servidor sem a rota).
+  Future<ProfilePhoto?> myPhoto(String tenantId, String employmentLinkId);
 }
