@@ -218,6 +218,11 @@ class _AdjustmentCard extends StatelessWidget {
         Text('Enviada em ${dateTimeSp(a.createdAt)}${a.createdByEmployee ? '' : ' por ${a.createdByName}'}', style: cdfText(12, color: c.sub)),
         if (decided) Text('${a.status.label} por ${a.decidedByName} em ${dateTimeSp(a.decidedAt!)}', style: cdfText(12, color: c.sub)),
         if (a.decisionNote != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(a.decisionNote!, style: cdfText(14, color: c.ink, height: 1.4))),
+        if (a.rejectedAndCorrected)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('O RH aplicou a correção certa no seu ponto deste dia. Ela aparece logo acima, como "Correção do RH".', style: cdfText(13, color: c.ink, height: 1.4)),
+          ),
         if (a.canCancel) TextAction(cancelling ? 'Cancelando…' : 'Cancelar pedido', onPressed: onCancel),
       ]),
     );
