@@ -7,7 +7,7 @@ description: >-
   apresentação, isolado e sem servidor.
 publish_to: 'none'
 # O número do build vem do CI (--build-number); o +1 vale só para build local.
-version: 0.6.1+1
+version: 0.6.2+1
 
 environment:
   sdk: ^3.13.7
@@ -40,6 +40,9 @@ dependencies:
   google_mlkit_face_detection: 1.0.2
   flutter_local_notifications: 23.0.1
   timezone: 0.11.2
+  # Atualização do app (só em lib/integration/update): confere o SHA-256 do
+  # APK baixado antes de abrir o instalador. Mesma versão já no lock (e no tablet).
+  crypto: 3.0.8
 
 dev_dependencies:
   flutter_test:

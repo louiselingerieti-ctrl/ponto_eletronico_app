@@ -75,6 +75,34 @@ flutter analyze
 flutter test
 ```
 
+## Atualização dentro do app (desde a 0.6.2)
+
+Mesmo mecanismo do tablet. O app confere a release **oficial** (Latest) deste
+repositório público (`/releases/latest`; pré-release é ignorada) ao abrir e ao
+voltar ao primeiro plano, no máximo 1x a cada 6 h (sempre, enquanto a última
+resposta disse que a atualização é obrigatória). Sem internet ou erro na
+checagem o app segue normal.
+
+A release precisa ter o anexo `update.json`:
+
+```json
+{"versionCode": 31, "versionName": "0.6.3", "apk": "ponto-casa-do-futuro-colaborador-v0.6.3.apk", "sha256": "<sha256 do APK>", "sizeBytes": 61234567, "minVersionCode": 31}
+```
+
+- `versionCode`: o build do APK (`--build-number` = número da execução do CI). O app lê o próprio build no Android (`PackageInfo.versionCode`).
+- `apk`: o NOME do anexo do APK na mesma release (precisa ser https).
+- `sha256` e `sizeBytes`: o app baixa o APK, confere os dois e só então abre a tela "Instalar?" do Android. Arquivo divergente é apagado e não é instalado.
+- `minVersionCode` (opcional): quem tem build **menor** vê a tela cheia **"Atualização obrigatória"**, que bloqueia o uso (nem login nem ponto) até atualizar. Sem ele, ou com build igual/maior, quem está atrás vê só o aviso dispensável **"Nova versão disponível"**.
+- Release sem `update.json` não é oferecida.
+
+Na primeira vez o Android pede para permitir "instalar apps desconhecidos" para o app; a pessoa sempre confirma "Instalar".
+
+Para publicar:
+
+1. Subir `version:` no `mobile/pubspec.yaml` (há teste que confere) e mesclar na `main`.
+2. Na execução do workflow "App do colaborador (Android)" da `main`, baixar o artefato: ele traz o APK já com o nome da release e o `update.json` gerado (com `minVersionCode` se a variável `MIN_VERSION_CODE` do ambiente `production` estiver definida; defina-a só quando a versão nova for obrigatória e apague depois).
+3. Criar a release com os **dois** anexos (APK e `update.json`) e publicar como **Latest**. Para testar antes num aparelho só, publicar como pré-release e instalar à mão.
+
 ## Limites que valem para todo o projeto
 
 - O geofence do sistema operacional não garante entrega imediata, precisão de

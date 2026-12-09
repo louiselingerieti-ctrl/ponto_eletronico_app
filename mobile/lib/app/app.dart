@@ -5,14 +5,19 @@ import '../features/session/change_password_page.dart';
 import '../features/session/choose_access_page.dart';
 import '../features/session/login_page.dart';
 import '../features/session/suspended_page.dart';
+import '../features/update/update_controller.dart';
+import '../features/update/update_gate.dart';
 import '../shared/theme/tokens.dart';
 import 'app_services.dart';
 import 'shell.dart';
 
 class CasaFuturoApp extends StatelessWidget {
-  const CasaFuturoApp({super.key, required this.services, this.themeMode = ThemeMode.system});
+  const CasaFuturoApp({super.key, required this.services, this.themeMode = ThemeMode.system, this.updates});
   final AppServices services;
   final ThemeMode themeMode;
+
+  /// Atualização do app (só no Android com o instalador); null = não confere.
+  final UpdateController? updates;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +32,8 @@ class CasaFuturoApp extends StatelessWidget {
         locale: const Locale('pt', 'BR'),
         supportedLocales: const [Locale('pt', 'BR')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        // Atualização obrigatória bloqueia TUDO (inclusive o login).
+        builder: (context, child) => UpdateGate(controller: updates, child: child ?? const SizedBox.shrink()),
         home: const _Root(),
       ),
     );
