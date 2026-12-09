@@ -131,6 +131,28 @@ jobs:
         env:
           API_BASE_URL: ${{ vars.API_BASE_URL }}
 
+      # Atualização dentro do app: a release oficial leva o APK e este
+      # update.json (ver README, "Atualização dentro do app"). A variável
+      # opcional MIN_VERSION_CODE (ambiente production) torna a atualização
+      # OBRIGATÓRIA para quem tem build menor.
+      - name: Gerar o update.json
+        env:
+          MIN_VERSION_CODE: ${{ vars.MIN_VERSION_CODE }}
+        run: |
+          name="$(sed -nE 's/^version: ([^+]+).*/\1/p' pubspec.yaml)"
+          apk="ponto-casa-do-futuro-colaborador-v$name.apk"
+          mkdir -p build/release
+          cp build/app/outputs/flutter-apk/app-release.apk "build/release/$apk"
+          sha="$(sha256sum "build/release/$apk" | cut -d' ' -f1)"
+          size="$(stat -c%s "build/release/$apk")"
+          jq -n --argjson code "$GITHUB_RUN_NUMBER" --arg name "$name" --arg apk "$apk" --arg sha "$sha" --argjson size "$size" \
+            '{versionCode: $code, versionName: $name, apk: $apk, sha256: $sha, sizeBytes: $size}' > build/release/update.json
+          if [ -n "$MIN_VERSION_CODE" ]; then
+            jq --argjson min "$MIN_VERSION_CODE" '. + {minVersionCode: $min}' build/release/update.json > build/release/u.json
+            mv build/release/u.json build/release/update.json
+          fi
+          cat build/release/update.json
+
       - name: Apagar a chave do runner
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
@@ -138,6 +160,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: app-colaborador-${{ github.run_number }}
-          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          path: |
+            mobile/build/release/*.apk
+            mobile/build/release/update.json
           if-no-files-found: error
           retention-days: 30

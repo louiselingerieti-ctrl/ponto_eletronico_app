@@ -11,6 +11,7 @@ import '../features/requests/requests_page.dart';
 import '../shared/icons/lucide.dart';
 import '../shared/layout/cdf_layout.dart';
 import '../shared/theme/tokens.dart';
+import '../shared/widgets/person_avatar.dart';
 import '../features/registration/registration_controller.dart';
 import 'app_services.dart';
 
@@ -294,13 +295,7 @@ class BrandHeader extends StatelessWidget {
                 width: CdfSize.minTouch,
                 height: CdfSize.minTouch,
                 child: Center(
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(color: c.orangeSoft, shape: BoxShape.circle),
-                    alignment: Alignment.center,
-                    child: Text(initials, style: cdfText(12, weight: 700, color: c.ink)),
-                  ),
+                  child: PersonAvatar(key: const ValueKey('avatar-header'), initials: initials, photo: AppScope.of(context).photo?.bytes),
                 ),
               ),
             ),

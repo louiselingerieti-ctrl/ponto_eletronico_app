@@ -6,6 +6,7 @@ import '../../app/shell.dart';
 import '../../shared/icons/lucide.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
+import '../../shared/widgets/person_avatar.dart';
 import '../delivery/delivery_widgets.dart';
 import '../delivery/sync_page.dart';
 import '../permissions/permissions_page.dart';
@@ -48,10 +49,17 @@ class ProfilePage extends StatelessWidget {
     final establishment = link?.establishmentName;
     final portal = s.portalUrl;
     String? at(String path) => portal?.replace(path: path).toString();
+    final photo = s.photo;
     return PageBody(onRefresh: s.refresh, children: [
       PageIntro('Meu perfil', s.fullName),
       Surface(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            PersonAvatar(key: const ValueKey('avatar-profile'), initials: s.initials, photo: photo?.bytes, size: 72),
+          ]),
+          if (photo != null)
+            const Muted('Esta é a foto da sua ficha, usada para o reconhecimento facial. Para trocar, fale com o RH.', top: 8),
+          const SizedBox(height: 12),
           H2(link?.companyName ?? s.companyName),
           if (establishment != null && establishment.isNotEmpty) Muted(establishment, top: 3),
           Muted(s.email ?? '', top: 3),

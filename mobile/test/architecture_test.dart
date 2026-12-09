@@ -21,7 +21,10 @@ void main() {
     final bad = RegExp(r"import '(dart:io|dart:ffi|dart:html|package:dio|"
         r"package:location/|package:webview|package:presenca_core/presenca_core_native)");
     for (final f in files) {
-      expect(bad.hasMatch(f.readAsStringSync()), isFalse, reason: rel(f));
+      var src = f.readAsStringSync();
+      // Única exceção: o APK da atualização é gravado na pasta privada do app.
+      if (rel(f).endsWith('lib/integration/update/file_update_store.dart')) src = src.replaceFirst("import 'dart:io';", '');
+      expect(bad.hasMatch(src), isFalse, reason: rel(f));
     }
   });
 
@@ -96,6 +99,8 @@ void main() {
       'android.permission.VIBRATE',
       'android.permission.RECEIVE_BOOT_COMPLETED',
       'android.permission.CAMERA',
+      // Atualização do app: o Android pergunta "Instalar?" (a pessoa confirma).
+      'android.permission.REQUEST_INSTALL_PACKAGES',
     });
     // A câmera não é exigida para instalar.
     expect(m.contains('android:name="android.hardware.camera" android:required="false"'), isTrue);

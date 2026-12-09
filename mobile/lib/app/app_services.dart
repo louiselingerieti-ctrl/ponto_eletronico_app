@@ -70,6 +70,39 @@ class AppServices extends ChangeNotifier {
   void chooseLink(String employmentLinkId) {
     _linkId = employmentLinkId;
     notifyListeners();
+    unawaited(_loadPhoto());
+  }
+
+  /// Foto da ficha (a do reconhecimento facial) para o avatar. Só em
+  /// memória durante a sessão; null = mostrar as iniciais.
+  ProfilePhoto? get photo => _photo;
+  ProfilePhoto? _photo;
+
+  /// Organização e vínculo da foto já buscada (ou em busca).
+  String? _photoKey;
+
+  /// Busca a foto do vínculo atual uma vez por sessão; [force] busca de
+  /// novo (puxar para atualizar). Sem foto, servidor sem a rota ou qualquer
+  /// falha: nada na tela, ficam as iniciais (falha numa nova busca mantém a
+  /// foto que já estava na tela).
+  Future<void> _loadPhoto({bool force = false}) async {
+    final g = records;
+    final m = _membership;
+    final l = link;
+    if (g == null || m == null || l == null) return;
+    final key = '${m.tenantId}/${l.employmentLinkId}';
+    if (!force && key == _photoKey) return;
+    if (key != _photoKey) _photo = null;
+    _photoKey = key;
+    final gen = generation;
+    try {
+      final p = await g.myPhoto(m.tenantId, l.employmentLinkId);
+      if (gen != generation || _photoKey != key) return;
+      _photo = p;
+    } catch (_) {
+      return;
+    }
+    notifyListeners();
   }
 
   /// Quantos pedidos de correção esta sessão já enviou. A lista de
@@ -105,6 +138,7 @@ class AppServices extends ChangeNotifier {
   void _watchPunch() {
     if (punch?.error == PunchFailure.tenantSuspended) return markSuspended();
     notifyListeners();
+    unawaited(_loadPhoto());
   }
 
   /// Organizações suspensas que impedem o uso do app (tela "Acesso
@@ -424,6 +458,7 @@ class AppServices extends ChangeNotifier {
       _membership = same;
       notifyListeners();
       await punch?.refresh();
+      await _loadPhoto(force: true);
       final e = punch?.error;
       return e?.message;
     } on AuthException catch (e) {
@@ -470,6 +505,8 @@ class AppServices extends ChangeNotifier {
     _failure = null;
     _suspended = null;
     _linkId = null;
+    _photo = null;
+    _photoKey = null;
     _twoFactor = null;
     generation++;
     notifyListeners();

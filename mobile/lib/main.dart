@@ -13,7 +13,11 @@ import 'integration/backend/session_store.dart';
 import 'integration/device/camera_selfie.dart';
 import 'integration/device/geolocator_location_source.dart';
 import 'integration/device/local_punch_reminders.dart';
+import 'features/update/update_controller.dart';
 import 'integration/google/google_id_token_source.dart';
+import 'integration/update/android_update_installer.dart';
+import 'integration/update/file_update_store.dart';
+import 'integration/update/github_update_source.dart';
 
 /// App do colaborador Casa do Futuro.
 /// - Com --dart-define=API_BASE_URL=https://…: login REAL no backend
@@ -44,6 +48,14 @@ void main() {
     records: base == null ? null : BackendRecordsGateway(baseUrl: base, store: store),
     portalUrl: BackendConfig.portalUrl,
   );
-  runApp(CasaFuturoApp(services: services));
+  // Atualização pela release oficial do repositório público do app (ver
+  // README, "Atualização dentro do app"). Fora do Android não confere.
+  final updates = UpdateController(
+    source: GitHubUpdateSource(repo: 'louiselingerieti-ctrl/ponto_eletronico_app'),
+    store: FileUpdateStore(AndroidUpdateInstaller.updatesDir),
+    installer: const AndroidUpdateInstaller(),
+  );
+  runApp(CasaFuturoApp(services: services, updates: updates));
   unawaited(services.init());
+  unawaited(updates.check());
 }

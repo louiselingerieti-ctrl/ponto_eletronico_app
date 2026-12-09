@@ -17,6 +17,7 @@ import 'session_store.dart';
 /// - POST /v1/me/attendance-adjustments                  → 201
 /// - POST /v1/attendance-adjustments/{id}/cancel         → 200
 /// - GET/PUT /v1/me/notification-preferences ({items})  (alertas por e-mail)
+/// - GET  /v1/me/photo?employmentLinkId                  → {mime, dataBase64, updatedAt}
 /// Todas levam `X-Tenant-Id`; as escritas, `Origin` igual à origem da API.
 ///
 /// Nunca registra (log) cookie ou corpo de resposta.
@@ -228,6 +229,25 @@ class BackendRecordsGateway implements RecordsGateway {
           else
             throw const RecordsException(RecordsFailure.server),
       ];
+
+  // ------------------------------------------------------------ minha foto
+
+  /// Qualquer 404 vira "sem foto": photo_not_found, vínculo que não é da
+  /// pessoa e o 404 genérico do servidor que ainda não tem a rota.
+  @override
+  Future<ProfilePhoto?> myPhoto(String tenantId, String employmentLinkId) async {
+    final headers = await _headers(tenantId);
+    final r = await _send(() => _client.get(_u('/v1/me/photo', {'employmentLinkId': employmentLinkId}), headers: headers));
+    if (r.statusCode == 404) return null;
+    final j = _check(r, 200);
+    try {
+      final bytes = base64Decode(_str(j, 'dataBase64'));
+      if (bytes.isEmpty) throw const RecordsException(RecordsFailure.server);
+      return ProfilePhoto(bytes: bytes, mime: _str(j, 'mime'));
+    } on FormatException {
+      throw const RecordsException(RecordsFailure.server);
+    }
+  }
 
   // ------------------------------------------------------------- conversão
 
