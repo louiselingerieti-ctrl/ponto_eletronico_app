@@ -158,7 +158,6 @@ class PunchController extends ChangeNotifier {
       linkId: link.employmentLinkId,
       location: loc,
       at: _d.now(),
-      suggested: link.nextKind,
     ));
   }
 
@@ -183,7 +182,7 @@ class PunchController extends ChangeNotifier {
     if (bytes == null || linkId == null) return const CommitOutcome.failed('Faltam a localização ou a foto deste registro.', CommitRecovery.restart);
     try {
       final record = _provisional[draft.attemptId] ??
-          await _d.gateway.register(t, employmentLinkId: linkId, clientEventId: draft.attemptId, kind: draft.kind, location: draft.location.location);
+          await _d.gateway.register(t, employmentLinkId: linkId, clientEventId: draft.attemptId, location: draft.location.location);
       _provisional[draft.attemptId] = record;
       PunchRecord done;
       try {
@@ -195,6 +194,7 @@ class PunchController extends ChangeNotifier {
       }
       _provisional.remove(draft.attemptId);
       await refresh();
+      // O tipo é o que o SERVIDOR decidiu (nunca suposto pelo app).
       return CommitOutcome.ok(RegistrationReceipt(
         kind: done.kind,
         recordedAt: done.recordedAt,

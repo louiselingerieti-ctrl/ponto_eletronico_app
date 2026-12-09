@@ -146,11 +146,12 @@ class DemoBackend extends ChangeNotifier implements RequestsRepository {
   bool get nextManualIsEntry => _manual.isEmpty || !_manual.last.isEntry;
 
   /// Grava em memória. A mesma tentativa ([clientId]) não gera dois pontos.
-  ManualPunchView addManualPunch({required bool isEntry, required String area, required String clientId}) {
+  /// Como o servidor real, decide sozinho Entrada ou Saída pela sequência.
+  ManualPunchView addManualPunch({required String area, required String clientId}) {
     for (final m in _manual) {
       if (m.clientId == clientId) return m;
     }
-    final p = ManualPunchView(clientId: clientId, isEntry: isEntry, area: area, at: _now());
+    final p = ManualPunchView(clientId: clientId, isEntry: nextManualIsEntry, area: area, at: _now());
     _manual.add(p);
     notifyListeners();
     return p;

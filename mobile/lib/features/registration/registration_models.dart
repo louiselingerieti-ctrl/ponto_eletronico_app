@@ -7,7 +7,8 @@ import '../punch/punch_models.dart';
 /// + Registrar, em ordem obrigatória:
 ///   1. validar a localização ATUAL (dentro de uma área autorizada);
 ///   2. tirar uma foto frontal nova e conferir;
-///   3. escolher Entrada ou Saída e confirmar.
+///   3. confirmar. Entrada ou Saída quem decide é o servidor (como no
+///      terminal); a tela só mostra o tipo devolvido na resposta.
 /// Sem localização validada não há câmera; sem foto não há ponto. Nada é
 /// gravado antes da confirmação.
 
@@ -50,7 +51,6 @@ class ValidatedLocation {
     required this.at,
     this.linkId,
     this.location,
-    this.suggested,
   });
   final String areaName;
   final String companyName;
@@ -61,9 +61,6 @@ class ValidatedLocation {
   /// Só no modo real: vínculo e posição enviados ao servidor na confirmação.
   final String? linkId;
   final DeviceLocation? location;
-
-  /// O que o servidor espera como próximo ponto, quando ele informa.
-  final PunchKind? suggested;
 }
 
 @immutable
@@ -103,12 +100,12 @@ class PhotoResult {
 }
 
 /// O que vai para a confirmação. [attemptId] é estável enquanto a pessoa
-/// tenta de novo: o servidor não duplica o ponto.
+/// tenta de novo: o servidor não duplica o ponto. Não leva tipo: Entrada ou
+/// Saída é decidido pelo servidor quando aceita o ponto.
 @immutable
 class RegistrationDraft {
-  const RegistrationDraft({required this.attemptId, required this.kind, required this.location, required this.photo});
+  const RegistrationDraft({required this.attemptId, required this.location, required this.photo});
   final String attemptId;
-  final PunchKind kind;
   final ValidatedLocation location;
   final CapturedPhoto photo;
 }
@@ -117,6 +114,8 @@ class RegistrationDraft {
 @immutable
 class RegistrationReceipt {
   const RegistrationReceipt({required this.kind, required this.recordedAt, required this.areaName, required this.received, this.serverNote});
+
+  /// Entrada ou Saída, como o servidor decidiu (na demonstração, o simulador).
   final PunchKind kind;
 
   /// Horário do registro (no modo real, o oficial do servidor).

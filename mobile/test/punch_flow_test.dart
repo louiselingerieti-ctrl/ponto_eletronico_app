@@ -8,6 +8,7 @@ import 'package:casa_futuro_colaborador/features/punch/punch_models.dart';
 import 'package:casa_futuro_colaborador/integration/backend/backend_auth_gateway.dart';
 import 'package:casa_futuro_colaborador/integration/backend/backend_punch_gateway.dart';
 import 'package:casa_futuro_colaborador/integration/backend/session_store.dart';
+import 'package:casa_futuro_colaborador/shared/format/dates_pt.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -36,6 +37,10 @@ class FakePunchServer {
 
   /// Quantas vezes o envio da foto cai por falta de rede (antes de chegar).
   int faceDrops = 0;
+
+  /// Força o tipo que o servidor decide na próxima batida (ex.: alguém bateu
+  /// no terminal entre a leitura da jornada e a confirmação).
+  String? decideKind;
 
   Map<String, Object?> _day(String date, String kind) => {
         'date': date,
@@ -92,7 +97,8 @@ class FakePunchServer {
           final located = b['location'] != null;
           final p = <String, Object?>{
             'id': 'p${punches.length + 1}',
-            'kind': b['kind'],
+            // O SERVIDOR decide o tipo, como no terminal; o pedido não leva tipo.
+            'kind': decideKind ?? nextKind,
             'recordedAt': now.toIso8601String(),
             'status': 'pending_face',
             'locationStatus': located ? (hasArea ? locationStatus : 'no_area') : 'unavailable',
@@ -255,7 +261,7 @@ void main() {
 
     test('etapa 1 envia a localização com Origin da API e tenant; etapa 2 envia a selfie em base64', () async {
       final p = await gw.register(_tenant,
-          employmentLinkId: _link, clientEventId: 'evt-1', kind: PunchKind.entry, location: const DeviceLocation(latitude: -23.4996, longitude: -46.6, accuracyM: 12, mock: true));
+          employmentLinkId: _link, clientEventId: 'evt-1', location: const DeviceLocation(latitude: -23.4996, longitude: -46.6, accuracyM: 12, mock: true));
       expect([p.status, p.verdict, p.distanceM, p.mockLocation], [PunchStatus.pendingFace, LocationVerdict.inside, 40, true]);
       expect(p.faceDeadline!.difference(p.recordedAt), const Duration(minutes: 5));
       final sent = server.requests.last;
@@ -263,6 +269,7 @@ void main() {
       expect(sent.headers['x-tenant-id'], _tenant);
       final body = jsonDecode(sent.body) as Map;
       expect(body['clientEventId'], 'evt-1');
+      expect(body.containsKey('kind'), isFalse, reason: 'quem decide Entrada/Saída é o servidor');
       expect(body['location'], {'latitude': -23.4996, 'longitude': -46.6, 'accuracyM': 12, 'mock': true});
 
       final done = await gw.confirm(_tenant, p.id, Uint8List.fromList([0xff, 0xd8, 0xff]));
@@ -271,14 +278,14 @@ void main() {
     });
 
     test('sem localização o corpo leva null e o ponto volta sinalizado', () async {
-      final p = await gw.register(_tenant, employmentLinkId: _link, clientEventId: 'evt-2', kind: PunchKind.entry, location: null);
+      final p = await gw.register(_tenant, employmentLinkId: _link, clientEventId: 'evt-2', location: null);
       expect((jsonDecode(server.requests.last.body) as Map).containsKey('location'), isTrue);
       expect((jsonDecode(server.requests.last.body) as Map)['location'], isNull);
       expect([p.verdict, p.flagged], [LocationVerdict.unavailable, true]);
     });
 
     test('cada recusa do servidor vira a falha certa', () async {
-      Future<PunchFailure> reg() => failureOf(gw.register(_tenant, employmentLinkId: _link, clientEventId: 'e', kind: PunchKind.entry, location: null));
+      Future<PunchFailure> reg() => failureOf(gw.register(_tenant, employmentLinkId: _link, clientEventId: 'e', location: null));
       server.registerError = 'punch_too_soon';
       expect(await reg(), PunchFailure.tooSoon);
       server.registerError = 'employment_link_not_found';
@@ -286,7 +293,7 @@ void main() {
       server.registerError = 'company_inactive';
       expect(await reg(), PunchFailure.companyInactive);
       server.registerError = null;
-      final p = await gw.register(_tenant, employmentLinkId: _link, clientEventId: 'e', kind: PunchKind.entry, location: null);
+      final p = await gw.register(_tenant, employmentLinkId: _link, clientEventId: 'e', location: null);
       for (final (code, failure) in [
         ('punch_face_window_expired', PunchFailure.windowExpired),
         ('punch_already_confirmed', PunchFailure.alreadyConfirmed),
@@ -355,12 +362,14 @@ void main() {
       await settleSimulated(t);
     }
 
-    Future<void> toConfirm(WidgetTester t, {String kind = 'Entrada'}) async {
+    Future<void> toConfirm(WidgetTester t) async {
       await tapNav(t, 'Registrar');
       await tapText(t, 'Tirar foto');
       await tapText(t, 'Usar esta foto');
-      await chooseKind(t, kind);
     }
+
+    /// "Entrada registrada às 08:00", no relógio do aparelho de teste.
+    String registered(String label, DateTime at) => '$label registrada às ${DatesPt.hm(at.toLocal())}';
 
     testWidgets('início mostra a escala de hoje, a área real e o atalho para registrar', (t) async {
       await pumpReal(t);
@@ -374,7 +383,7 @@ void main() {
       expect(find.text('Agora, tire sua foto').hitTestable(), findsOneWidget);
     });
 
-    testWidgets('ordem obrigatória: localização → foto → Entrada/Saída → confirmar; só a confirmação grava', (t) async {
+    testWidgets('ordem obrigatória: localização → foto → confirmar; sem escolha de tipo; só a confirmação grava', (t) async {
       final (_, server, location, camera, _) = await pumpReal(t);
       await tapNav(t, 'Registrar');
       expect(find.text('Agora, tire sua foto'), findsOneWidget);
@@ -386,38 +395,58 @@ void main() {
       expect(find.text('Confira sua foto'), findsOneWidget);
       expect(find.textContaining('Nenhum ponto foi salvo ainda.'), findsOneWidget);
       await tapText(t, 'Usar esta foto');
-      expect(find.text('Qual registro deseja fazer?'), findsOneWidget);
-      expect(find.text('Pela sequência de hoje, o próximo previsto é a entrada.'), findsOneWidget);
-      await chooseKind(t, 'Entrada');
-      expect(find.text('Confirmar entrada'), findsWidgets);
+      // Como no terminal: a pessoa não escolhe Entrada ou Saída.
+      expect(find.text('Confirmar registro'), findsOneWidget);
+      expect(find.text('Qual registro deseja fazer?'), findsNothing);
+      expect(find.text('Entrada'), findsNothing);
+      expect(find.text('Saída'), findsNothing);
+      expect(find.text('Alterar tipo de registro'), findsNothing);
+      expect(find.textContaining('O sistema define se é entrada ou saída'), findsOneWidget);
       expect(writes(server), isEmpty, reason: 'nada é gravado antes de confirmar');
 
-      await press(t, 'Confirmar entrada');
-      expect(find.text('Entrada registrada'), findsOneWidget);
+      await press(t, 'Registrar ponto');
+      expect(find.text(registered('Entrada', server.now)), findsOneWidget);
       expect(find.text('Recebido pelo servidor'), findsWidgets);
       expect(server.punches.single['status'], 'confirmed');
       expect(server.punches.single['kind'], 'entry');
       expect(writes(server).map((r) => r.url.path), ['/v1/me/punches', '/v1/me/punches/p1/face']);
-      expect((jsonDecode(writes(server).first.body) as Map)['location'], {'latitude': -23.4996, 'longitude': -46.6, 'accuracyM': 12, 'mock': false});
+      final body = jsonDecode(writes(server).first.body) as Map;
+      expect(body.containsKey('kind'), isFalse, reason: 'o pedido não leva tipo');
+      expect(body['location'], {'latitude': -23.4996, 'longitude': -46.6, 'accuracyM': 12, 'mock': false});
 
       await tapText(t, 'Voltar ao início');
       expect(find.textContaining('Entrada às'), findsOneWidget);
       // O histórico vem de /v1/me/punches: ver real_history_test.dart.
     });
 
-    testWidgets('saída: a pessoa escolhe e o servidor recebe o tipo escolhido', (t) async {
-      final (_, server, _, _, _) = await pumpReal(t);
-      await toConfirm(t, kind: 'Saída');
-      await press(t, 'Confirmar saída');
-      expect(find.text('Saída registrada'), findsOneWidget);
-      expect(server.punches.single['kind'], 'exit');
+    testWidgets('com uma entrada já confirmada, o servidor decide Saída e a tela mostra Saída', (t) async {
+      final (_, server, _, _, _) = await pumpReal(t, setup: (s, _, _, _) {
+        s.punches.add({
+          'id': 'p0',
+          'kind': 'entry',
+          'recordedAt': s.now.subtract(const Duration(hours: 4)).toIso8601String(),
+          'status': 'confirmed',
+          'locationStatus': 'inside',
+          'areaName': 'Loja Centro',
+          'distanceM': 40,
+          'mockLocation': false,
+          'faceDeadline': null,
+        });
+      });
+      await toConfirm(t);
+      await press(t, 'Registrar ponto');
+      expect(find.text(registered('Saída', server.now)), findsOneWidget);
+      expect(server.punches.last['kind'], 'exit');
     });
 
-    testWidgets('alterar tipo de registro volta para a escolha', (t) async {
-      await pumpReal(t);
+    testWidgets('a tela mostra o que o SERVIDOR decidiu, não o que o app supôs pela jornada', (t) async {
+      // A jornada lida diz "próximo: entrada", mas outra batida (ex.: no
+      // terminal) chegou antes e o servidor decide Saída.
+      final (_, server, _, _, _) = await pumpReal(t, setup: (s, _, _, _) => s.decideKind = 'exit');
       await toConfirm(t);
-      await tapText(t, 'Alterar tipo de registro');
-      expect(find.text('Qual registro deseja fazer?'), findsOneWidget);
+      await press(t, 'Registrar ponto');
+      expect(find.text(registered('Saída', server.now)), findsOneWidget);
+      expect(find.textContaining('Entrada registrada'), findsNothing);
     });
 
     testWidgets('fora da área: bloqueia câmera e registro; tentar de novo valida outra vez', (t) async {
@@ -550,7 +579,7 @@ void main() {
       final (_, server, _, _, _) = await pumpReal(t);
       await toConfirm(t);
       server.now = server.now.add(const Duration(minutes: 6));
-      await press(t, 'Confirmar entrada');
+      await press(t, 'Registrar ponto');
       expect(find.text('A validação expirou'), findsOneWidget);
       expect(writes(server), isEmpty);
     });
@@ -558,11 +587,11 @@ void main() {
     testWidgets('queda de rede ao enviar a foto: tentar de novo usa o MESMO ponto, sem duplicar', (t) async {
       final (_, server, _, _, _) = await pumpReal(t, setup: (s, _, _, _) => s.faceDrops = 1);
       await toConfirm(t);
-      await press(t, 'Confirmar entrada');
+      await press(t, 'Registrar ponto');
       expect(find.textContaining('O ponto ainda não foi registrado.'), findsOneWidget);
-      expect(find.text('Entrada registrada'), findsNothing);
-      await tapText(t, 'Tentar de novo: confirmar entrada');
-      expect(find.text('Entrada registrada'), findsOneWidget);
+      expect(find.textContaining('registrada às'), findsNothing);
+      await tapText(t, 'Tentar de novo: registrar ponto');
+      expect(find.text(registered('Entrada', server.now)), findsOneWidget);
       expect(server.punches, hasLength(1));
       expect(writes(server).where((r) => r.url.path == '/v1/me/punches'), hasLength(1));
     });
@@ -570,7 +599,7 @@ void main() {
     testWidgets('servidor recusa (ponto repetido em menos de um minuto): avisa e não registra', (t) async {
       final (_, server, _, _, _) = await pumpReal(t, setup: (s, _, _, _) => s.registerError = 'punch_too_soon');
       await toConfirm(t);
-      await press(t, 'Confirmar entrada');
+      await press(t, 'Registrar ponto');
       expect(find.textContaining('Você acabou de registrar um ponto'), findsOneWidget);
       expect(server.punches, isEmpty);
     });
@@ -578,7 +607,7 @@ void main() {
     testWidgets('servidor recusa a foto: volta para tirar outra', (t) async {
       await pumpReal(t, setup: (s, _, _, _) => s.faceError = 'invalid_selfie');
       await toConfirm(t);
-      await press(t, 'Confirmar entrada');
+      await press(t, 'Registrar ponto');
       expect(find.text('Agora, tire sua foto'), findsOneWidget);
       expect(find.text('O servidor não aceitou a foto. Tire outra selfie.'), findsOneWidget);
     });
@@ -661,11 +690,9 @@ void main() {
         await tapText(t, 'Tirar foto');
         await capture(t, 'ponto-3-conferir-$suffix');
         await tapText(t, 'Usar esta foto');
-        await capture(t, 'ponto-4-tipo-$suffix');
-        await chooseKind(t, 'Entrada');
-        await capture(t, 'ponto-5-confirmar-$suffix');
-        await press(t, 'Confirmar entrada');
-        await capture(t, 'ponto-6-registrado-$suffix');
+        await capture(t, 'ponto-4-confirmar-$suffix');
+        await press(t, 'Registrar ponto');
+        await capture(t, 'ponto-5-registrado-$suffix');
       });
     }
   });

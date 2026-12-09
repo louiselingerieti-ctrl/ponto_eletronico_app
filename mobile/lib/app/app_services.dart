@@ -159,7 +159,7 @@ class AppServices extends ChangeNotifier {
   /// build trouxe os adaptadores do aparelho; na demonstração é null.
   final PunchController? punch;
 
-  /// + Registrar: localização → foto → Entrada/Saída → confirmação. Real com
+  /// + Registrar: localização → foto → confirmação (o tipo vem do servidor). Real com
   /// [punch]; simulado na demonstração; indisponível (porta null) no modo
   /// real sem os adaptadores do aparelho. Nunca mistura os dois.
   late final RegistrationController registration = RegistrationController(
