@@ -5,6 +5,7 @@ import '../../shared/format/dates_pt.dart';
 import '../../shared/icons/lucide.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
+import '../records/real_requests_page.dart';
 import 'new_request_page.dart';
 import 'request_detail_page.dart';
 import 'request_models.dart';
@@ -15,6 +16,7 @@ class RequestsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (AppScope.of(context).realMode) return const RealRequestsPage();
     final repo = AppScope.backendOf(context);
     final items = repo.list();
     return PageBody(onRefresh: AppScope.of(context).refresh, children: [

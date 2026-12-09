@@ -47,6 +47,16 @@ class AppServices extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Quantos pedidos de correção esta sessão já enviou. A lista de
+  /// solicitações observa este número para se recarregar e avisar, venha
+  /// o pedido dela mesma ou do "Relatar um problema" do Registrar.
+  int get adjustmentsSent => _adjustmentsSent;
+  int _adjustmentsSent = 0;
+  void adjustmentSent() {
+    _adjustmentsSent++;
+    notifyListeners();
+  }
+
   /// Chama o servidor pela organização atual. Organização suspensa leva à
   /// tela própria; sessão encerrada tira a pessoa do app. Relança a falha
   /// para a tela mostrar o aviso.

@@ -470,7 +470,8 @@ void main() {
       await pumpReal(t, setup: (_, l, _, _) => l.result = const LocationResult.failed(LocationProblem.denied));
       await tapNav(t, 'Registrar');
       await tapText(t, 'Relatar um problema');
-      expect(find.text('Conte o que aconteceu.').hitTestable(), findsOneWidget);
+      // No modo real abre o pedido de correção do ponto (o mesmo do portal).
+      expect(find.text('Pedir correção do ponto').hitTestable(), findsOneWidget);
     });
 
     testWidgets('foto sem rosto avisa; desistir da câmera não é erro; câmera indisponível bloqueia', (t) async {

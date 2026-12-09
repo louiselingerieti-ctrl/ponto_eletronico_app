@@ -24,7 +24,7 @@ class RealApp {
 }
 
 Future<RealApp> pumpRealApp(WidgetTester t,
-    {void Function(FakeBackend, FakePunchServer, FakeRecordsServer)? setup, Size size = const Size(400, 1400), bool dark = false}) async {
+    {void Function(FakeBackend, FakePunchServer, FakeRecordsServer)? setup, FakeLocation? location, Size size = const Size(400, 1400), bool dark = false}) async {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -39,7 +39,7 @@ Future<RealApp> pumpRealApp(WidgetTester t,
     auth: BackendAuthGateway(baseUrl: base, store: store, client: auth.client),
     punch: PunchDeps(
       gateway: BackendPunchGateway(baseUrl: base, store: store, client: punch.client),
-      location: FakeLocation(),
+      location: location ?? FakeLocation(),
       camera: FakeCamera(),
       reminders: FakeReminders(),
       now: () => punch.now,

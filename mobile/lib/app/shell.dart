@@ -5,6 +5,7 @@ import '../features/history/history_page.dart';
 import '../features/home/home_page.dart';
 import '../features/profile/profile_page.dart';
 import '../features/registration/register_page.dart';
+import '../features/records/new_adjustment_page.dart';
 import '../features/requests/new_request_page.dart';
 import '../features/requests/requests_page.dart';
 import '../shared/icons/lucide.dart';
@@ -117,7 +118,12 @@ class AppShellState extends State<AppShell> {
   void openAreas() => _openIn(AppTab.home, const AreasPage());
 
   /// "Relatar um problema": nova solicitação, dentro de Solicitações.
-  void openNewRequest() => _openIn(AppTab.requests, const NewRequestPage());
+  void openNewRequest() {
+    final s = AppScope.of(context);
+    final link = s.link;
+    if (s.realMode && link != null) return _openIn(AppTab.requests, NewAdjustmentPage(employmentLinkId: link.employmentLinkId));
+    _openIn(AppTab.requests, const NewRequestPage());
+  }
 
   /// Vai para a área e abre a página nela. A área que ainda não foi aberta
   /// só ganha o seu Navigator depois do próximo quadro.
