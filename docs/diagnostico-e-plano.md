@@ -451,9 +451,16 @@ O que foi feito:
   (`google_mlkit_face_detection`); não identifica a pessoa e nada vai ao
   Google. A foto não é guardada no aparelho.
 - **Avisos:** locais (`flutter_local_notifications`), agendados a partir da
-  escala dos próximos 7 dias, em modo inexato (o Android pode atrasar alguns
-  minutos). A permissão só é pedida quando a pessoa toca em "Ativar avisos".
-  Sair da conta apaga os avisos.
+  escala dos próximos 7 dias: 5 min antes, na hora e 10 min depois (só se
+  ainda não bateu) de cada marcação — entrada, saída para o intervalo e
+  volta (quando a escala traz o horário do intervalo) e saída. "Já bateu"
+  vem da contagem de pontos confirmados de hoje (o servidor decide o tipo
+  por alternância). Canal `ponto_horario_v2` com vibração forte; tocar no
+  aviso abre o + Registrar. Alarme exato quando a pessoa libera "Alarmes e
+  lembretes" (Android 12+); sem isso, modo aproximado. As permissões só são
+  pedidas quando a pessoa toca em "Ativar avisos" (notificação e, em
+  seguida, alarme). No máximo 120 avisos agendados. Sair da conta apaga os
+  avisos (0.6.5).
 - **Servidor:** `GET /v1/me/attendance`, `POST /v1/me/punches` e
   `POST /v1/me/punches/{id}/face` (backend, migração 0010). As escritas
   levam `Origin` igual à origem da API.

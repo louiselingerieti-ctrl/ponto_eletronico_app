@@ -125,7 +125,8 @@ class _PunchLine extends StatelessWidget {
   }
 }
 
-/// Avisos no horário da escala: o celular vibra e mostra a mensagem.
+/// Avisos do ponto: o celular vibra 5 min antes, na hora e 10 min depois de
+/// cada marcação da escala (o último só se a pessoa ainda não bateu).
 class _RemindersRow extends StatelessWidget {
   const _RemindersRow({required this.controller});
   final PunchController controller;
@@ -134,14 +135,25 @@ class _RemindersRow extends StatelessWidget {
   Widget build(BuildContext context) {
     if (controller.remindersOn) {
       final n = controller.scheduledReminders;
-      return Note(n == 0
-          ? 'Avisos no horário da escala: ativados. Não há horário de escala nos próximos dias.'
-          : 'Avisos no horário da escala: ativados. O celular vibra e avisa na hora de registrar ($n ${n == 1 ? 'aviso agendado' : 'avisos agendados'}).');
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Note(n == 0
+            ? 'Avisos do ponto: ativados. Não há horário de escala nos próximos dias.'
+            : 'Avisos do ponto: ativados. O celular vibra 5 minutos antes, na hora e 10 minutos depois se você esquecer '
+                '($n ${n == 1 ? 'aviso agendado' : 'avisos agendados'}).'),
+        if (!controller.remindersOnTime) ...[
+          const Note('Sem a permissão de alarmes, o aviso pode atrasar alguns minutos.'),
+          TextAction('Permitir alarmes na hora certa', onPressed: controller.enableOnTime),
+        ],
+      ]);
     }
     return Surface(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const H2('Avisos no horário'),
-        const BodyText('O celular pode vibrar e avisar no horário de entrada e de saída da sua escala. O aviso só lembra: quem registra o ponto é você.', top: 4),
+        const H2('Avisos do ponto'),
+        const BodyText(
+            'O celular vibra 5 minutos antes, na hora e 10 minutos depois se você esquecer de bater o ponto. '
+            'O aviso só lembra: quem registra o ponto é você.',
+            top: 4),
+        const BodyText('Depois, o celular pede para permitir alarmes: é para o aviso chegar na hora certa.', top: 6),
         SecondaryButton('Ativar avisos', onPressed: controller.enableReminders),
       ]),
     );

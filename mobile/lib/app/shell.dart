@@ -4,6 +4,7 @@ import '../features/areas/areas_page.dart';
 import '../features/history/history_page.dart';
 import '../features/home/home_page.dart';
 import '../features/profile/profile_page.dart';
+import '../features/punch/punch_controller.dart';
 import '../features/registration/register_page.dart';
 import '../features/records/new_adjustment_page.dart';
 import '../features/requests/new_request_page.dart';
@@ -42,8 +43,29 @@ class AppShellState extends State<AppShell> {
   /// Deslizar a tela troca de área (PageView, recurso nativo do Flutter).
   final _pages = PageController();
 
+  /// Ponto real: o toque num aviso do ponto abre o + Registrar.
+  PunchController? _punch;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final p = AppScope.of(context).punch;
+    if (identical(p, _punch)) return;
+    _punch?.removeListener(_openRegisterIfAsked);
+    _punch = p?..addListener(_openRegisterIfAsked);
+    // O toque pode ter aberto o app antes desta tela existir (login).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openRegisterIfAsked());
+  }
+
+  void _openRegisterIfAsked() {
+    if (!mounted || _punch?.takeOpenRegister() != true) return;
+    _keys[AppTab.register]!.currentState?.popUntil((r) => r.isFirst);
+    _go(AppTab.register, tapped: true);
+  }
+
   @override
   void dispose() {
+    _punch?.removeListener(_openRegisterIfAsked);
     _pages.dispose();
     super.dispose();
   }

@@ -1,0 +1,178 @@
+import 'package:casa_futuro_colaborador/features/punch/punch_models.dart';
+import 'package:casa_futuro_colaborador/integration/device/local_punch_reminders.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Avisos do ponto: 5 min antes, na hora e 10 min depois (só se ainda não
+/// bateu) de cada marcação prevista da escala. Dados sintéticos.
+void main() {
+  const link = '00000000-0000-4000-8000-0000000000b1';
+
+  PunchRecord punch(PunchStatus s) =>
+      PunchRecord(id: 'x', kind: PunchKind.entry, recordedAt: DateTime.utc(2026, 11, 11, 10, 58), status: s, verdict: LocationVerdict.inside);
+
+  Attendance att({List<PunchRecord> punches = const [], bool canPunch = true, List<DayPlan>? days}) => Attendance(
+        serverTime: DateTime.utc(2026, 11, 11, 10),
+        today: '2026-11-11',
+        timeZone: 'America/Sao_Paulo',
+        faceWindowSeconds: 300,
+        links: [
+          LinkAttendance(
+            employmentLinkId: link,
+            companyName: 'Empresa Exemplo',
+            canPunch: canPunch,
+            nextKind: PunchKind.entry,
+            areas: const [],
+            punchesToday: punches,
+            days: days ??
+                const [
+                  DayPlan(date: '2026-11-11', kind: DayKind.work, startsAt: '08:00', endsAt: '17:00'),
+                  DayPlan(date: '2026-11-12', kind: DayKind.off),
+                  DayPlan(date: '2026-11-13', kind: DayKind.work, startsAt: '22:00', endsAt: '06:00', overnight: true),
+                  DayPlan(date: '2026-11-14', kind: DayKind.unassigned),
+                ],
+          ),
+        ],
+      );
+
+  List<String> slots(List<PunchReminder> r) => [for (final x in r) '${x.mark.name}/${x.stage.name} ${x.date} ${x.time}'];
+
+  group('buildReminders', () {
+    test('três avisos por marcação: 5 min antes, na hora e 10 min depois', () {
+      final r = buildReminders(att(), nowDate: '2026-11-11', nowTime: '07:00');
+      expect(slots(r), [
+        'entry/before 2026-11-11 07:55',
+        'entry/onTime 2026-11-11 08:00',
+        'entry/late 2026-11-11 08:10',
+        'exit/before 2026-11-11 16:55',
+        'exit/onTime 2026-11-11 17:00',
+        'exit/late 2026-11-11 17:10',
+        'entry/before 2026-11-13 21:55',
+        'entry/onTime 2026-11-13 22:00',
+        'entry/late 2026-11-13 22:10',
+        'exit/before 2026-11-14 05:55',
+        'exit/onTime 2026-11-14 06:00',
+        'exit/late 2026-11-14 06:10',
+      ]);
+      expect({for (final x in r) x.id}.length, r.length, reason: 'ids únicos');
+    });
+
+    test('textos de cada aviso', () {
+      final r = buildReminders(att(), nowDate: '2026-11-11', nowTime: '07:00');
+      expect([for (final x in r.take(6)) x.title], [
+        'Faltam 5 min para bater a entrada',
+        'Hora de bater a entrada',
+        'Você ainda não bateu a entrada',
+        'Faltam 5 min para bater a saída',
+        'Hora de bater a saída',
+        'Você ainda não bateu a saída',
+      ]);
+      expect(r.first.body, contains('Empresa Exemplo'));
+      expect(r.first.body, contains('registrar'));
+    });
+
+    test('marcação (ou aviso) que já passou não é agendada', () {
+      // 08:05: o "antes" e o "na hora" da entrada já passaram; fica o "10 min depois".
+      expect(slots(buildReminders(att(), nowDate: '2026-11-11', nowTime: '08:05')).take(2), ['entry/late 2026-11-11 08:10', 'exit/before 2026-11-11 16:55']);
+      // Exatamente no horário: o aviso daquele minuto não é reagendado.
+      expect(slots(buildReminders(att(), nowDate: '2026-11-11', nowTime: '08:10')).first, 'exit/before 2026-11-11 16:55');
+      expect(buildReminders(att(), nowDate: '2026-11-14', nowTime: '07:00'), isEmpty);
+    });
+
+    test('virada de noite: a saída do turno noturno cai no dia seguinte', () {
+      expect(slots(buildReminders(att(), nowDate: '2026-11-13', nowTime: '23:00')), [
+        'exit/before 2026-11-14 05:55',
+        'exit/onTime 2026-11-14 06:00',
+        'exit/late 2026-11-14 06:10',
+      ]);
+      // Entrada à meia-noite: o "5 min antes" é na véspera.
+      final r = buildReminders(
+        att(days: const [DayPlan(date: '2026-11-12', kind: DayKind.work, startsAt: '00:00', endsAt: '06:00')]),
+        nowDate: '2026-11-11',
+        nowTime: '20:00',
+      );
+      expect(slots(r).first, 'entry/before 2026-11-11 23:55');
+    });
+
+    test('já bateu: a contagem de pontos CONFIRMADOS de hoje tira as marcações feitas, inclusive o "10 min depois"', () {
+      // Um ponto confirmado = a 1ª marcação (entrada) já foi feita, seja qual for o kind.
+      final one = buildReminders(att(punches: [punch(PunchStatus.confirmed)]), nowDate: '2026-11-11', nowTime: '07:00');
+      expect(slots(one).where((s) => s.contains('2026-11-11')), ['exit/before 2026-11-11 16:55', 'exit/onTime 2026-11-11 17:00', 'exit/late 2026-11-11 17:10']);
+      // Ponto ainda sem foto não conta.
+      final pending = buildReminders(att(punches: [punch(PunchStatus.pendingFace)]), nowDate: '2026-11-11', nowTime: '08:05');
+      expect(slots(pending).first, 'entry/late 2026-11-11 08:10');
+      // Dois pontos: o dia de hoje acabou; os próximos dias continuam.
+      final two = buildReminders(att(punches: [punch(PunchStatus.confirmed), punch(PunchStatus.confirmed)]), nowDate: '2026-11-11', nowTime: '07:00');
+      expect(slots(two).where((s) => s.contains('2026-11-11')), isEmpty);
+      expect(slots(two).first, 'entry/before 2026-11-13 21:55');
+    });
+
+    test('intervalo da escala: saída para o intervalo e volta do intervalo entram na ordem', () {
+      const day = DayPlan(
+        date: '2026-11-11',
+        kind: DayKind.work,
+        startsAt: '08:00',
+        endsAt: '17:00',
+        breaks: [BreakPlan(startsAt: '12:00', endsAt: '13:00')],
+      );
+      final r = buildReminders(att(days: const [day]), nowDate: '2026-11-11', nowTime: '07:00');
+      expect([for (final x in r.where((x) => x.stage == ReminderStage.onTime)) '${x.mark.name} ${x.time}'],
+          ['entry 08:00', 'breakOut 12:00', 'breakIn 13:00', 'exit 17:00']);
+      expect([for (final x in r.where((x) => x.stage == ReminderStage.before)) x.title], [
+        'Faltam 5 min para bater a entrada',
+        'Faltam 5 min para bater a saída para o intervalo',
+        'Faltam 5 min para bater a volta do intervalo',
+        'Faltam 5 min para bater a saída',
+      ]);
+      expect(r.where((x) => x.mark == PunchMark.breakIn && x.stage == ReminderStage.late).single.title, 'Você ainda não bateu a volta do intervalo');
+      // Dois pontos confirmados: entrada e saída para o intervalo feitas; falta a volta.
+      final after = buildReminders(att(days: const [day], punches: [punch(PunchStatus.confirmed), punch(PunchStatus.confirmed)]), nowDate: '2026-11-11', nowTime: '12:30');
+      expect(slots(after).first, 'breakIn/before 2026-11-11 12:55');
+    });
+
+    test('intervalo de turno noturno depois da meia-noite cai no dia seguinte', () {
+      const day = DayPlan(
+        date: '2026-11-11',
+        kind: DayKind.work,
+        startsAt: '22:00',
+        endsAt: '06:00',
+        overnight: true,
+        breaks: [BreakPlan(startsAt: '02:00', endsAt: '03:00')],
+      );
+      final r = buildReminders(att(days: const [day]), nowDate: '2026-11-11', nowTime: '07:00');
+      expect([for (final x in r.where((x) => x.stage == ReminderStage.onTime)) '${x.mark.name} ${x.date} ${x.time}'],
+          ['entry 2026-11-11 22:00', 'breakOut 2026-11-12 02:00', 'breakIn 2026-11-12 03:00', 'exit 2026-11-12 06:00']);
+    });
+
+    test('empresa desativada não avisa; folga e dia sem escala não avisam', () {
+      expect(buildReminders(att(canPunch: false), nowDate: '2026-11-11', nowTime: '07:00'), isEmpty);
+      expect(buildReminders(att(days: const [DayPlan(date: '2026-11-11', kind: DayKind.off)]), nowDate: '2026-11-11', nowTime: '07:00'), isEmpty);
+    });
+
+    test('teto de avisos agendados: nunca passa de maxReminders, ficam os mais próximos', () {
+      final days = [
+        for (var i = 0; i < 7; i++)
+          DayPlan(
+            date: '2026-11-${(11 + i).toString().padLeft(2, '0')}',
+            kind: DayKind.work,
+            startsAt: '08:00',
+            endsAt: '17:00',
+            breaks: const [BreakPlan(startsAt: '10:00', endsAt: '10:15'), BreakPlan(startsAt: '12:00', endsAt: '13:00'), BreakPlan(startsAt: '15:00', endsAt: '15:15')],
+          ),
+      ];
+      final a = att(days: days);
+      final twoLinks = Attendance(serverTime: a.serverTime, today: a.today, timeZone: a.timeZone, faceWindowSeconds: 300, links: [a.links.single, a.links.single]);
+      final r = buildReminders(twoLinks, nowDate: '2026-11-11', nowTime: '07:00');
+      expect(r.length, maxReminders);
+      expect(r.first.date, '2026-11-11');
+      expect({for (final x in r) x.id}.length, r.length);
+    });
+  });
+
+  group('modo do alarme', () {
+    test('com a permissão de alarme exato: exato; sem ela: aproximado', () {
+      expect(scheduleModeFor(exactAllowed: true), AndroidScheduleMode.exactAllowWhileIdle);
+      expect(scheduleModeFor(exactAllowed: false), AndroidScheduleMode.inexactAllowWhileIdle);
+    });
+  });
+}

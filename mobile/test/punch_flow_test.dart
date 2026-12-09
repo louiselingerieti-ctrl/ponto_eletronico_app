@@ -42,12 +42,21 @@ class FakePunchServer {
   /// no terminal entre a leitura da jornada e a confirmação).
   String? decideKind;
 
+  /// Intervalos previstos nos dias trabalhados (como o servidor manda).
+  List<Map<String, String>> breaks = [];
+
+  /// Servidor antigo: só os campos de UM intervalo, sem a lista.
+  bool legacyBreakFields = false;
+
   Map<String, Object?> _day(String date, String kind) => {
         'date': date,
         'kind': kind,
         'startsAt': kind == 'work' ? '08:00' : null,
         'endsAt': kind == 'work' ? '17:00' : null,
         'breakMinutes': kind == 'work' ? 60 : 0,
+        if (!legacyBreakFields) 'breaks': kind == 'work' ? breaks : <Object>[],
+        'breakStartsAt': kind == 'work' ? (breaks.firstOrNull?['startsAt']) : null,
+        'breakEndsAt': kind == 'work' ? (breaks.firstOrNull?['endsAt']) : null,
         'overnight': false,
         'scheduleName': kind == 'work' ? 'Comercial 40h' : null,
       };
@@ -156,13 +165,36 @@ class FakeCamera implements SelfieCamera {
 class FakeReminders implements PunchReminders {
   bool on = false;
   bool grant = true;
+  bool exact = false;
+  bool grantExact = true;
+  int requests = 0;
+  int exactRequests = 0;
   List<PunchReminder> scheduled = [];
   String? timeZone;
   int clears = 0;
+  void Function()? _onTap;
   @override
   Future<bool> enabled() async => on;
   @override
-  Future<bool> request() async => on = grant;
+  Future<bool> request() async {
+    requests++;
+    return on = grant;
+  }
+
+  @override
+  Future<bool> exactEnabled() async => exact;
+  @override
+  Future<bool> requestExact() async {
+    exactRequests++;
+    return exact = grantExact;
+  }
+
+  @override
+  void onTap(void Function() handler) => _onTap = handler;
+
+  /// A pessoa toca no aviso, na barra de notificações.
+  void tap() => _onTap?.call();
+
   @override
   Future<void> schedule(List<PunchReminder> reminders, {required String timeZone}) async {
     scheduled = reminders;
@@ -179,55 +211,6 @@ class FakeReminders implements PunchReminders {
 void main() {
   setUpAll(loadAppFonts);
   final base = Uri.parse('https://api.exemplo.test');
-
-  group('avisos no horário da escala', () {
-    Attendance att({List<PunchRecord> punches = const [], bool canPunch = true}) => Attendance(
-          serverTime: DateTime.utc(2026, 11, 11, 11),
-          today: '2026-11-11',
-          timeZone: 'America/Sao_Paulo',
-          faceWindowSeconds: 300,
-          links: [
-            LinkAttendance(
-              employmentLinkId: _link,
-              companyName: 'Casa do Futuro',
-              canPunch: canPunch,
-              nextKind: PunchKind.entry,
-              areas: const [WorkArea(id: 'a1', name: 'Loja Centro', latitude: -23.5, longitude: -46.6, radiusM: 150)],
-              punchesToday: punches,
-              days: const [
-                DayPlan(date: '2026-11-11', kind: DayKind.work, startsAt: '08:00', endsAt: '17:00'),
-                DayPlan(date: '2026-11-12', kind: DayKind.off),
-                DayPlan(date: '2026-11-13', kind: DayKind.work, startsAt: '22:00', endsAt: '06:00', overnight: true),
-                DayPlan(date: '2026-11-14', kind: DayKind.unassigned),
-              ],
-            ),
-          ],
-        );
-    List<String> slots(List<PunchReminder> r) => [for (final x in r) '${x.kind.name} ${x.date} ${x.time}'];
-
-    test('entrada e saída de cada dia trabalhado; folga e dia sem escala não avisam', () {
-      final r = buildReminders(att(), nowDate: '2026-11-11', nowTime: '07:00');
-      expect(slots(r), ['entry 2026-11-11 08:00', 'exit 2026-11-11 17:00', 'entry 2026-11-13 22:00', 'exit 2026-11-14 06:00']);
-      expect(r.first.title, 'Hora de registrar a entrada');
-      expect(r.first.body, contains('+ Registrar: localização e foto'));
-      expect({for (final x in r) x.id}.length, r.length, reason: 'ids únicos');
-    });
-
-    test('horário que já passou hoje não é agendado; saída noturna cai no dia seguinte', () {
-      expect(slots(buildReminders(att(), nowDate: '2026-11-11', nowTime: '08:00')).first, 'exit 2026-11-11 17:00');
-      expect(slots(buildReminders(att(), nowDate: '2026-11-13', nowTime: '23:00')), ['exit 2026-11-14 06:00']);
-    });
-
-    test('ponto de hoje já confirmado não gera aviso; provisório ainda gera', () {
-      PunchRecord p(PunchStatus s) => PunchRecord(id: 'x', kind: PunchKind.entry, recordedAt: DateTime.utc(2026, 11, 11, 10, 58), status: s, verdict: LocationVerdict.inside);
-      expect(slots(buildReminders(att(punches: [p(PunchStatus.confirmed)]), nowDate: '2026-11-11', nowTime: '07:00')).first, 'exit 2026-11-11 17:00');
-      expect(slots(buildReminders(att(punches: [p(PunchStatus.pendingFace)]), nowDate: '2026-11-11', nowTime: '07:00')).first, 'entry 2026-11-11 08:00');
-    });
-
-    test('empresa desativada não avisa', () {
-      expect(buildReminders(att(canPunch: false), nowDate: '2026-11-11', nowTime: '07:00'), isEmpty);
-    });
-  });
 
   group('servidor (BackendPunchGateway)', () {
     late FakePunchServer server;
@@ -257,6 +240,17 @@ void main() {
       expect(l.today!.summary, '08:00 às 17:00');
       expect(l.days[3].summary, 'Folga');
       expect(server.requests.single.headers.containsKey('origin'), isFalse, reason: 'leitura não precisa de Origin');
+    });
+
+    test('lê os intervalos da escala (lista nova e, de servidor antigo, o par de campos)', () async {
+      expect((await gw.attendance(_tenant)).links.single.today!.breaks, isEmpty);
+      server.breaks = [
+        {'startsAt': '10:00', 'endsAt': '10:15'},
+        {'startsAt': '12:00', 'endsAt': '13:00'},
+      ];
+      expect([for (final b in (await gw.attendance(_tenant)).links.single.today!.breaks) '${b.startsAt}-${b.endsAt}'], ['10:00-10:15', '12:00-13:00']);
+      server.legacyBreakFields = true;
+      expect([for (final b in (await gw.attendance(_tenant)).links.single.today!.breaks) '${b.startsAt}-${b.endsAt}'], ['10:00-10:15']);
     });
 
     test('etapa 1 envia a localização com Origin da API e tenant; etapa 2 envia a selfie em base64', () async {
@@ -629,9 +623,10 @@ void main() {
       final (s, _, _, _, reminders) = await pumpReal(t);
       expect(reminders.scheduled, isEmpty);
       await tapText(t, 'Ativar avisos');
-      expect(find.textContaining('Avisos no horário da escala: ativados'), findsOneWidget);
-      // 08:00 no servidor: a entrada de hoje já passou; ficam a saída de hoje e os próximos dias.
-      expect(reminders.scheduled.first.kind, PunchKind.exit);
+      expect(find.textContaining('Avisos do ponto: ativados'), findsOneWidget);
+      // 08:00 no servidor: o "antes" e o "na hora" da entrada já passaram; fica o "10 min depois".
+      final first = reminders.scheduled.first;
+      expect([first.mark, first.stage, first.time], [PunchMark.entry, ReminderStage.late, '08:10']);
       expect(reminders.scheduled.map((r) => r.date).toSet(), containsAll(['2026-11-11', '2026-11-12', '2026-11-13', '2026-11-16', '2026-11-17']));
       expect(reminders.timeZone, 'America/Sao_Paulo');
       await s.signOut();
@@ -640,11 +635,65 @@ void main() {
       expect(reminders.scheduled, isEmpty);
     });
 
-    testWidgets('permissão de avisos negada: continua oferecendo ativar', (t) async {
+    testWidgets('aceite: o cartão explica os avisos; pede a notificação e, em seguida, o alarme na hora certa', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t);
+      expect(find.textContaining('O celular vibra 5 minutos antes, na hora e 10 minutos depois se você esquecer'), findsOneWidget);
+      expect(find.textContaining('para o aviso chegar na hora certa'), findsOneWidget);
+      expect([reminders.requests, reminders.exactRequests], [0, 0], reason: 'nada é pedido antes do toque');
+      await tapText(t, 'Ativar avisos');
+      expect([reminders.requests, reminders.exactRequests], [1, 1]);
+      expect(find.textContaining('Avisos do ponto: ativados'), findsOneWidget);
+      expect(find.text('Permitir alarmes na hora certa'), findsNothing);
+    });
+
+    testWidgets('aceite: alarme na hora certa recusado — os avisos seguem (aproximados) e dá para permitir depois', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.grantExact = false);
+      await tapText(t, 'Ativar avisos');
+      expect(find.textContaining('Avisos do ponto: ativados'), findsOneWidget);
+      expect(reminders.scheduled, isNotEmpty);
+      expect(find.textContaining('pode atrasar alguns minutos'), findsOneWidget);
+      reminders.grantExact = true;
+      await tapText(t, 'Permitir alarmes na hora certa');
+      expect(reminders.exactRequests, 2);
+      expect(find.text('Permitir alarmes na hora certa'), findsNothing);
+    });
+
+    testWidgets('permissão de avisos negada: não pede o alarme e continua oferecendo ativar', (t) async {
       final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.grant = false);
       await tapText(t, 'Ativar avisos');
       expect(find.text('Ativar avisos'), findsOneWidget);
+      expect(reminders.exactRequests, 0);
       expect(reminders.scheduled, isEmpty);
+    });
+
+    testWidgets('depois de bater o ponto, os avisos daquela marcação somem (inclusive o "você ainda não bateu")', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.on = true);
+      bool entryToday() => reminders.scheduled.any((r) => r.date == '2026-11-11' && r.mark == PunchMark.entry);
+      expect(entryToday(), isTrue);
+      await toConfirm(t);
+      await press(t, 'Registrar ponto');
+      expect(entryToday(), isFalse);
+      expect(reminders.scheduled.first.mark, PunchMark.exit);
+    });
+
+    testWidgets('intervalo na escala: a saída para o intervalo e a volta também avisam', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (s, _, _, r) {
+        r.on = true;
+        s.breaks = [
+          {'startsAt': '12:00', 'endsAt': '13:00'},
+        ];
+      });
+      final today = reminders.scheduled.where((r) => r.date == '2026-11-11' && r.stage == ReminderStage.onTime);
+      expect([for (final r in today) '${r.mark.name} ${r.time}'], ['breakOut 12:00', 'breakIn 13:00', 'exit 17:00']);
+    });
+
+    testWidgets('tocar no aviso abre direto o + Registrar', (t) async {
+      final (_, _, location, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.on = true);
+      expect(find.text('Agora, tire sua foto').hitTestable(), findsNothing);
+      reminders.tap();
+      await settleSimulated(t);
+      expect(find.text('Agora, tire sua foto').hitTestable(), findsOneWidget);
+      expect(location.reads, 1);
     });
 
     testWidgets('conta sem vínculo: o início explica e o + Registrar bloqueia', (t) async {

@@ -85,7 +85,7 @@ void main() {
     }
   });
 
-  test('manifesto Android: localização só em primeiro plano, câmera pedida na hora, sem alarme exato', () {
+  test('manifesto Android: localização só em primeiro plano, câmera pedida na hora, alarme exato só com o aceite da pessoa', () {
     final m = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
     final perms = RegExp(r'android:name="(android\.permission\.[A-Z_]+)"')
         .allMatches(m)
@@ -98,6 +98,8 @@ void main() {
       'android.permission.POST_NOTIFICATIONS',
       'android.permission.VIBRATE',
       'android.permission.RECEIVE_BOOT_COMPLETED',
+      // Avisos na hora certa: o Android 12+ pede o aceite da pessoa ("Alarmes e lembretes").
+      'android.permission.SCHEDULE_EXACT_ALARM',
       'android.permission.CAMERA',
       // Atualização do app: o Android pergunta "Instalar?" (a pessoa confirma).
       'android.permission.REQUEST_INSTALL_PACKAGES',
@@ -106,6 +108,8 @@ void main() {
     expect(m.contains('android:name="android.hardware.camera" android:required="false"'), isTrue);
     // O app não acompanha a pessoa: nada de localização em segundo plano.
     expect(m.contains('ACCESS_BACKGROUND_LOCATION'), isFalse);
+    // USE_EXACT_ALARM é concedido sem pedir: fica de fora (a pessoa aceita ou não).
+    expect(m.contains('USE_EXACT_ALARM'), isFalse);
   });
 
   test('release: regras do R8 mantêm o ML Kit (checagem de rosto)', () {

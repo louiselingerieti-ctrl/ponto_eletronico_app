@@ -30,9 +30,21 @@ enum LocationVerdict { inside, outside, noArea, unavailable }
 /// O que a escala prevê para um dia.
 enum DayKind { work, off, unassigned, outside }
 
+/// Intervalo previsto na escala (HH:MM).
+@immutable
+class BreakPlan {
+  const BreakPlan({required this.startsAt, required this.endsAt});
+  final String startsAt;
+  final String endsAt;
+}
+
 @immutable
 class DayPlan {
-  const DayPlan({required this.date, required this.kind, this.startsAt, this.endsAt, this.overnight = false, this.scheduleName});
+  const DayPlan({required this.date, required this.kind, this.startsAt, this.endsAt, this.breaks = const [], this.overnight = false, this.scheduleName});
+
+  /// Intervalos previstos do dia, em ordem. Vazio quando a escala não traz
+  /// o horário do intervalo (só a duração, ou nenhum).
+  final List<BreakPlan> breaks;
 
   /// Dia civil AAAA-MM-DD no fuso da operação.
   final String date;
@@ -268,23 +280,55 @@ abstract interface class SelfieCamera {
   Future<void> openSettings();
 }
 
-/// Um aviso agendado para o horário da escala.
-@immutable
-class PunchReminder {
-  const PunchReminder({required this.id, required this.date, required this.time, required this.kind, required this.companyName});
-  final int id;
+/// Marcações previstas de um dia de trabalho, na ordem da escala. O servidor
+/// decide o tipo do ponto pela alternância, então a 1ª batida do dia é a
+/// entrada, a 2ª a saída para o intervalo (ou a saída, sem intervalo) etc.
+enum PunchMark {
+  entry('a entrada'),
+  breakOut('a saída para o intervalo'),
+  breakIn('a volta do intervalo'),
+  exit('a saída');
 
-  /// Dia civil AAAA-MM-DD e hora HH:MM no fuso da operação.
-  final String date;
-  final String time;
-  final PunchKind kind;
-  final String companyName;
-
-  String get title => 'Hora de registrar a ${kind.lower}';
-  String get body => 'Abra o app e toque em + Registrar: localização e foto. ($companyName)';
+  const PunchMark(this.what);
+  final String what;
 }
 
-/// Porta dos avisos locais (vibram e aparecem no horário da escala).
+/// Os três avisos de cada marcação. Tempos fixos, sem configuração.
+enum ReminderStage {
+  before(-5),
+  onTime(0),
+  late(10);
+
+  const ReminderStage(this.offsetMinutes);
+  final int offsetMinutes;
+}
+
+/// Teto de avisos agendados de uma vez (o Android limita os alarmes de cada
+/// app; ficam os mais próximos e o resto entra no próximo reagendamento).
+const maxReminders = 120;
+
+/// Um aviso agendado no aparelho.
+@immutable
+class PunchReminder {
+  const PunchReminder({required this.id, required this.date, required this.time, required this.mark, required this.stage, required this.companyName});
+  final int id;
+
+  /// Dia civil AAAA-MM-DD e hora HH:MM do AVISO, no fuso da operação.
+  final String date;
+  final String time;
+  final PunchMark mark;
+  final ReminderStage stage;
+  final String companyName;
+
+  String get title => switch (stage) {
+        ReminderStage.before => 'Faltam 5 min para bater ${mark.what}',
+        ReminderStage.onTime => 'Hora de bater ${mark.what}',
+        ReminderStage.late => 'Você ainda não bateu ${mark.what}',
+      };
+  String get body => 'Toque para registrar o ponto: localização e foto. ($companyName)';
+}
+
+/// Porta dos avisos locais (vibram e aparecem perto do horário da escala).
 abstract interface class PunchReminders {
   /// Os avisos já podem ser mostrados? Não pede nada à pessoa.
   Future<bool> enabled();
@@ -292,33 +336,92 @@ abstract interface class PunchReminders {
   /// Pede a permissão de notificações (só em resposta a um toque).
   Future<bool> request();
 
+  /// O aviso pode chegar na hora certa (alarme exato liberado)? Não pede nada.
+  Future<bool> exactEnabled();
+
+  /// Pede a permissão de alarme exato ("Alarmes e lembretes", Android 12+),
+  /// só em resposta a um toque. Sem ela os avisos seguem, aproximados.
+  Future<bool> requestExact();
+
+  /// [handler] é chamado quando a pessoa toca num aviso (também quando o
+  /// toque abriu o app).
+  void onTap(void Function() handler);
+
   /// Substitui todos os avisos agendados por estes.
   Future<void> schedule(List<PunchReminder> reminders, {required String timeZone});
   Future<void> clear();
 }
 
-/// Avisos dos próximos dias: entrada e saída de cada dia trabalhado que ainda
-/// não passou. O ponto de hoje que já foi CONFIRMADO não gera aviso.
+/// Marcações previstas do dia, com o instante (no fuso da operação, guardado
+/// como UTC "ingênuo"). Horário depois da meia-noite em turno noturno cai no
+/// dia seguinte.
+List<(PunchMark, DateTime)> plannedMarks(DayPlan d) {
+  final starts = d.startsAt, ends = d.endsAt;
+  if (d.kind != DayKind.work || starts == null || ends == null || !_isHm(starts) || !_isHm(ends)) return const [];
+  final start = _at(d.date, starts);
+  DateTime after(String hm) {
+    final t = _at(d.date, hm);
+    return t.isBefore(start) ? t.add(const Duration(days: 1)) : t;
+  }
+
+  final end = _at(d.date, ends).add(Duration(days: d.overnight ? 1 : 0));
+  return [
+    (PunchMark.entry, start),
+    for (final b in d.breaks.where((b) => _isHm(b.startsAt) && _isHm(b.endsAt))) ...[
+      (PunchMark.breakOut, after(b.startsAt)),
+      (PunchMark.breakIn, after(b.endsAt)),
+    ],
+    (PunchMark.exit, end),
+  ];
+}
+
+/// Avisos dos próximos dias: para cada marcação prevista, 5 min antes, na
+/// hora e 10 min depois. O que já passou não é agendado. As marcações de
+/// HOJE já feitas saem pela contagem de pontos CONFIRMADOS de hoje (o
+/// servidor decide o tipo por alternância): com 1 ponto, a entrada já foi
+/// batida; com 2, também a marcação seguinte; e assim por diante.
 List<PunchReminder> buildReminders(Attendance a, {required String nowDate, required String nowTime}) {
-  final out = <PunchReminder>[];
-  var id = 1000;
-  for (final link in a.links.where((l) => l.canPunch)) {
-    final done = {for (final p in link.punchesToday.where((p) => p.confirmed)) p.kind};
-    for (final day in link.days.where((d) => d.kind == DayKind.work && d.startsAt != null && d.endsAt != null)) {
-      final exitDate = day.overnight ? _nextDay(day.date) : day.date;
-      final slots = [(PunchKind.entry, day.date, day.startsAt!), (PunchKind.exit, exitDate, day.endsAt!)];
-      for (final (kind, date, time) in slots) {
-        id++;
-        final past = date.compareTo(nowDate) < 0 || (date == nowDate && time.compareTo(nowTime) <= 0);
-        if (past || (day.date == a.today && done.contains(kind))) continue;
-        out.add(PunchReminder(id: id, date: date, time: time, kind: kind, companyName: link.companyName));
+  final now = _at(nowDate, nowTime);
+  final out = <(DateTime, PunchReminder)>[];
+  for (final (li, link) in a.links.indexed) {
+    if (!link.canPunch) continue;
+    final doneToday = link.punchesToday.where((p) => p.confirmed).length;
+    for (final (di, day) in link.days.indexed) {
+      for (final (mi, (mark, at)) in plannedMarks(day).indexed) {
+        if (day.date == a.today && mi < doneToday) continue;
+        for (final stage in ReminderStage.values) {
+          final when = at.add(Duration(minutes: stage.offsetMinutes));
+          if (!when.isAfter(now)) continue;
+          out.add((
+            when,
+            PunchReminder(
+              id: 1000 + li * 10000 + di * 100 + mi * 4 + stage.index,
+              date: _dateOf(when),
+              time: _timeOf(when),
+              mark: mark,
+              stage: stage,
+              companyName: link.companyName,
+            ),
+          ));
+        }
       }
     }
   }
-  return out;
+  out.sort((x, y) => x.$1.compareTo(y.$1));
+  return [for (final (_, r) in out.take(maxReminders)) r];
 }
 
-String _nextDay(String date) {
-  final d = DateTime.utc(int.parse(date.substring(0, 4)), int.parse(date.substring(5, 7)), int.parse(date.substring(8, 10)) + 1);
-  return '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-}
+final _hm = RegExp(r'^\d{2}:\d{2}$');
+bool _isHm(String s) => _hm.hasMatch(s);
+
+DateTime _at(String date, String hm) => DateTime.utc(
+      int.parse(date.substring(0, 4)),
+      int.parse(date.substring(5, 7)),
+      int.parse(date.substring(8, 10)),
+      int.parse(hm.substring(0, 2)),
+      int.parse(hm.substring(3, 5)),
+    );
+
+String _two(int n) => n.toString().padLeft(2, '0');
+String _dateOf(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${_two(d.month)}-${_two(d.day)}';
+String _timeOf(DateTime d) => '${_two(d.hour)}:${_two(d.minute)}';
