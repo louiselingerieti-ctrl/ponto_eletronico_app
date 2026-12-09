@@ -37,6 +37,20 @@ void main() {
     expect(app.records.requests.first.url.queryParameters['employmentLinkId'], FakeRecordsServer.link);
   });
 
+  testWidgets('recusada e corrigida pelo RH: as duas aparecem ligadas, com o aviso', (t) async {
+    await pumpRealApp(t, setup: (_, _, r) {
+      r.adjustments.addAll([
+        FakeRecordsServer.adjustment(20, status: 'approved', byEmployee: false, appliedDirectly: true, reason: 'A saída foi às 17:00.', correctsAdjustmentId: FakeRecordsServer.id(21)),
+        FakeRecordsServer.adjustment(21, status: 'rejected', decisionNote: 'A saída foi às 17:00.', correctedByAdjustmentId: FakeRecordsServer.id(20)),
+      ]);
+    });
+    await tapNav(t, 'Solicitações');
+    expect(find.text('Correção do RH'), findsOneWidget);
+    expect(find.text('Recusada e corrigida'), findsOneWidget);
+    expect(find.text('Ajuste direto'), findsNothing);
+    expect(find.text('O RH aplicou a correção certa no seu ponto deste dia. Ela aparece logo acima, como "Correção do RH".'), findsOneWidget);
+  });
+
   testWidgets('sem pedidos: texto do portal', (t) async {
     await pumpRealApp(t);
     await tapNav(t, 'Solicitações');

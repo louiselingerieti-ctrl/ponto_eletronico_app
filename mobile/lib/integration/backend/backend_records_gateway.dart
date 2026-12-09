@@ -313,6 +313,8 @@ class BackendRecordsGateway implements RecordsGateway {
       decisionNote: note is String ? note : null,
       decidedByName: decidedBy is Map && decidedBy['name'] is String ? decidedBy['name'] as String : null,
       decidedAt: decidedAt is String ? DateTime.tryParse(decidedAt)?.toUtc() : null,
+      correctsAdjustmentId: m['correctsAdjustmentId'] is String ? m['correctsAdjustmentId'] as String : null,
+      correctedByAdjustmentId: m['correctedByAdjustmentId'] is String ? m['correctedByAdjustmentId'] as String : null,
     );
   }
 

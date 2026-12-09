@@ -170,6 +170,8 @@ class Adjustment {
     this.decisionNote,
     this.decidedByName,
     this.decidedAt,
+    this.correctsAdjustmentId,
+    this.correctedByAdjustmentId,
   });
 
   final String id;
@@ -190,8 +192,22 @@ class Adjustment {
   final String? decidedByName;
   final DateTime? decidedAt;
 
-  /// O ajuste direto do RH aparece como tal, não como "Aprovada".
-  String get statusLabel => appliedDirectly ? 'Ajuste direto' : status.label;
+  /// Correção do RH: o pedido recusado que este ajuste corrige.
+  final String? correctsAdjustmentId;
+
+  /// Pedido recusado e corrigido: o ajuste que o RH aplicou no lugar dele.
+  final String? correctedByAdjustmentId;
+
+  /// Pedido recusado, mas o RH já aplicou a correção certa no mesmo dia.
+  bool get rejectedAndCorrected => status == AdjustmentStatus.rejected && correctedByAdjustmentId != null;
+
+  /// Situação para exibir: a correção do RH, o ajuste direto e a recusa corrigida aparecem como tal.
+  String get statusLabel {
+    if (correctsAdjustmentId != null) return 'Correção do RH';
+    if (appliedDirectly) return 'Ajuste direto';
+    if (rejectedAndCorrected) return 'Recusada e corrigida';
+    return status.label;
+  }
 }
 
 @immutable

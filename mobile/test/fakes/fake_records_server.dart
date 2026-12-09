@@ -86,8 +86,11 @@ class FakeRecordsServer {
       };
 
   static Map<String, Object?> adjustment(int n, {String status = 'pending', String workDate = '2026-11-10', List<Map<String, Object?>>? items,
-          String reason = 'Esqueci de registrar a saída.', bool canCancel = true, String? decisionNote, bool byEmployee = true}) =>
+          String reason = 'Esqueci de registrar a saída.', bool canCancel = true, String? decisionNote, bool byEmployee = true,
+          bool appliedDirectly = false, String? correctsAdjustmentId, String? correctedByAdjustmentId}) =>
       {
+        'correctsAdjustmentId': correctsAdjustmentId,
+        'correctedByAdjustmentId': correctedByAdjustmentId,
         'id': id(n),
         'companyId': id(900),
         'employmentLinkId': link,
@@ -102,7 +105,7 @@ class FakeRecordsServer {
               {'id': id(n + 500), 'kind': 'include', 'at': '${workDate}T21:00:00.000Z', 'punchId': null}
             ],
         'createdByEmployee': byEmployee,
-        'appliedDirectly': false,
+        'appliedDirectly': appliedDirectly,
         'reason': reason,
         'status': status,
         'decisionNote': decisionNote,
