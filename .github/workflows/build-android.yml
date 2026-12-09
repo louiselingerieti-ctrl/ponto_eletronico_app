@@ -118,8 +118,9 @@ jobs:
             echo "### APK de release"
             echo ""
             echo "- Build: $GITHUB_RUN_NUMBER"
+            echo "- Pacote (applicationId): br.com.ponto.ponto_colaborador"
             echo "- API: $API_BASE_URL"
-            echo "- SHA-1 do certificado (o que vai na credencial Android do Google Cloud):"
+            echo "- SHA-1 do certificado (o que vai na credencial Android do Google Cloud, com o pacote acima):"
             echo '```'
             grep -i 'SHA-1' "$RUNNER_TEMP/certs.txt" | head -1
             echo '```'

@@ -17,7 +17,7 @@
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
-        android:label="Casa do Futuro (demo)"
+        android:label="Ponto Casa do Futuro"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />

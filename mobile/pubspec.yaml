@@ -1,12 +1,13 @@
 name: casa_futuro_colaborador
 description: >-
-  App do colaborador Casa do Futuro - DEMONSTRAÇÃO VISUAL (Etapa 1 do
-  relatório v1.0). Sem configuração de build: dados fictícios e adaptadores
-  simulados. Com API_BASE_URL: login real (senha e, com
-  GOOGLE_SERVER_CLIENT_ID, Google). Não usa localização real e não gera
-  ponto oficial.
+  App do colaborador Ponto Casa do Futuro: registro de ponto com localização
+  e selfie, histórico, comprovantes e solicitações de ajuste. Com API_BASE_URL
+  fala com o servidor (login por senha, com verificação em duas etapas, e,
+  com GOOGLE_SERVER_CLIENT_ID, Google). Sem ela abre só o modo de
+  apresentação, isolado e sem servidor.
 publish_to: 'none'
-version: 0.1.0+1
+# O número do build vem do CI (--build-number); o +1 vale só para build local.
+version: 0.6.0+1
 
 environment:
   sdk: ^3.13.7

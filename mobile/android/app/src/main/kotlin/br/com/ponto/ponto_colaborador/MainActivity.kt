@@ -1,4 +1,4 @@
-package dev.demo.casa_futuro_colaborador
+package br.com.ponto.ponto_colaborador
 
 import io.flutter.embedding.android.FlutterActivity
 
