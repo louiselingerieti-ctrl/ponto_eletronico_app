@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// Tokens da identidade Casa do Futuro (relatório v1.0, seção 4).
-/// Nenhuma cor literal fora deste arquivo.
+/// Tokens da identidade Casa do Futuro, os MESMOS valores do portal
+/// (ponto_eletronico_portal/src/styles/index.css) e do tablet
+/// (lib/app/ui/theme.dart). Nenhuma cor literal fora deste arquivo.
 @immutable
 class CdfColors extends ThemeExtension<CdfColors> {
   const CdfColors({
@@ -13,39 +14,54 @@ class CdfColors extends ThemeExtension<CdfColors> {
     required this.successBg,
     required this.success,
     required this.orangeSoft,
+    required this.orangeStrong,
     required this.warn,
+    required this.warnSoft,
+    required this.danger,
+    required this.dangerSoft,
   });
 
-  final Color bg, paper, ink, sub, line, successBg, success, orangeSoft, warn;
+  final Color bg, paper, ink, sub, line, successBg, success, orangeSoft, warn, warnSoft, danger, dangerSoft;
+
+  /// Texto e links na cor da marca, com contraste AA sobre a superfície.
+  final Color orangeStrong;
 
   /// Laranja da marca: ação central e ação principal (igual nos dois temas).
   Color get orange => const Color(0xFFF36B39);
 
   /// Texto sobre o laranja.
-  Color get onOrange => const Color(0xFF251B15);
+  Color get onOrange => const Color(0xFF1A1A1A);
 
   static const light = CdfColors(
-    bg: Color(0xFFF4F5F6),
+    bg: Color(0xFFF4F5F7),
     paper: Color(0xFFFFFFFF),
-    ink: Color(0xFF252624),
-    sub: Color(0xFF646B68),
-    line: Color(0xFFE6E9E7),
-    successBg: Color(0xFFEAF4EE),
-    success: Color(0xFF28633C),
-    orangeSoft: Color(0xFFFFF0E9),
-    warn: Color(0xFF875017),
+    ink: Color(0xFF1F2125),
+    sub: Color(0xFF5B6070),
+    line: Color(0xFFE3E5EA),
+    successBg: Color(0xFFE6F4EC),
+    success: Color(0xFF1E6B47),
+    orangeSoft: Color(0xFFFDEEE7),
+    orangeStrong: Color(0xFFB3401A),
+    warn: Color(0xFF8A5A00),
+    warnSoft: Color(0xFFFDF3D8),
+    danger: Color(0xFFB42318),
+    dangerSoft: Color(0xFFFDECEA),
   );
 
   static const dark = CdfColors(
-    bg: Color(0xFF171918),
-    paper: Color(0xFF232624),
-    ink: Color(0xFFF4F5F2),
-    sub: Color(0xFFB2BCB6),
-    line: Color(0xFF3B423D),
-    successBg: Color(0xFF243C2D),
-    success: Color(0xFF9FDBAC),
-    orangeSoft: Color(0xFF412C22),
-    warn: Color(0xFFF4C58C),
+    bg: Color(0xFF141518),
+    paper: Color(0xFF1D1F23),
+    ink: Color(0xFFECEEF2),
+    sub: Color(0xFFA4A9B5),
+    line: Color(0xFF33363D),
+    successBg: Color(0xFF16301F),
+    success: Color(0xFF6FD39F),
+    orangeSoft: Color(0xFF3A2219),
+    orangeStrong: Color(0xFFFF9A73),
+    warn: Color(0xFFF2C45A),
+    warnSoft: Color(0xFF33290F),
+    danger: Color(0xFFFF8A80),
+    dangerSoft: Color(0xFF3A1714),
   );
 
   @override
@@ -56,10 +72,9 @@ class CdfColors extends ThemeExtension<CdfColors> {
       other is CdfColors && t >= .5 ? other : this;
 }
 
-const cdfFont = 'PublicSans';
+const cdfFont = 'Manrope';
 
-/// Estilo de texto com peso real da fonte variável (eixo `wght`).
-/// Pesos do protótipo: 400, 600, 650, 700.
+/// Estilo de texto com peso real da fonte variável (eixo `wght`, 200 a 800).
 TextStyle cdfText(
   double size, {
   double weight = 400,
@@ -71,21 +86,22 @@ TextStyle cdfText(
     TextStyle(
       fontFamily: cdfFont,
       fontSize: size,
-      fontWeight: weight >= 650
-          ? FontWeight.w700
-          : weight >= 600
-              ? FontWeight.w600
-              : FontWeight.w400,
-      // A Public Sans parece mais leve que a Segoe UI do protótipo: o 650 é
-      // aproximado com 700 (relatório v1.0, seção 4).
-      fontVariations: [FontVariation('wght', weight == 650 ? 700 : weight)],
+      fontWeight: weight >= 800
+          ? FontWeight.w800
+          : weight >= 700
+              ? FontWeight.w700
+              : weight >= 600
+                  ? FontWeight.w600
+                  : weight >= 500
+                      ? FontWeight.w500
+                      : FontWeight.w400,
+      fontVariations: [FontVariation('wght', weight)],
       color: color,
       height: height,
       letterSpacing: spacing,
       decoration: decoration,
       decorationColor: color,
     );
-
 /// Medidas do protótipo (logical pixels).
 abstract final class CdfSize {
   static const radiusSurface = 20.0;
@@ -113,7 +129,7 @@ ThemeData cdfTheme(Brightness b) {
       onPrimary: c.onOrange,
       onSurface: c.ink,
       outline: c.line,
-      error: b == Brightness.dark ? const Color(0xFFFF9C86) : const Color(0xFFB3261E),
+      error: c.danger,
     ),
     extensions: [c],
   );

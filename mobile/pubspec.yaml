@@ -52,11 +52,10 @@ flutter:
     - assets/brand/logo.png
     - assets/brand/google-g.png
   fonts:
-    # Licença OFL (assets/fonts/PublicSans-OFL.txt). Substituição proposta
-    # da Segoe UI do protótipo; comparar visualmente antes de fechar.
-    - family: PublicSans
+    # Mesma fonte do portal e do tablet. Licença OFL (assets/fonts/Manrope-OFL.txt).
+    - family: Manrope
       fonts:
-        - asset: assets/fonts/PublicSans-wght.ttf
+        - asset: assets/fonts/Manrope-wght.ttf
     # lucide-static 0.460.0, licença ISC (assets/icons/LUCIDE-LICENSE.txt).
     - family: Lucide
       fonts:
