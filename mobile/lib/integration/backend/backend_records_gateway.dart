@@ -167,7 +167,7 @@ class BackendRecordsGateway implements RecordsGateway {
     final j = await _get(tenantId, '/v1/me/attendance-adjustments', {
       'employmentLinkId': employmentLinkId,
       'limit': '50',
-      if (cursor != null) 'cursor': cursor,
+      'cursor': ?cursor,
     });
     final page = j['page'];
     final next = page is Map ? page['nextCursor'] : null;

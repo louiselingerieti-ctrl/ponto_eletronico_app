@@ -402,8 +402,7 @@ void main() {
 
       await tapText(t, 'Voltar ao início');
       expect(find.textContaining('Entrada às'), findsOneWidget);
-      await tapNav(t, 'Histórico');
-      expect(find.text('Entrada registrada').hitTestable(), findsOneWidget);
+      // O histórico vem de /v1/me/punches: ver real_history_test.dart.
     });
 
     testWidgets('saída: a pessoa escolhe e o servidor recebe o tipo escolhido', (t) async {

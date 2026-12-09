@@ -46,7 +46,6 @@ void main() {
     await login(t, 'senha-correta-12');
     expect(find.text('Bom dia, Ana.'), findsOneWidget);
     expect(find.text('Demonstração: dados fictícios nesta tela'), findsOneWidget);
-    expect(find.text('Conta real • detecções e pedidos em demonstração'), findsOneWidget);
     expect(store.value, isNotNull);
 
     await tapNav(t, 'Perfil');

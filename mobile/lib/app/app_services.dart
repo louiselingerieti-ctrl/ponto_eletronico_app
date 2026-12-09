@@ -5,7 +5,8 @@ import 'package:flutter/widgets.dart';
 import '../demo/demo_backend.dart';
 import '../demo/demo_registration.dart';
 import '../features/punch/punch_controller.dart';
-import '../features/punch/punch_models.dart' show PunchFailure;
+import '../features/punch/punch_models.dart' show LinkAttendance, PunchFailure;
+import '../features/records/records_models.dart';
 import '../features/punch/punch_registration.dart';
 import '../features/registration/registration_controller.dart';
 import '../features/session/session_models.dart';
@@ -16,8 +17,9 @@ import '../features/session/session_models.dart';
 /// Em ambos, detecções, áreas e solicitações continuam SIMULADAS (o backend
 /// ainda não tem essas rotas) e a tela avisa isso no modo real.
 class AppServices extends ChangeNotifier {
-  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch})
+  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records})
       : _now = now,
+        records = auth != null ? records : null,
         // ignore: prefer_initializing_formals
         _demoSignedIn = signedIn,
         punch = auth != null && punch != null ? PunchController(punch) : null {
@@ -25,9 +27,49 @@ class AppServices extends ChangeNotifier {
     this.punch?.addListener(_watchPunch);
   }
 
-  /// O servidor recusou porque a organização foi suspensa com o app aberto.
+  /// Histórico, comprovantes e solicitações do servidor. Só no modo real.
+  final RecordsGateway? records;
+
+  /// Vínculos (empresa/estabelecimento) da pessoa, vindos de /v1/me/attendance.
+  List<LinkAttendance> get links => punch?.attendance?.links ?? const [];
+
+  String? _linkId;
+
+  /// O vínculo escolhido (o primeiro, se a pessoa não escolheu outro).
+  LinkAttendance? get link {
+    final ls = links;
+    if (ls.isEmpty) return null;
+    return ls.where((l) => l.employmentLinkId == _linkId).firstOrNull ?? ls.first;
+  }
+
+  void chooseLink(String employmentLinkId) {
+    _linkId = employmentLinkId;
+    notifyListeners();
+  }
+
+  /// Chama o servidor pela organização atual. Organização suspensa leva à
+  /// tela própria; sessão encerrada tira a pessoa do app. Relança a falha
+  /// para a tela mostrar o aviso.
+  Future<T> callRecords<T>(Future<T> Function(RecordsGateway gateway, String tenantId) call) async {
+    final g = records;
+    final m = _membership;
+    if (g == null) throw const RecordsException(RecordsFailure.server);
+    if (m == null) throw const RecordsException(RecordsFailure.sessionExpired);
+    try {
+      return await call(g, m.tenantId);
+    } on RecordsException catch (e) {
+      if (e.failure == RecordsFailure.tenantSuspended) markSuspended();
+      if (e.failure == RecordsFailure.sessionExpired) unawaited(_endSession(AuthFailure.sessionExpired));
+      rethrow;
+    }
+  }
+
+  /// O ponto de hoje mudou: as telas que dependem dos vínculos (histórico,
+  /// solicitações) acompanham. Organização suspensa com o app aberto leva à
+  /// tela própria.
   void _watchPunch() {
-    if (punch?.error == PunchFailure.tenantSuspended) markSuspended();
+    if (punch?.error == PunchFailure.tenantSuspended) return markSuspended();
+    notifyListeners();
   }
 
   /// Organizações suspensas que impedem o uso do app (tela "Acesso
@@ -392,6 +434,7 @@ class AppServices extends ChangeNotifier {
     _passwordChangeFor = null;
     _failure = null;
     _suspended = null;
+    _linkId = null;
     _twoFactor = null;
     generation++;
     notifyListeners();

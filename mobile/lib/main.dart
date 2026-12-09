@@ -8,6 +8,7 @@ import 'integration/backend/backend_auth_gateway.dart';
 import 'features/punch/punch_controller.dart';
 import 'integration/backend/backend_config.dart';
 import 'integration/backend/backend_punch_gateway.dart';
+import 'integration/backend/backend_records_gateway.dart';
 import 'integration/backend/session_store.dart';
 import 'integration/device/camera_selfie.dart';
 import 'integration/device/geolocator_location_source.dart';
@@ -40,6 +41,7 @@ void main() {
             reminders: LocalPunchReminders(),
           ),
     google: googleClientId == null ? null : PluginGoogleIdTokenSource(serverClientId: googleClientId),
+    records: base == null ? null : BackendRecordsGateway(baseUrl: base, store: store),
   );
   runApp(CasaFuturoApp(services: services));
   unawaited(services.init());

@@ -443,12 +443,17 @@ class _NavItem extends StatelessWidget {
   }
 }
 
+/// Rodapé: na apresentação identifica os dados fictícios; com a conta real
+/// não há o que avisar e fica só o respiro da área segura do sistema.
 class DemoFooter extends StatelessWidget {
   const DemoFooter({super.key});
 
   @override
   Widget build(BuildContext context) {
     final c = context.cdf;
+    if (AppScope.of(context).realMode) {
+      return Container(width: double.infinity, color: c.paper, child: const SafeArea(top: false, child: SizedBox(height: 4)));
+    }
     return Container(
       width: double.infinity,
       color: c.paper,
@@ -458,10 +463,7 @@ class DemoFooter extends StatelessWidget {
           // Em tela baixa fica mais fino, mas não some: identifica os dados
           // fictícios.
           padding: EdgeInsets.all(CdfLayout.of(context).isShort ? 4 : 9),
-          child: Text(AppScope.of(context).realMode
-                  ? 'Conta real • detecções e pedidos em demonstração'
-                  : 'Demonstração • dados fictícios',
-              textAlign: TextAlign.center, style: cdfText(11, color: c.sub)),
+          child: Text('Demonstração • dados fictícios', textAlign: TextAlign.center, style: cdfText(11, color: c.sub)),
         ),
       ),
     );

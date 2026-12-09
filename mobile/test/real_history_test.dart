@@ -1,0 +1,92 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fakes/fake_records_server.dart';
+import 'fakes/real_app.dart';
+import 'support.dart';
+
+/// Histórico REAL (GET /v1/me/punches + correções aprovadas) e comprovante.
+void main() {
+  setUpAll(loadAppFonts);
+
+  void seed(FakeRecordsServer r) {
+    r.punches.addAll([
+      FakeRecordsServer.punch(1, '2026-11-10T11:00:00.000Z', nsr: 7),
+      FakeRecordsServer.punch(2, '2026-11-10T20:00:00.000Z', kind: 'exit'),
+      FakeRecordsServer.punch(4, '2026-11-10T21:00:00.000Z', kind: 'exit', locationStatus: 'outside', distanceM: 900),
+      FakeRecordsServer.punch(3, '2026-11-11T11:00:00.000Z', status: 'pending_face'),
+    ]);
+    r.effects = {
+      'included': <Object>[],
+      'disregarded': [
+        {'itemId': FakeRecordsServer.id(51), 'adjustmentId': FakeRecordsServer.id(40), 'workDate': '2026-11-10', 'at': '2026-11-10T20:00:00.000Z', 'reason': 'Repetida.', 'decidedAt': '2026-11-11T12:00:00.000Z', 'decidedByName': 'Pessoa RH', 'punchId': FakeRecordsServer.id(2)}
+      ],
+    };
+  }
+
+  testWidgets('mostra os dias do servidor com a situação de cada ponto, sem nada de demonstração', (t) async {
+    final app = await pumpRealApp(t, setup: (_, _, r) => seed(r));
+    await tapNav(t, 'Histórico');
+    expect(find.text('Meu histórico'), findsOneWidget);
+    expect(find.textContaining('qua, 11/11'), findsOneWidget);
+    expect(find.textContaining('ter, 10/11'), findsOneWidget);
+    expect(find.text('Provisória (sem selfie)'), findsOneWidget);
+    expect(find.text('Desconsiderada por ajuste'), findsOneWidget);
+    expect(find.text('Válida'), findsNWidgets(2));
+    expect(find.textContaining('Desconsiderada por Pessoa RH: Repetida.'), findsOneWidget);
+    expect(find.textContaining('Fora da área de trabalho (a 900 m de Loja Centro)'), findsOneWidget);
+    expect(find.textContaining('emonstração'), findsNothing);
+    expect(find.textContaining('fictíc'), findsNothing);
+    final q = app.records.requests.firstWhere((r) => r.url.path == '/v1/me/punches').url.queryParameters;
+    expect(q['employmentLinkId'], FakeRecordsServer.link);
+    expect(q['to'], '2026-11-11');
+    expect(q['from'], '2026-10-29');
+  });
+
+  testWidgets('comprovante da batida que vale: campos da Portaria 671 com NSR', (t) async {
+    final app = await pumpRealApp(t, setup: (_, _, r) => seed(r));
+    await tapNav(t, 'Histórico');
+    await tapText(t, 'Ver comprovante');
+    expect(app.records.requests.last.url.path, '/v1/me/punches/${FakeRecordsServer.id(1)}/receipt');
+    expect(find.text('Comprovante de Registro de Ponto do Trabalhador'), findsOneWidget);
+    expect(find.text('Empresa Exemplo Ltda'), findsOneWidget);
+    expect(find.text('11.222.333/0001-81'), findsOneWidget);
+    expect(find.text('Loja Centro'), findsOneWidget);
+    expect(find.text('Pessoa Exemplo'), findsOneWidget);
+    expect(find.text('123.456.789-09'), findsOneWidget);
+    expect(find.text('11/11/2026 08:01'), findsOneWidget);
+    expect(find.text('Aplicativo do colaborador'), findsOneWidget);
+    expect(find.text('000000012'), findsOneWidget);
+    expect(find.text('a' * 64), findsOneWidget);
+    expect(find.text('Comprovante emitido pelo sistema de ponto (REP-P), ainda sem assinatura digital.'), findsOneWidget);
+  });
+
+  testWidgets('carregar dias anteriores busca a janela de antes', (t) async {
+    final app = await pumpRealApp(t, setup: (_, _, r) => r.punches.add(FakeRecordsServer.punch(9, '2026-10-20T11:00:00.000Z')));
+    await tapNav(t, 'Histórico');
+    expect(find.text('Nenhum ponto nestes dias.'), findsOneWidget);
+    await tapText(t, 'Ver dias anteriores');
+    final q = app.records.requests.where((r) => r.url.path == '/v1/me/punches').last.url.queryParameters;
+    expect(q['to'], '2026-10-28');
+    expect(q['from'], '2026-10-15');
+    expect(find.textContaining('ter, 20/10'), findsOneWidget);
+  });
+
+  testWidgets('ponto de hoje atualizado (ex.: depois de registrar): o histórico busca de novo', (t) async {
+    final app = await pumpRealApp(t);
+    await tapNav(t, 'Histórico');
+    expect(find.text('Nenhum ponto nestes dias.'), findsOneWidget);
+    app.records.punches.add(FakeRecordsServer.punch(5, '2026-11-11T11:00:00.000Z', nsr: 20));
+    await app.services.punch!.refresh();
+    await t.pumpAndSettle();
+    expect(find.textContaining('NSR 000000020'), findsOneWidget);
+  });
+
+  testWidgets('falha ao buscar: avisa e tenta de novo', (t) async {
+    final app = await pumpRealApp(t, setup: (_, _, r) => r.failWith = (500, 'internal_error'));
+    await tapNav(t, 'Histórico');
+    expect(find.text('O servidor não respondeu como esperado. Tente de novo em instantes.'), findsOneWidget);
+    app.records.failWith = null;
+    await tapText(t, 'Tentar de novo');
+    expect(find.text('Nenhum ponto nestes dias.'), findsOneWidget);
+  });
+}
