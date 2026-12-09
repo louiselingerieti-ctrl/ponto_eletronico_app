@@ -31,6 +31,7 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
   final _included = <IncludedEffect>[];
   final _disregarded = <DisregardedEffect>[];
   bool _loading = false;
+  int _gen = 0;
   RecordsFailure? _error;
 
   AppServices get _s => AppScope.of(context);
@@ -50,6 +51,10 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
       _included.clear();
       _disregarded.clear();
       _from = null;
+      // Nova geração: a busca em andamento (ex.: "Ver dias anteriores") é
+      // descartada e a de hoje sempre sai.
+      _gen++;
+      _loading = false;
       WidgetsBinding.instance.addPostFrameCallback((_) => _loadWindow(today));
     }
   }
@@ -58,6 +63,7 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
   Future<void> _loadWindow(String to) async {
     final linkId = _linkId;
     if (linkId == null || _loading) return;
+    final gen = _gen;
     final from = addDays(to, -(_window - 1));
     setState(() {
       _loading = true;
@@ -69,7 +75,7 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
         final r = await Future.wait<Object>([g.punches(t, linkId, from: from, to: to), g.effects(t, linkId, from: from, to: to)]);
         return (r[0] as List<OwnPunch>, r[1] as AttendanceEffects);
       });
-      if (!mounted || linkId != _linkId) return;
+      if (!mounted || gen != _gen) return;
       setState(() {
         _punches.addAll(punches);
         _included.addAll(effects.included);
@@ -77,9 +83,9 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
         _from = from;
       });
     } on RecordsException catch (e) {
-      if (mounted) setState(() => _error = e.failure);
+      if (mounted && gen == _gen) setState(() => _error = e.failure);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && gen == _gen) setState(() => _loading = false);
     }
   }
 

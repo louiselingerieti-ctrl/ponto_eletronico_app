@@ -77,6 +77,11 @@ void main() {
     await login(t);
     await tapText(t, 'Usar um código de reserva');
     expect(find.text('Use um código de reserva'), findsOneWidget);
+    // Os códigos do Better Auth misturam maiúsculas e minúsculas e são
+    // comparados exatamente: o teclado não pode forçar maiúsculas.
+    final field = t.widget<TextField>(find.byType(TextField));
+    expect(field.textCapitalization, TextCapitalization.none);
+    expect((field.autocorrect, field.enableSuggestions), (false, false));
     await typeCode(t, 'ABCDE-12345');
     expect(find.text('Bom dia, Ana.'), findsOneWidget);
   });

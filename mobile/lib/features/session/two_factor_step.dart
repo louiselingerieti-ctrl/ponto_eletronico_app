@@ -75,7 +75,10 @@ class _TwoFactorStepState extends State<TwoFactorStep> {
         enabled: !busy,
         keyboardType: _totp ? TextInputType.number : TextInputType.visiblePassword,
         autofillHints: _totp ? const [AutofillHints.oneTimeCode] : null,
-        textCapitalization: _totp ? TextCapitalization.none : TextCapitalization.characters,
+        // Códigos de reserva diferenciam maiúsculas de minúsculas.
+        textCapitalization: TextCapitalization.none,
+        autocorrect: false,
+        enableSuggestions: false,
         inputFormatters: _totp ? [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)] : null,
         textAlign: _totp ? TextAlign.center : TextAlign.start,
         style: cdfText(_totp ? 20 : 16, weight: _totp ? 700 : 400, color: c.ink, spacing: _totp ? 8 : null),

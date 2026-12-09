@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes/fake_records_server.dart';
@@ -79,6 +81,24 @@ void main() {
     await app.services.punch!.refresh();
     await t.pumpAndSettle();
     expect(find.textContaining('NSR 000000020'), findsOneWidget);
+  });
+
+  testWidgets('ponto de hoje recarregado durante "Ver dias anteriores": a janela velha é descartada e hoje volta', (t) async {
+    final app = await pumpRealApp(t, setup: (_, _, r) => r.punches.add(FakeRecordsServer.punch(9, '2026-10-20T11:00:00.000Z')));
+    await tapNav(t, 'Histórico');
+    final gate = Completer<void>();
+    app.records.hold = gate.future;
+    await t.tap(find.text('Ver dias anteriores'));
+    await t.pump();
+    app.records.hold = null;
+    app.records.punches.add(FakeRecordsServer.punch(5, '2026-11-11T11:00:00.000Z', nsr: 20));
+    await app.services.punch!.refresh();
+    await t.pump();
+    await t.pump();
+    gate.complete();
+    await t.pumpAndSettle();
+    expect(find.textContaining('NSR 000000020'), findsOneWidget, reason: 'os últimos 14 dias voltam');
+    expect(find.textContaining('ter, 20/10'), findsNothing, reason: 'a janela antiga da busca descartada não entra');
   });
 
   testWidgets('falha ao buscar: avisa e tenta de novo', (t) async {

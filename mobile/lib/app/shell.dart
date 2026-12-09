@@ -121,7 +121,12 @@ class AppShellState extends State<AppShell> {
   void openNewRequest() {
     final s = AppScope.of(context);
     final link = s.link;
-    if (s.realMode && link != null) return _openIn(AppTab.requests, NewAdjustmentPage(employmentLinkId: link.employmentLinkId));
+    if (s.realMode) {
+      // Sem vínculo carregado, a lista mostra o motivo; a tela de
+      // solicitação da demonstração nunca abre no modo real.
+      if (link == null) return goTab(AppTab.requests);
+      return _openIn(AppTab.requests, NewAdjustmentPage(employmentLinkId: link.employmentLinkId));
+    }
     _openIn(AppTab.requests, const NewRequestPage());
   }
 

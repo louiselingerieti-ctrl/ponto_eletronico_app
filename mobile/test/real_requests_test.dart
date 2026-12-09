@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:casa_futuro_colaborador/features/punch/punch_models.dart';
+import 'package:casa_futuro_colaborador/app/shell.dart';
 import 'fakes/fake_records_server.dart';
 import 'fakes/real_app.dart';
 import 'punch_flow_test.dart' show FakeLocation;
@@ -137,5 +139,35 @@ void main() {
     expect(app.records.requests.where((r) => r.method == 'POST'), hasLength(1));
     expect(find.text('Pedido enviado. Você acompanha a decisão aqui.').hitTestable(), findsOneWidget);
     expect(find.text('Pendente').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('"Relatar um problema" sem vínculo carregado: vai para Solicitações, nunca para a tela da demonstração', (t) async {
+    await pumpRealApp(t, setup: (_, p, _) => p.links = []);
+    t.state<AppShellState>(find.byType(AppShell)).openNewRequest();
+    await t.pumpAndSettle();
+    expect(find.text('Minhas solicitações').hitTestable(), findsOneWidget);
+    expect(find.textContaining('emonstração'), findsNothing);
+  });
+
+  testWidgets('recarregar durante "Carregar mais": a resposta velha é descartada e a lista volta da primeira página', (t) async {
+    final app = await pumpRealApp(t, setup: (_, _, r) {
+      r.adjustments.add(FakeRecordsServer.adjustment(10));
+      r.olderAdjustments.add(FakeRecordsServer.adjustment(20, workDate: '2026-11-01'));
+      r.nextCursor = FakeRecordsServer.id(10);
+    });
+    await tapNav(t, 'Solicitações');
+    final gate = Completer<void>();
+    app.records.hold = gate.future;
+    await t.tap(find.text('Carregar mais'));
+    await t.pump();
+    app.records.hold = null;
+    app.services.adjustmentSent();
+    await t.pump();
+    await t.pump();
+    gate.complete();
+    await t.pumpAndSettle();
+    expect(find.text('ter, 10/11'), findsOneWidget);
+    expect(find.text('dom, 01/11'), findsNothing);
+    expect(find.text('Carregar mais'), findsOneWidget);
   });
 }

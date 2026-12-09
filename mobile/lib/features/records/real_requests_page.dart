@@ -51,32 +51,39 @@ class _RealRequestsPageState extends State<RealRequestsPage> {
     }
   }
 
+  /// Cada recarga abre uma nova geração: a busca em andamento da geração
+  /// anterior (ex.: "Carregar mais") é descartada, e a nova sempre sai.
+  int _gen = 0;
+
   Future<void> _reload() async {
+    _gen++;
     _items.clear();
     _next = null;
     _loaded = false;
+    _loading = false;
     await _loadPage(null);
   }
 
   Future<void> _loadPage(String? cursor) async {
     final linkId = _linkId;
     if (linkId == null || _loading) return;
+    final gen = _gen;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final page = await _s.callRecords((g, t) => g.adjustments(t, linkId, cursor: cursor));
-      if (!mounted || linkId != _linkId) return;
+      if (!mounted || gen != _gen) return;
       setState(() {
         _items.addAll(page.items);
         _next = page.nextCursor;
         _loaded = true;
       });
     } on RecordsException catch (e) {
-      if (mounted) setState(() => _error = e.failure);
+      if (mounted && gen == _gen) setState(() => _error = e.failure);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && gen == _gen) setState(() => _loading = false);
     }
   }
 

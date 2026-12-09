@@ -21,6 +21,11 @@ class FakeRecordsServer {
   final punches = <Map<String, Object?>>[];
   Map<String, Object?> effects = {'included': <Object>[], 'disregarded': <Object>[]};
   final adjustments = <Map<String, Object?>>[];
+  /// Página seguinte (com cursor) da lista de solicitações.
+  final olderAdjustments = <Map<String, Object?>>[];
+
+  /// Segura as respostas até completar (para testar resposta atrasada).
+  Future<void>? hold;
   String? nextCursor;
   final created = <Map<String, Object?>>[];
   final cancelled = <String>[];
@@ -112,6 +117,8 @@ class FakeRecordsServer {
 
   MockClient get client => MockClient((r) async {
         requests.add(r);
+        final h = hold;
+        if (h != null) await h;
         if (r.headers['cookie'] != cookie) return _error(401, 'unauthenticated');
         if (r.headers['x-tenant-id'] != tenant) return _error(400, 'tenant_required');
         if (r.method == 'POST' && r.headers['origin'] != 'https://api.exemplo.test') return _error(403, 'origin_not_allowed');
@@ -138,7 +145,7 @@ class FakeRecordsServer {
         }
         if (r.method == 'GET' && path == '/v1/me/attendance-adjustments') {
           return _json({
-            'items': adjustments,
+            'items': q['cursor'] == null ? adjustments : olderAdjustments,
             'page': {'nextCursor': q['cursor'] == null ? nextCursor : null}
           });
         }
