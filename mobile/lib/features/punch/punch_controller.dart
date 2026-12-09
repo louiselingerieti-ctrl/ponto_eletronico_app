@@ -140,6 +140,11 @@ class PunchController extends ChangeNotifier {
     return '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
   }
 
+  /// O vínculo [linkId] (ou, sem ele, algum vínculo que pode bater ponto)
+  /// está sem escala hoje. Só serve para AVISAR: nunca bloqueia a batida.
+  bool noScheduleToday([String? linkId]) =>
+      _attendance?.links.any((l) => l.canPunch && (linkId == null || l.employmentLinkId == linkId) && l.noScheduleToday) ?? false;
+
   // ------------------------------------------------------------- registro
 
   /// A localização e a foto valem pela janela que o servidor dá para a foto.
@@ -234,6 +239,7 @@ class PunchController extends ChangeNotifier {
         areaName: done.areaName ?? draft.location.areaName,
         received: true,
         serverNote: done.flagged ? '${done.locationText}. O ponto fica sinalizado para o RH avaliar.' : null,
+        noSchedule: noScheduleToday(linkId),
       ));
     } on PunchException catch (e) {
       return switch (e.failure) {

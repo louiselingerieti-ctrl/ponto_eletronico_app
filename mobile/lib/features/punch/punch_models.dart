@@ -153,7 +153,17 @@ class LinkAttendance {
 
   DayPlan? get today => days.isEmpty ? null : days.first;
 
+  /// Hoje o vínculo está sem escala cadastrada (folga NÃO conta). O ponto
+  /// continua liberado (Portaria 671, art. 74: o sistema não pode restringir
+  /// a marcação); o app só avisa a pessoa.
+  bool get noScheduleToday => today?.kind == DayKind.unassigned;
 }
+
+/// Aviso antes de bater o ponto em dia sem escala.
+const noScheduleBefore = 'Você está sem escala definida hoje. O ponto pode ser registrado normalmente; procure o RH para cadastrar sua escala.';
+
+/// Aviso no resultado, depois de bater o ponto em dia sem escala.
+const noScheduleAfter = 'Seu ponto foi registrado. Você está sem escala definida — procure o RH para cadastrar sua escala.';
 
 @immutable
 class Attendance {

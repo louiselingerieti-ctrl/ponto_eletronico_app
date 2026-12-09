@@ -22,7 +22,7 @@ void main() {
     final m = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
     expect(m.contains('android:label="Ponto Casa do Futuro"'), isTrue);
     final pub = File('pubspec.yaml').readAsStringSync();
-    expect(RegExp(r'^version: 0\.6\.5\+\d+$', multiLine: true).hasMatch(pub), isTrue);
+    expect(RegExp(r'^version: 0\.6\.6\+\d+$', multiLine: true).hasMatch(pub), isTrue);
     final description = RegExp(r'^description:[\s\S]*?^publish_to', multiLine: true).firstMatch(pub)!.group(0)!;
     expect(description.toLowerCase().contains('demonstra'), isFalse);
   });

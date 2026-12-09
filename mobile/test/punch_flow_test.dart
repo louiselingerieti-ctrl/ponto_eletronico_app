@@ -48,6 +48,9 @@ class FakePunchServer {
   /// Servidor antigo: só os campos de UM intervalo, sem a lista.
   bool legacyBreakFields = false;
 
+  /// O que a escala prevê para HOJE ('work', 'off' ou 'unassigned').
+  String todayKind = 'work';
+
   Map<String, Object?> _day(String date, String kind) => {
         'date': date,
         'kind': kind,
@@ -77,7 +80,7 @@ class FakePunchServer {
               'establishmentName': 'Loja Centro',
               'canPunch': canPunch,
               'nextKind': nextKind,
-              'days': [_day('2026-11-11', 'work'), _day('2026-11-12', 'work'), _day('2026-11-13', 'work'), _day('2026-11-14', 'off'), _day('2026-11-15', 'off'), _day('2026-11-16', 'work'), _day('2026-11-17', 'work')],
+              'days': [_day('2026-11-11', todayKind), _day('2026-11-12', 'work'), _day('2026-11-13', 'work'), _day('2026-11-14', 'off'), _day('2026-11-15', 'off'), _day('2026-11-16', 'work'), _day('2026-11-17', 'work')],
               'areas': hasArea
                   ? [
                       {'id': 'a1', 'name': 'Loja Centro', 'latitude': -23.5, 'longitude': -46.6, 'radiusM': 150}
@@ -695,6 +698,35 @@ void main() {
       expect(find.text('Agora, tire sua foto').hitTestable(), findsOneWidget);
       expect(location.reads, 1);
     });
+
+    const semEscalaAntes = 'Você está sem escala definida hoje. O ponto pode ser registrado normalmente; procure o RH para cadastrar sua escala.';
+    const semEscalaDepois = 'Seu ponto foi registrado. Você está sem escala definida — procure o RH para cadastrar sua escala.';
+
+    testWidgets('sem escala hoje: avisa antes e depois, mas NÃO bloqueia a batida (Portaria 671, art. 74)', (t) async {
+      final (_, server, _, _, _) = await pumpReal(t, setup: (s, _, _, _) => s.todayKind = 'unassigned');
+      expect(find.text('Escala de hoje: Sem escala definida'), findsOneWidget);
+      expect(find.text(semEscalaAntes), findsOneWidget, reason: 'aviso na tela inicial');
+      await toConfirm(t);
+      expect(find.text('Confirmar registro'), findsOneWidget);
+      expect(find.text(semEscalaAntes), findsOneWidget, reason: 'aviso antes de bater');
+      await press(t, 'Registrar ponto');
+      expect(find.text(registered('Entrada', server.now)), findsOneWidget);
+      expect(server.punches.single['status'], 'confirmed', reason: 'a batida não é bloqueada');
+      expect(find.text(semEscalaDepois), findsOneWidget, reason: 'aviso no resultado');
+    });
+
+    for (final (kind, name) in [('off', 'folga'), ('work', 'dia com escala')]) {
+      testWidgets('$name: sem aviso de escala, antes nem depois', (t) async {
+        final (_, server, _, _, _) = await pumpReal(t, setup: (s, _, _, _) => s.todayKind = kind);
+        expect(find.text(semEscalaAntes), findsNothing);
+        await toConfirm(t);
+        expect(find.text('Confirmar registro'), findsOneWidget);
+        expect(find.text(semEscalaAntes), findsNothing);
+        await press(t, 'Registrar ponto');
+        expect(server.punches.single['status'], 'confirmed');
+        expect(find.text(semEscalaDepois), findsNothing);
+      });
+    }
 
     testWidgets('conta sem vínculo: o início explica e o + Registrar bloqueia', (t) async {
       await pumpReal(t, setup: (s, _, _, _) => s.links = []);

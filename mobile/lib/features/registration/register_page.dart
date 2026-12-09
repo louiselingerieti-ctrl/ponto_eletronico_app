@@ -27,6 +27,8 @@ class RegisterPage extends StatelessWidget {
 
   List<Widget> _content(BuildContext context, RegistrationController r) {
     final sim = r.simulated;
+    // Sem escala hoje: só avisa, a batida segue liberada.
+    bool noSchedule(String? linkId) => AppScope.of(context).punch?.noScheduleToday(linkId) ?? false;
     if (r.port == null) {
       return const [
         PageIntro('Registrar ponto', 'Localização, foto e confirmação.'),
@@ -38,6 +40,7 @@ class RegisterPage extends StatelessWidget {
         return [
           const PageIntro('Registrar ponto', 'Primeiro, vamos conferir o local do registro.'),
           const _Steps(current: 1),
+          if (noSchedule(null)) const Note(noScheduleBefore),
           PrimaryButton('Começar registro', top: 0, onPressed: r.begin),
           const Note('A localização é conferida na hora, depois vem a foto e, por último, a escolha entre Entrada e Saída.'),
         ];
@@ -193,6 +196,7 @@ class RegisterPage extends StatelessWidget {
               ),
             ]),
           ),
+          if (noSchedule(r.location!.linkId)) const Note(noScheduleBefore),
           if (!busy) _CancelLink(onPressed: () => _cancel(context, r)),
           Note(sim
               ? 'O horário definitivo será obtido no momento da gravação. Horário e evidências desta prévia são fictícios.'
@@ -224,6 +228,13 @@ class RegisterPage extends StatelessWidget {
           rc.received
               ? const StatusBadge('Recebido pelo servidor', tone: BadgeTone.ok, icon: Lucide.check, alignment: Alignment.center)
               : const StatusBadge('Aguardando envio', tone: BadgeTone.pending, icon: Lucide.cloudOff, alignment: Alignment.center),
+          if (rc.noSchedule)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Semantics(
+                  liveRegion: true,
+                  child: Text(noScheduleAfter, textAlign: TextAlign.center, style: cdfText(13, color: context.cdf.sub, height: 1.5))),
+            ),
           if (rc.serverNote != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(rc.serverNote!, textAlign: TextAlign.center, style: cdfText(13, color: context.cdf.sub, height: 1.5))),
           PrimaryButton('Ver no histórico', top: 24, onPressed: () {
             r.leave();

@@ -113,7 +113,11 @@ class RegistrationDraft {
 /// Ponto gravado.
 @immutable
 class RegistrationReceipt {
-  const RegistrationReceipt({required this.kind, required this.recordedAt, required this.areaName, required this.received, this.serverNote});
+  const RegistrationReceipt({required this.kind, required this.recordedAt, required this.areaName, required this.received, this.serverNote, this.noSchedule = false});
+
+  /// O vínculo está sem escala hoje: o ponto valeu, mas a tela avisa para
+  /// procurar o RH.
+  final bool noSchedule;
 
   /// Entrada ou Saída, como o servidor decidiu (na demonstração, o simulador).
   final PunchKind kind;
