@@ -24,8 +24,25 @@ class PunchDeps {
 /// + Registrar (validar a localização, tirar a foto, gravar). Não guarda
 /// coordenadas nem a foto: elas só passam por aqui a caminho do servidor.
 class PunchController extends ChangeNotifier {
-  PunchController(this._d);
+  PunchController(this._d) {
+    _d.reminders.onTap(_reminderTapped);
+  }
   final PunchDeps _d;
+
+  bool _openRegister = false;
+
+  /// A pessoa tocou num aviso: o app deve abrir o + Registrar.
+  void _reminderTapped() {
+    _openRegister = true;
+    notifyListeners();
+  }
+
+  /// Consome o pedido de abrir o + Registrar vindo do toque num aviso.
+  bool takeOpenRegister() {
+    final v = _openRegister;
+    _openRegister = false;
+    return v;
+  }
 
   String? _tenantId;
   Attendance? _attendance;
@@ -37,6 +54,11 @@ class PunchController extends ChangeNotifier {
 
   bool _remindersOn = false;
   bool get remindersOn => _remindersOn;
+  bool _onTime = false;
+
+  /// O alarme exato está liberado: o aviso chega na hora certa (sem ele, o
+  /// Android pode atrasar alguns minutos).
+  bool get remindersOnTime => _onTime;
   int _scheduled = 0;
 
   /// Quantos avisos estão agendados para os próximos dias.
@@ -61,6 +83,7 @@ class PunchController extends ChangeNotifier {
     try {
       _attendance = await _d.gateway.attendance(tenantId);
       _remindersOn = await _d.reminders.enabled();
+      _onTime = _remindersOn && await _d.reminders.exactEnabled();
       await _reschedule();
     } on PunchException catch (e) {
       _error = e.failure;
@@ -75,9 +98,19 @@ class PunchController extends ChangeNotifier {
     if (t != null && !_loading) await load(t);
   }
 
-  /// Pede a permissão de notificações (em resposta a um toque) e agenda.
+  /// Aceite (em resposta a um toque): pede a permissão de notificações e,
+  /// se a pessoa aceitar, a de alarme exato (para o aviso chegar na hora
+  /// certa). Recusar qualquer uma não trava nada.
   Future<void> enableReminders() async {
     _remindersOn = await _d.reminders.request();
+    _onTime = _remindersOn && await _d.reminders.requestExact();
+    await _reschedule();
+    notifyListeners();
+  }
+
+  /// Pede de novo só o alarme exato (quem recusou da primeira vez).
+  Future<void> enableOnTime() async {
+    _onTime = await _d.reminders.requestExact();
     await _reschedule();
     notifyListeners();
   }
@@ -226,6 +259,7 @@ class PunchController extends ChangeNotifier {
     _provisional.clear();
     _error = null;
     _scheduled = 0;
+    _openRegister = false;
     notifyListeners();
     await _d.reminders.clear();
   }

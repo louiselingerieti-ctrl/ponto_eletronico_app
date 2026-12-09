@@ -154,9 +154,24 @@ class BackendPunchGateway implements PunchGateway {
       kind: kind,
       startsAt: raw['startsAt'] as String?,
       endsAt: raw['endsAt'] as String?,
+      breaks: _breaks(raw),
       overnight: raw['overnight'] == true,
       scheduleName: raw['scheduleName'] as String?,
     );
+  }
+
+  /// Horários dos intervalos: a lista `breaks` ou, de servidor que ainda só
+  /// manda um, o par breakStartsAt/breakEndsAt. Item incompleto é ignorado.
+  static List<BreakPlan> _breaks(Map<dynamic, dynamic> raw) {
+    final list = raw['breaks'];
+    if (list is List && list.isNotEmpty) {
+      return [
+        for (final b in list)
+          if (b is Map && b['startsAt'] is String && b['endsAt'] is String) BreakPlan(startsAt: b['startsAt'] as String, endsAt: b['endsAt'] as String),
+      ];
+    }
+    final s = raw['breakStartsAt'], e = raw['breakEndsAt'];
+    return s is String && e is String ? [BreakPlan(startsAt: s, endsAt: e)] : const [];
   }
 
   static PunchRecord _punch(Object? raw) {
