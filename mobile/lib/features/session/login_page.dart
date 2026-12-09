@@ -6,12 +6,14 @@ import '../../shared/icons/lucide.dart';
 import '../../shared/layout/cdf_layout.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
+import 'forgot_password_page.dart';
 import 'two_factor_step.dart';
 
 /// Login. No modo real autentica no backend (senha ou Google, este só quando
 /// o build informa o client ID); na demonstração não autentica nem valida. A
 /// senha nunca é guardada.
-/// Recuperação de senha não tem tela aprovada.
+/// "Esqueci minha senha" pede o link por e-mail; a senha nova é criada no
+/// portal (ver ForgotPasswordPage).
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -57,6 +59,12 @@ class _LoginPageState extends State<LoginPage> {
     // A senha não fica guardada em memória de widget nem em lugar nenhum.
     _password.clear();
     await services.signIn(email: email, password: password);
+  }
+
+  /// "Esqueci minha senha": tela própria, com o e-mail já digitado.
+  void _forgotPassword() {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => ForgotPasswordPage(email: _email.text)));
   }
 
   /// Login pelo Google não usa o formulário: a senha digitada é descartada e
@@ -116,7 +124,12 @@ class _LoginPageState extends State<LoginPage> {
                   validator: _validateEmail,
                   enabled: !busy,
                 ),
-                const FieldLabel('Senha'),
+                // "Esqueci minha senha" na linha do rótulo, colado ao campo: em
+                // tela baixa o botão Entrar continua visível sem rolar.
+                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  const Expanded(child: FieldLabel('Senha')),
+                  TextAction('Esqueci minha senha', onPressed: busy ? null : _forgotPassword),
+                ]),
                 TextFormField(
                   controller: _password,
                   obscureText: true,

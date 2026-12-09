@@ -221,6 +221,16 @@ void main() {
       expect(find.text('Entrar na demonstração'), findsOneWidget);
       expect(s.backend.list().any((r) => r.description.contains('vazar')), isFalse);
     });
+
+    testWidgets('esqueci minha senha: simula o envio, sem servidor', (t) async {
+      await pumpApp(t, signedIn: false);
+      await t.enterText(find.byType(TextFormField).first, 'ana@exemplo.com');
+      await tapText(t, 'Esqueci minha senha');
+      await tapText(t, 'Enviar link');
+      expect(find.textContaining('Se houver uma conta com este e-mail'), findsOneWidget);
+      await tapText(t, 'Voltar para entrar');
+      expect(find.text('Entrar na demonstração'), findsOneWidget);
+    });
   });
 
   group('layout', () {
