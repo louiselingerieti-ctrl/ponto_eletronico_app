@@ -17,7 +17,7 @@ import '../features/session/session_models.dart';
 /// Em ambos, detecções, áreas e solicitações continuam SIMULADAS (o backend
 /// ainda não tem essas rotas) e a tela avisa isso no modo real.
 class AppServices extends ChangeNotifier {
-  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records})
+  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl})
       : _now = now,
         records = auth != null ? records : null,
         // ignore: prefer_initializing_formals
@@ -26,6 +26,10 @@ class AppServices extends ChangeNotifier {
     _backend = DemoBackend(now: now)..addListener(notifyListeners);
     this.punch?.addListener(_watchPunch);
   }
+
+  /// Endereço do portal (PORTAL_URL no build), para os links de senha e
+  /// verificação em duas etapas no Perfil. Opcional: sem ele, só o texto.
+  final Uri? portalUrl;
 
   /// Histórico, comprovantes e solicitações do servidor. Só no modo real.
   final RecordsGateway? records;

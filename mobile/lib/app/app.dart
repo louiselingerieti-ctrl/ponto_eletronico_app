@@ -6,7 +6,6 @@ import '../features/session/choose_access_page.dart';
 import '../features/session/login_page.dart';
 import '../features/session/suspended_page.dart';
 import '../shared/theme/tokens.dart';
-import '../shared/widgets/cdf_widgets.dart';
 import 'app_services.dart';
 import 'shell.dart';
 
@@ -19,10 +18,8 @@ class CasaFuturoApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppScope(
       services: services,
-      child: DemoNoticeScope(
-       realMode: services.realMode,
-       child: MaterialApp(
-        title: 'Casa do Futuro',
+      child: MaterialApp(
+        title: 'Ponto Casa do Futuro',
         debugShowCheckedModeBanner: false,
         theme: cdfTheme(Brightness.light),
         darkTheme: cdfTheme(Brightness.dark),
@@ -31,7 +28,6 @@ class CasaFuturoApp extends StatelessWidget {
         supportedLocales: const [Locale('pt', 'BR')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         home: const _Root(),
-       ),
       ),
     );
   }

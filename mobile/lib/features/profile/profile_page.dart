@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app/app_services.dart';
 import '../../app/shell.dart';
 import '../../shared/icons/lucide.dart';
+import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
 import '../delivery/delivery_widgets.dart';
 import '../delivery/sync_page.dart';
@@ -13,9 +15,9 @@ class ProfilePage extends StatelessWidget {
 
   Future<void> _signOut(BuildContext context) async {
     final services = AppScope.of(context);
-    final pending = services.backend.pendingCount;
-    // Política real de saída com pendências: pendente. Aqui, os dados da
-    // demonstração são descartados e nada passa para a próxima pessoa.
+    // Na demonstração, os dados fictícios são descartados e nada passa para
+    // a próxima pessoa. No modo real não há fila local de envio.
+    final pending = services.realMode ? 0 : services.backend.pendingCount;
     final pendingPart = pending > 0
         ? 'Há ${pendingText(pending)} salvo${pending == 1 ? '' : 's'} no aparelho sem confirmação do servidor. '
         : '';
@@ -23,7 +25,7 @@ class ProfilePage extends StatelessWidget {
       context,
       title: 'Sair da conta?',
       message: services.realMode
-          ? '${pendingPart}A sessão será encerrada neste aparelho e no servidor. Sem conexão, '
+          ? 'A sessão será encerrada neste aparelho e no servidor. Sem conexão, '
               'ela deixa de valer no servidor quando expirar (em até 12 horas).'
           : '${pendingPart}Nesta demonstração, sair apaga os dados fictícios deste aparelho.',
       confirm: 'Sair',
@@ -35,18 +37,56 @@ class ProfilePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
+    return s.realMode ? _real(context, s) : _demo(context, s);
+  }
+
+  /// Modo real: só o que o servidor informou. Senha e verificação em duas
+  /// etapas são trocadas no portal (o app não altera a conta).
+  Widget _real(BuildContext context, AppServices s) {
+    final link = s.link;
+    final establishment = link?.establishmentName;
+    final portal = s.portalUrl;
+    String? at(String path) => portal?.replace(path: path).toString();
+    return PageBody(onRefresh: s.refresh, children: [
+      PageIntro('Meu perfil', s.fullName),
+      Surface(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          H2(link?.companyName ?? s.companyName),
+          if (establishment != null && establishment.isNotEmpty) Muted(establishment, top: 3),
+          Muted(s.email ?? '', top: 3),
+        ]),
+      ),
+      SettingRow(
+        icon: Lucide.mapPin,
+        title: 'Áreas autorizadas',
+        subtitle: 'Onde você pode registrar o ponto',
+        action: TextAction('Consultar áreas', onPressed: () => AppShell.of(context).openAreas()),
+      ),
+      _PortalRow(icon: Lucide.lockKeyhole, title: 'Alterar senha', subtitle: 'No portal, em Minha conta.', url: at('/conta')),
+      _PortalRow(
+          icon: Lucide.lockKeyhole,
+          title: 'Esqueci minha senha',
+          subtitle: 'Na entrada do portal, em “Esqueci minha senha”. O link chega no seu e-mail.',
+          url: at('/recuperar-acesso')),
+      _PortalRow(
+          icon: Lucide.shieldCheck,
+          title: 'Verificação em duas etapas',
+          subtitle: 'No portal, em Minha conta: ligue ou desligue o código do app autenticador.',
+          url: at('/conta')),
+      SecondaryButton('Sair da conta', onPressed: () => _signOut(context)),
+    ]);
+  }
+
+  Widget _demo(BuildContext context, AppServices s) {
     final b = s.backend;
     final pending = b.pendingCount;
-    void push(Widget page) =>
-        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-    return PageBody(onRefresh: AppScope.of(context).refresh, children: [
+    void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+    return PageBody(onRefresh: s.refresh, children: [
       PageIntro('Meu perfil', s.fullName),
       Surface(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           H2(s.companyName),
-          // Vínculo e estabelecimento ainda não são expostos ao funcionário
-          // pelo backend: no modo real, mostra só o que o servidor informou.
-          Muted(s.realMode ? (s.email ?? '') : 'Vínculo ativo • ${b.profile.establishment}', top: 3),
+          Muted('Vínculo ativo • ${b.profile.establishment}', top: 3),
         ]),
       ),
       SettingRow(
@@ -64,13 +104,40 @@ class ProfilePage extends StatelessWidget {
       SettingRow(
         icon: Lucide.cloudUpload,
         title: 'Sincronização',
-        subtitle: pending > 0
-            ? '${pendingText(pending)} salvo${pending == 1 ? '' : 's'} no aparelho'
-            : 'Nenhum evento pendente',
+        subtitle: pending > 0 ? '${pendingText(pending)} salvo${pending == 1 ? '' : 's'} no aparelho' : 'Nenhum evento pendente',
         action: TextAction('Ver detalhes', onPressed: () => push(const SyncPage())),
       ),
       SecondaryButton('Sair da conta', onPressed: () => _signOut(context)),
       const Note('App do colaborador • demonstração visual'),
     ]);
+  }
+}
+
+/// O que se faz pelo portal. Com PORTAL_URL no build, mostra o endereço e
+/// copia (o app não abre navegador).
+class _PortalRow extends StatelessWidget {
+  const _PortalRow({required this.icon, required this.title, required this.subtitle, required this.url});
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String? url;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = url;
+    return SettingRow(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      action: u == null
+          ? null
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(padding: const EdgeInsets.only(top: 6), child: SelectableText(u, style: cdfText(12, weight: 600, color: context.cdf.ink))),
+              TextAction('Copiar link', onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: u));
+                if (context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('Link copiado.')));
+              }),
+            ]),
+    );
   }
 }

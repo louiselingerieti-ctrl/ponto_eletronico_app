@@ -30,7 +30,6 @@ class HistoryPage extends StatelessWidget {
     return PageBody(onRefresh: s.refresh, children: [
       const PageIntro('Meu histórico', 'Detecções, registros manuais e envio'),
       if (punch != null) _RealPunches(controller: punch),
-      const DemoDataNotice(),
       if (punch == null)
         for (final m in b.manualPunches) _manualRow(m),
       if (groups.isEmpty)

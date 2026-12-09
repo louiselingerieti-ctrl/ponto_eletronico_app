@@ -54,7 +54,6 @@ class AreasPage extends StatelessWidget {
       final b = s.backend;
       final cfg = b.areaConfig;
       children.addAll([
-        const DemoDataNotice(),
         Surface(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
@@ -70,8 +69,13 @@ class AreasPage extends StatelessWidget {
       ]);
     }
     children.addAll([
-      SecondaryButton('Ver permissões do celular',
-          top: 0, onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PermissionsPage()))),
+      // Modo real: as permissões de verdade ficam nas configurações do
+      // aparelho; a tela de permissões é a simulada da demonstração.
+      if (punch != null)
+        SecondaryButton('Abrir configurações do app', top: 0, onPressed: punch.openAppSettings)
+      else
+        SecondaryButton('Ver permissões do celular',
+            top: 0, onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PermissionsPage()))),
       Align(
         alignment: Alignment.centerLeft,
         child: TextAction('Voltar ao início', onPressed: () => Navigator.of(context).maybePop()),

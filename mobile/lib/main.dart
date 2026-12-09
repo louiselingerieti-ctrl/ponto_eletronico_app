@@ -42,6 +42,7 @@ void main() {
           ),
     google: googleClientId == null ? null : PluginGoogleIdTokenSource(serverClientId: googleClientId),
     records: base == null ? null : BackendRecordsGateway(baseUrl: base, store: store),
+    portalUrl: BackendConfig.portalUrl,
   );
   runApp(CasaFuturoApp(services: services));
   unawaited(services.init());

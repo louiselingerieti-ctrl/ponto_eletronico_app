@@ -404,32 +404,6 @@ class FieldLabel extends StatelessWidget {
   }
 }
 
-/// Com conta REAL, marca as telas cujos dados ainda são fictícios (as rotas
-/// de presença e solicitações não existem no backend). Nada some sem aviso.
-class DemoDataNotice extends StatelessWidget {
-  const DemoDataNotice({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final scope = context.dependOnInheritedWidgetOfExactType<DemoNoticeScope>();
-    if (scope == null || !scope.realMode) return const SizedBox.shrink();
-    return const Padding(
-      padding: EdgeInsets.only(bottom: 16),
-      child: StatusBadge('Demonstração: dados fictícios nesta tela',
-          tone: BadgeTone.pending, icon: Lucide.circleAlert),
-    );
-  }
-}
-
-/// Informa aos componentes se a conta é real (sem acoplar widgets
-/// compartilhados aos serviços do app).
-class DemoNoticeScope extends InheritedWidget {
-  const DemoNoticeScope({super.key, required this.realMode, required super.child});
-  final bool realMode;
-  @override
-  bool updateShouldNotify(DemoNoticeScope old) => old.realMode != realMode;
-}
-
 /// Diálogo de confirmação simples.
 Future<bool> confirmDialog(
   BuildContext context, {

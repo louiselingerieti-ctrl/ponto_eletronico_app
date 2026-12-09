@@ -21,7 +21,6 @@ class RequestsPage extends StatelessWidget {
     final items = repo.list();
     return PageBody(onRefresh: AppScope.of(context).refresh, children: [
       const PageIntro('Minhas solicitações', 'Relate um problema e acompanhe a resposta.'),
-      const DemoDataNotice(),
       PrimaryButton('Nova solicitação',
           top: 0,
           onPressed: () => Navigator.of(context)

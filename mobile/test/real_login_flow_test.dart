@@ -38,14 +38,14 @@ void main() {
     await tapText(t, 'Entrar');
   }
 
-  testWidgets('entra com a conta real: nome e empresa do servidor; telas simuladas avisam',
+  testWidgets('entra com a conta real: nome e empresa do servidor; nada de demonstração',
       (t) async {
     final (_, _, store) = await pumpReal(t);
     expect(find.text('Entrar'), findsOneWidget);
     expect(find.text('Entrar na demonstração'), findsNothing);
     await login(t, 'senha-correta-12');
     expect(find.text('Bom dia, Ana.'), findsOneWidget);
-    expect(find.text('Demonstração: dados fictícios nesta tela'), findsOneWidget);
+    expect(find.textContaining('emonstração'), findsNothing);
     expect(store.value, isNotNull);
 
     await tapNav(t, 'Perfil');

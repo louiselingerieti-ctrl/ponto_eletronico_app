@@ -24,7 +24,7 @@ class RealApp {
 }
 
 Future<RealApp> pumpRealApp(WidgetTester t,
-    {void Function(FakeBackend, FakePunchServer, FakeRecordsServer)? setup, FakeLocation? location, Size size = const Size(400, 1400), bool dark = false}) async {
+    {void Function(FakeBackend, FakePunchServer, FakeRecordsServer)? setup, FakeLocation? location, FakeCamera? camera, Uri? portalUrl, Size size = const Size(400, 1400), bool dark = false}) async {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -40,11 +40,12 @@ Future<RealApp> pumpRealApp(WidgetTester t,
     punch: PunchDeps(
       gateway: BackendPunchGateway(baseUrl: base, store: store, client: punch.client),
       location: location ?? FakeLocation(),
-      camera: FakeCamera(),
+      camera: camera ?? FakeCamera(),
       reminders: FakeReminders(),
       now: () => punch.now,
     ),
     records: BackendRecordsGateway(baseUrl: base, store: store, client: records.client),
+    portalUrl: portalUrl,
   );
   addTearDown(s.dispose);
   await t.pumpWidget(RepaintBoundary(key: rootKey, child: CasaFuturoApp(services: s, themeMode: dark ? ThemeMode.dark : ThemeMode.light)));
