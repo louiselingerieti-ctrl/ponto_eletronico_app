@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../demo/demo_backend.dart';
 import '../demo/demo_registration.dart';
 import '../features/punch/punch_controller.dart';
+import '../features/punch/punch_models.dart' show PunchFailure;
 import '../features/punch/punch_registration.dart';
 import '../features/registration/registration_controller.dart';
 import '../features/session/session_models.dart';
@@ -21,6 +22,26 @@ class AppServices extends ChangeNotifier {
         _demoSignedIn = signedIn,
         punch = auth != null && punch != null ? PunchController(punch) : null {
     _backend = DemoBackend(now: now)..addListener(notifyListeners);
+    this.punch?.addListener(_watchPunch);
+  }
+
+  /// O servidor recusou porque a organização foi suspensa com o app aberto.
+  void _watchPunch() {
+    if (punch?.error == PunchFailure.tenantSuspended) markSuspended();
+  }
+
+  /// Organizações suspensas que impedem o uso do app (tela "Acesso
+  /// suspenso"). A sessão continua aberta só para a pessoa poder sair.
+  List<String>? _suspended;
+  bool get suspended => _suspended != null;
+  List<String> get suspendedTenants => _suspended ?? const [];
+
+  /// 403 tenant_suspended em qualquer chamada da organização atual.
+  void markSuspended() {
+    if (_suspended != null || !realMode) return;
+    final m = _membership;
+    _suspended = m == null ? const [] : [m.tenantName];
+    notifyListeners();
   }
 
   /// Ponto REAL (localização + selfie). Só existe no modo real e quando o
@@ -246,18 +267,30 @@ class AppServices extends ChangeNotifier {
     }
   }
 
+  /// Acessos ativos em organização suspensa pela plataforma.
+  static List<String> _suspendedNames(List<Membership> all) =>
+      [for (final m in all.where((m) => m.membershipActive && m.tenantSuspended)) m.tenantName];
+
   Future<bool> _afterAuth(SessionUser u) async {
     final a = auth!;
     if (u.mustChangePassword) {
       _passwordChangeFor = u;
       return false;
     }
-    final List<Membership> active;
+    final List<Membership> all;
     try {
-      active = (await a.memberships()).where((m) => m.usable).toList();
+      all = await a.memberships();
     } on AuthException catch (e) {
       await a.signOut();
       _failure = e.failure;
+      return false;
+    }
+    final active = all.where((m) => m.usable).toList();
+    final suspendedNow = _suspendedNames(all);
+    if (active.isEmpty && suspendedNow.isNotEmpty) {
+      // Como no portal: a pessoa vê o motivo e pode sair; nada foi apagado.
+      _user = u;
+      _suspended = suspendedNow;
       return false;
     }
     if (active.isEmpty) {
@@ -299,9 +332,14 @@ class AppServices extends ChangeNotifier {
     try {
       final u = await a.restore();
       if (u == null) return await _endSession(AuthFailure.sessionExpired);
-      final ms = (await a.memberships()).where((m) => m.usable && m.isEmployee).toList();
+      final all = await a.memberships();
+      final ms = all.where((m) => m.usable && m.isEmployee).toList();
       final same = ms.where((m) => m.tenantId == current.tenantId).firstOrNull;
       if (same == null) {
+        if (all.any((m) => m.tenantId == current.tenantId && m.membershipActive && m.tenantSuspended)) {
+          markSuspended();
+          return null;
+        }
         return await _endSession(AuthFailure.noActiveAccess);
       }
       _user = u;
@@ -353,6 +391,7 @@ class AppServices extends ChangeNotifier {
     _choices = const [];
     _passwordChangeFor = null;
     _failure = null;
+    _suspended = null;
     _twoFactor = null;
     generation++;
     notifyListeners();

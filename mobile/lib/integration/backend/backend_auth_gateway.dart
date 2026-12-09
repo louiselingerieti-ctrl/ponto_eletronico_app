@@ -308,6 +308,7 @@ class BackendAuthGateway implements AuthGateway {
         tenantSlug: raw['tenantSlug'] as String,
         tenantName: raw['tenantName'] as String,
         tenantActive: raw['tenantStatus'] == 'active',
+        tenantSuspended: raw['tenantStatus'] == 'suspended',
         membershipActive: raw['membershipStatus'] == 'active',
         roles: List.unmodifiable(roles.cast<String>()),
       ));

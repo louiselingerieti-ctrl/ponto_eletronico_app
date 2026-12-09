@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import '../features/session/change_password_page.dart';
 import '../features/session/choose_access_page.dart';
 import '../features/session/login_page.dart';
+import '../features/session/suspended_page.dart';
 import '../shared/theme/tokens.dart';
 import '../shared/widgets/cdf_widgets.dart';
 import 'app_services.dart';
@@ -45,6 +46,7 @@ class _Root extends StatelessWidget {
     if (s.restoring) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
+    if (s.suspended) return const SuspendedPage();
     if (s.needsPasswordChange) return const ChangePasswordPage();
     if (s.pendingChoices.isNotEmpty) return const ChooseAccessPage();
     // A chave muda a cada saída: nada da conta anterior sobrevive no shell.

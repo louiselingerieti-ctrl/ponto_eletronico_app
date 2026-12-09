@@ -223,6 +223,7 @@ enum PunchFailure {
   invalidSelfie('O servidor não aceitou a foto. Tire outra selfie.'),
   noLink('Sua conta não está ligada a um vínculo ativo. Procure o RH.'),
   companyInactive('A empresa está desativada no sistema. Procure o RH.'),
+  tenantSuspended('O acesso desta empresa ao ponto está suspenso.'),
   server('O servidor não respondeu como esperado. Tente de novo em instantes.');
 
   const PunchFailure(this.message);

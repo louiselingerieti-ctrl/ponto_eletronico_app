@@ -32,4 +32,8 @@ abstract final class Lucide {
   static const chevronRight = IconData(0xe073, fontFamily: _f);
   static const hand = IconData(0xe1d7, fontFamily: _f);
   static const circleCheck = IconData(0xe226, fontFamily: _f);
+  static const lockKeyhole = IconData(0xe536, fontFamily: _f);
+  static const fileText = IconData(0xe0d0, fontFamily: _f);
+  static const copy = IconData(0xe0a2, fontFamily: _f);
+  static const x = IconData(0xe1b2, fontFamily: _f);
 }

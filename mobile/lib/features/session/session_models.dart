@@ -42,6 +42,7 @@ class Membership {
     required this.tenantActive,
     required this.membershipActive,
     required this.roles,
+    this.tenantSuspended = false,
   });
 
   final String tenantId;
@@ -50,6 +51,9 @@ class Membership {
   final bool tenantActive;
   final bool membershipActive;
   final List<String> roles;
+
+  /// A organização foi suspensa pela plataforma (tenantStatus suspended).
+  final bool tenantSuspended;
 
   bool get usable => tenantActive && membershipActive;
 
