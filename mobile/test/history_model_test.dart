@@ -55,6 +55,23 @@ void main() {
     expect(ten[2].note, 'Desconsiderada por Pessoa RH: Repetida.');
   });
 
+  test('correção de uma correção: a batida incluída e depois desconsiderada continua, mas não vale', () {
+    final effects = AttendanceEffects(
+      included: [
+        IncludedEffect(itemId: 'i1', adjustmentId: 'x', workDate: '2026-11-10', at: DateTime.utc(2026, 11, 10, 11, 30), reason: 'Esqueci.', decidedByName: 'Pessoa RH'),
+        IncludedEffect(itemId: 'i2', adjustmentId: 'y', workDate: '2026-11-10', at: DateTime.utc(2026, 11, 10, 11), reason: 'Era 08:00.', decidedByName: 'Pessoa RH'),
+      ],
+      disregarded: const [DisregardedEffect(punchId: 'i1', workDate: '2026-11-10', reason: 'Era 08:00.', decidedByName: 'Pessoa RH')],
+    );
+    final e = buildHistory(const [], effects).single.entries;
+    expect(e.map((x) => x.time), ['08:00', '08:30']);
+    expect(e[0].situation, 'Incluída por ajuste');
+    expect(e[0].ok, isTrue);
+    expect(e[1].situation, 'Desconsiderada por ajuste');
+    expect(e[1].ok, isFalse);
+    expect(e[1].note, 'Desconsiderada por Pessoa RH: Era 08:00.');
+  });
+
   test('origem e sinalizações como no portal', () {
     final days = buildHistory([
       p('t1', DateTime.utc(2026, 11, 10, 11), terminal: true, verdict: LocationVerdict.unavailable, area: null),

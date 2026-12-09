@@ -129,13 +129,15 @@ List<HistoryDay> buildHistory(List<OwnPunch> punches, AttendanceEffects effects)
         ));
   }
   for (final i in effects.included) {
+    // Correção de uma correção: outro ajuste pode desconsiderar a batida incluída (pelo id do item).
+    final d = i.itemId == null ? null : disregarded[i.itemId];
     byDay.putIfAbsent(i.workDate, () => []).add(HistoryEntry(
           at: i.at,
           title: 'Batida incluída',
           origin: 'Incluída por ajuste',
-          situation: 'Incluída por ajuste',
-          ok: true,
-          note: 'Aprovada por ${i.decidedByName}: ${i.reason}',
+          situation: d != null ? 'Desconsiderada por ajuste' : 'Incluída por ajuste',
+          ok: d == null,
+          note: d != null ? 'Desconsiderada por ${d.decidedByName}: ${d.reason}' : 'Aprovada por ${i.decidedByName}: ${i.reason}',
         ));
   }
   final days = [
