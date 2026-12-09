@@ -34,7 +34,6 @@ class DemoRegistrationPort implements RegistrationPort {
       areaName: b.profile.areaLabel,
       companyName: b.profile.company,
       at: b.now(),
-      suggested: b.nextManualIsEntry ? PunchKind.entry : PunchKind.exit,
     ));
   }
 
@@ -52,7 +51,8 @@ class DemoRegistrationPort implements RegistrationPort {
   Future<CommitOutcome> commit(RegistrationDraft draft) async {
     await Future<void>.delayed(const Duration(milliseconds: 400));
     final b = _backend();
-    final p = b.addManualPunch(isEntry: draft.kind == PunchKind.entry, area: draft.location.areaName, clientId: draft.attemptId);
-    return CommitOutcome.ok(RegistrationReceipt(kind: draft.kind, recordedAt: p.at, areaName: p.area, received: false));
+    // O simulador decide Entrada/Saída, como o servidor real.
+    final p = b.addManualPunch(area: draft.location.areaName, clientId: draft.attemptId);
+    return CommitOutcome.ok(RegistrationReceipt(kind: p.isEntry ? PunchKind.entry : PunchKind.exit, recordedAt: p.at, areaName: p.area, received: false));
   }
 }

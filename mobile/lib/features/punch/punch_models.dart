@@ -3,7 +3,9 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show immutable;
 
 /// Ponto REAL pelo app. Na tela (+ Registrar) a ordem é: validar a
-/// localização atual → tirar a foto → escolher Entrada/Saída → confirmar.
+/// localização atual → tirar a foto → confirmar. A pessoa NÃO escolhe Entrada
+/// ou Saída: como no terminal, o servidor decide pela sequência dos pontos e
+/// devolve o tipo na resposta.
 /// Só na confirmação o app fala com o servidor, em duas chamadas seguidas:
 ///  1. POST /v1/me/punches: cria o ponto provisório com a localização;
 ///  2. POST /v1/me/punches/{id}/face: a foto confirma o ponto.
@@ -242,8 +244,9 @@ abstract interface class PunchGateway {
   Future<Attendance> attendance(String tenantId);
 
   /// Etapa 1. [clientEventId] torna o envio repetível sem duplicar o ponto.
+  /// O pedido não leva tipo: Entrada/Saída vem decidido na resposta.
   Future<PunchRecord> register(String tenantId,
-      {required String employmentLinkId, required String clientEventId, required PunchKind kind, required DeviceLocation? location});
+      {required String employmentLinkId, required String clientEventId, required DeviceLocation? location});
 
   /// Etapa 2: a selfie (JPEG) confirma o ponto.
   Future<PunchRecord> confirm(String tenantId, String punchId, Uint8List selfie);

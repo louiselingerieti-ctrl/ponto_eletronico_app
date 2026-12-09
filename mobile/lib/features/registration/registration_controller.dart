@@ -23,10 +23,7 @@ enum RegStep {
   /// 2. Conferir a foto (usar ou tirar outra).
   review,
 
-  /// 3. Escolher Entrada ou Saída.
-  choose,
-
-  /// 3. Resumo antes de gravar.
+  /// 3. Resumo antes de gravar (sem escolha de tipo: o servidor decide).
   confirm,
 
   /// 3. Gravando.
@@ -68,9 +65,6 @@ class RegistrationController extends ChangeNotifier {
   /// Código técnico curto do último problema da câmera (diagnóstico).
   String? get photoDetail => _photoDetail;
 
-  PunchKind? _kind;
-  PunchKind? get kind => _kind;
-
   String? _attemptId;
   String? _commitError;
   String? get commitError => _commitError;
@@ -90,7 +84,6 @@ class RegistrationController extends ChangeNotifier {
     _photo = null;
     _photoProblem = null;
     _photoDetail = null;
-    _kind = null;
     _attemptId = null;
     _commitError = null;
     _recovery = CommitRecovery.none;
@@ -179,28 +172,12 @@ class RegistrationController extends ChangeNotifier {
   /// voltar, a pessoa toca em "Tentar novamente".
   Future<void> openAppSettings() async => port?.openAppSettings();
 
-  /// 2. "Usar esta foto".
+  /// 2. "Usar esta foto": vai direto para a confirmação. A pessoa não
+  /// escolhe Entrada ou Saída; o servidor decide quando aceita o ponto.
   void usePhoto() {
     if (_step != RegStep.review || _photo == null || _expired()) return;
-    _step = RegStep.choose;
-    notifyListeners();
-  }
-
-  /// 3. Entrada ou Saída.
-  void choose(PunchKind k) {
-    if (_step != RegStep.choose || _photo == null || _expired()) return;
-    _kind = k;
     _commitError = null;
     _step = RegStep.confirm;
-    notifyListeners();
-  }
-
-  /// 3. "Alterar tipo de registro".
-  void changeKind() {
-    if (_step != RegStep.confirm) return;
-    _kind = null;
-    _commitError = null;
-    _step = RegStep.choose;
     notifyListeners();
   }
 
@@ -209,15 +186,14 @@ class RegistrationController extends ChangeNotifier {
     final p = port;
     final l = _location;
     final ph = _photo;
-    final k = _kind;
-    if (p == null || _step != RegStep.confirm || l == null || ph == null || k == null) return;
+    if (p == null || _step != RegStep.confirm || l == null || ph == null) return;
     if (_expired()) return;
     final session = _session;
     _attemptId ??= _newId();
     _commitError = null;
     _step = RegStep.committing;
     notifyListeners();
-    final r = await p.commit(RegistrationDraft(attemptId: _attemptId!, kind: k, location: l, photo: ph));
+    final r = await p.commit(RegistrationDraft(attemptId: _attemptId!, location: l, photo: ph));
     if (session != _session) return;
     if (r.receipt != null) {
       _receipt = r.receipt;

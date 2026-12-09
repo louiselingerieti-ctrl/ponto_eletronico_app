@@ -88,12 +88,3 @@ Future<void> capture(WidgetTester t, String name) async {
     f.writeAsBytesSync(data!.buffer.asUint8List());
   });
 }
-
-/// + Registrar: toca no cartão Entrada ou Saída (rola até ele antes).
-Future<void> chooseKind(WidgetTester t, String kind) async {
-  final f = find.text(kind).last;
-  await t.ensureVisible(f);
-  await t.pumpAndSettle();
-  await t.tap(f);
-  await settleSimulated(t);
-}

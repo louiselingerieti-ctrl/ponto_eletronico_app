@@ -12,6 +12,7 @@ import 'session_store.dart';
 /// Contrato (backend, módulo punches, migração 0010):
 /// - GET  /v1/me/attendance                 → escala de 7 dias, áreas e pontos de hoje
 /// - POST /v1/me/punches                    → ponto provisório com a localização
+///   (sem `kind`: o servidor decide Entrada/Saída e devolve na resposta)
 /// - POST /v1/me/punches/{id}/face          → a foto confirma o ponto
 /// O app só chama as duas escritas na confirmação, uma em seguida da outra.
 /// Todas levam `X-Tenant-Id`. As escritas levam `Origin` igual à origem da
@@ -76,12 +77,11 @@ class BackendPunchGateway implements PunchGateway {
 
   @override
   Future<PunchRecord> register(String tenantId,
-      {required String employmentLinkId, required String clientEventId, required PunchKind kind, required DeviceLocation? location}) async {
+      {required String employmentLinkId, required String clientEventId, required DeviceLocation? location}) async {
     final headers = await _headers(tenantId, write: true);
     final body = jsonEncode({
       'employmentLinkId': employmentLinkId,
       'clientEventId': clientEventId,
-      'kind': kind.wire,
       'deviceTime': DateTime.now().toUtc().toIso8601String(),
       'location': location == null
           ? null

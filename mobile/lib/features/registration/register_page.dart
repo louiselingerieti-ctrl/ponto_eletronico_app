@@ -156,50 +156,27 @@ class RegisterPage extends StatelessWidget {
           const Note('Sua localização já foi validada. Nenhum ponto foi salvo ainda.'),
         ];
 
-      case RegStep.choose:
-        final suggested = r.location!.suggested;
-        return [
-          const PageIntro('Registrar ponto', 'Local validado e foto capturada.'),
-          const _Steps(current: 3),
-          Surface(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _Evidence(icon: Lucide.mapPinCheck, title: r.location!.areaName, subtitle: 'Localização validada', inSurface: true),
-              const _Evidence(icon: Lucide.camera, title: 'Foto capturada', subtitle: 'Associada a este registro', inSurface: true),
-              const Divider1(),
-              const H2('Qual registro deseja fazer?', size: 18),
-              const SizedBox(height: 14),
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: _KindTile(kind: PunchKind.entry, hint: 'Início ou retorno', onTap: () => r.choose(PunchKind.entry))),
-                const SizedBox(width: 12),
-                Expanded(child: _KindTile(kind: PunchKind.exit, hint: 'Intervalo ou término', onTap: () => r.choose(PunchKind.exit))),
-              ]),
-              if (suggested != null) Muted('Pela sequência de hoje, o próximo previsto é a ${suggested.lower}.', top: 12),
-            ]),
-          ),
-          _CancelLink(onPressed: () => _cancel(context, r)),
-        ];
-
       case RegStep.confirm:
       case RegStep.committing:
-        final k = r.kind!;
         final busy = r.step == RegStep.committing;
         final now = r.port!.now();
         final name = AppScope.of(context).fullName;
         return [
-          PageIntro('Confirmar ${k.lower}', 'Confira os dados do seu ponto.'),
+          const PageIntro('Confirmar registro', 'Confira os dados do seu ponto.'),
           const _Steps(current: 3),
           Surface(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
-                _IconTile(icon: k == PunchKind.entry ? Lucide.logIn : Lucide.logOut),
+                const _IconTile(icon: Lucide.clock),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    H2(k.label, size: 22),
+                    const H2('Ponto', size: 22),
                     Muted('${DatesPt.numeric(now)} · ${DatesPt.hm(now)}', top: 3),
                   ]),
                 ),
               ]),
+              const Muted('O sistema define se é entrada ou saída pela sequência dos seus pontos, como no terminal.', top: 12),
               const Divider1(),
               _Evidence(icon: Lucide.mapPinCheck, title: r.location!.areaName, subtitle: 'Localização validada nesta sessão', inSurface: true),
               _Evidence(icon: Lucide.camera, title: 'Foto capturada', subtitle: '${name.isEmpty ? 'Você' : name} · este registro', inSurface: true),
@@ -209,13 +186,14 @@ class RegisterPage extends StatelessWidget {
                   child: Semantics(liveRegion: true, child: StatusBadge(r.commitError!, tone: BadgeTone.pending, icon: Lucide.circleAlert)),
                 ),
               PrimaryButton(
-                busy ? 'Registrando…' : '${r.commitError != null && r.recovery == CommitRecovery.retry ? 'Tentar de novo: confirmar' : 'Confirmar'} ${k.lower}${sim ? ' (simulação)' : ''}',
+                busy
+                    ? 'Registrando…'
+                    : '${r.commitError != null && r.recovery == CommitRecovery.retry ? 'Tentar de novo: registrar ponto' : 'Registrar ponto'}${sim ? ' (simulação)' : ''}',
                 onPressed: busy ? null : r.confirm,
               ),
-              if (!busy)
-                Align(alignment: Alignment.centerLeft, child: TextAction('Alterar tipo de registro', onPressed: r.changeKind)),
             ]),
           ),
+          if (!busy) _CancelLink(onPressed: () => _cancel(context, r)),
           Note(sim
               ? 'O horário definitivo será obtido no momento da gravação. Horário e evidências desta prévia são fictícios.'
               : 'O horário oficial é o do servidor, no momento em que você confirmar.'),
@@ -224,7 +202,8 @@ class RegisterPage extends StatelessWidget {
       case RegStep.done:
         final rc = r.receipt!;
         final t = rc.recordedAt.toLocal();
-        final verb = rc.kind == PunchKind.entry ? 'Entrada' : 'Saída';
+        // O tipo é o que o servidor decidiu (no modo real, vem da resposta).
+        final verb = rc.kind.label;
         return [
           const SizedBox(height: 24),
           Center(child: Icon(Lucide.circleCheck, size: 44, color: rc.received ? context.cdf.success : context.cdf.sub)),
@@ -232,7 +211,7 @@ class RegisterPage extends StatelessWidget {
           Semantics(
             header: true,
             liveRegion: true,
-            child: Text(rc.received ? '$verb registrada' : '$verb salva no aparelho',
+            child: Text(rc.received ? '$verb registrada às ${DatesPt.hm(t)}' : '$verb salva no aparelho',
                 textAlign: TextAlign.center, style: cdfText(28, weight: 650, color: context.cdf.ink, height: 1.2)),
           ),
           const SizedBox(height: 8),
@@ -457,47 +436,6 @@ class _Frame extends StatelessWidget {
               ),
             ),
           ]),
-        ),
-      ),
-    );
-  }
-}
-
-class _KindTile extends StatelessWidget {
-  const _KindTile({required this.kind, required this.hint, required this.onTap});
-  final PunchKind kind;
-  final String hint;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.cdf;
-    return Semantics(
-      button: true,
-      label: '${kind.label}: $hint',
-      excludeSemantics: true,
-      child: Material(
-        color: c.orangeSoft,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: c.orange.withValues(alpha: .18)),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 120),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 18),
-              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(kind == PunchKind.entry ? Lucide.logIn : Lucide.logOut, size: 26, color: c.orange),
-                const SizedBox(height: 12),
-                Text(kind.label, style: cdfText(18, weight: 650, color: c.ink)),
-                const SizedBox(height: 6),
-                Text(hint, textAlign: TextAlign.center, style: cdfText(12, color: c.sub)),
-              ]),
-            ),
-          ),
         ),
       ),
     );

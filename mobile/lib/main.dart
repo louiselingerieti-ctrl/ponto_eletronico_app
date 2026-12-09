@@ -25,7 +25,7 @@ import 'integration/update/github_update_source.dart';
 /// - Com --dart-define=GOOGLE_SERVER_CLIENT_ID=… também: botão "Entrar com
 ///   Google" (só para conta já cadastrada pelo RH).
 /// - No modo real, o PONTO é de verdade (+ Registrar): valida a localização
-///   (uma leitura, só na hora) → foto → Entrada/Saída → confirmação, com
+///   (uma leitura, só na hora) → foto → confirmação (tipo decidido pelo servidor), com
 ///   aviso no horário da escala.
 /// - Histórico de detecções, áreas e solicitações continuam SIMULADOS nos
 ///   dois modos. O registro ainda não é ponto oficial para fins legais.

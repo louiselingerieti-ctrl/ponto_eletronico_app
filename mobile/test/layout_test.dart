@@ -73,11 +73,9 @@ void main() {
           await tapText(t, 'Tirar foto (simulação)');
           expect(t.takeException(), isNull, reason: 'conferir foto');
           await tapText(t, 'Usar esta foto');
-          expect(t.takeException(), isNull, reason: 'Entrada ou Saída');
-          await chooseKind(t, 'Saída');
           expect(t.takeException(), isNull, reason: 'confirmar');
-          await tapText(t, 'Confirmar saída (simulação)');
-          expect(t.takeException(), isNull, reason: 'saída salva');
+          await tapText(t, 'Registrar ponto (simulação)');
+          expect(t.takeException(), isNull, reason: 'ponto salvo');
           await tapNav(t, 'Solicitações');
           await tapText(t, 'Nova solicitação');
           expect(t.takeException(), isNull, reason: 'formulário');

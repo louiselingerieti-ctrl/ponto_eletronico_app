@@ -47,6 +47,7 @@ void main() {
     var n = 0;
     setUp(() {
       port = StepPort();
+      n = 0;
       r = RegistrationController(port, newId: () => 'tentativa-${++n}');
     });
 
@@ -58,13 +59,11 @@ void main() {
       port.photo!.complete(PhotoResult.ok(shot(port.clock)));
       await pumpEventQueue();
       r.usePhoto();
-      r.choose(PunchKind.entry);
     }
 
-    test('sem localização não abre câmera; sem foto não escolhe tipo; sem tipo não grava', () async {
+    test('sem localização não abre câmera; sem foto não confirma; nada grava antes de confirmar', () async {
       unawaited(r.takePhoto());
       expect(port.photo, isNull);
-      r.choose(PunchKind.entry);
       unawaited(r.confirm());
       expect(port.commitCall, isNull);
       expect(r.step, RegStep.idle);
@@ -72,8 +71,24 @@ void main() {
       unawaited(r.begin());
       expect(r.step, RegStep.locating);
       r.usePhoto();
-      r.choose(PunchKind.entry);
+      unawaited(r.confirm());
       expect(r.step, RegStep.locating);
+      expect(port.commitCall, isNull);
+    });
+
+    test('depois da foto vai direto para a confirmação: a pessoa não escolhe Entrada ou Saída', () async {
+      await toConfirm();
+      expect(r.step, RegStep.confirm);
+      expect(port.drafts, isEmpty, reason: 'nada é gravado antes de confirmar');
+    });
+
+    test('o comprovante traz o tipo que o SERVIDOR devolveu', () async {
+      await toConfirm();
+      unawaited(r.confirm());
+      port.commitCall!.complete(CommitOutcome.ok(RegistrationReceipt(kind: PunchKind.exit, recordedAt: port.clock, areaName: 'Loja Centro', received: true)));
+      await pumpEventQueue();
+      expect(r.step, RegStep.done);
+      expect(r.receipt!.kind, PunchKind.exit);
     });
 
     test('resposta que chega depois de cancelar é ignorada (localização e foto)', () async {
@@ -155,14 +170,28 @@ void main() {
       await tapText(t, 'Tirar foto (simulação)');
       expect(find.text('Foto capturada · ilustração'), findsOneWidget);
       await tapText(t, 'Usar esta foto');
-      await chooseKind(t, 'Entrada');
-      await tapText(t, 'Confirmar entrada (simulação)');
+      expect(find.text('Qual registro deseja fazer?'), findsNothing);
+      await tapText(t, 'Registrar ponto (simulação)');
       expect(find.text('Entrada salva no aparelho'), findsOneWidget);
       expect(find.text('Aguardando envio'), findsOneWidget);
       expect(find.text('Recebido pelo servidor'), findsNothing);
       expect(s.backend.manualPunches, hasLength(1));
       await tapText(t, 'Ver no histórico');
       expect(find.text('Entrada manual').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('a demonstração alterna sozinha: o segundo ponto vira Saída', (t) async {
+      final s = await pumpApp(t);
+      for (var i = 0; i < 2; i++) {
+        await tapNav(t, 'Registrar');
+        await tapText(t, 'Tirar foto (simulação)');
+        await tapText(t, 'Usar esta foto');
+        await tapText(t, 'Registrar ponto (simulação)');
+        if (i == 0) await tapText(t, 'Voltar ao início');
+      }
+      expect(find.text('Saída salva no aparelho'), findsOneWidget);
+      // Mais recente primeiro: Saída, depois Entrada.
+      expect(s.backend.manualPunches.map((p) => p.isEntry), [false, true]);
     });
 
     testWidgets('permissão simulada desligada: bloqueia antes da foto', (t) async {
@@ -196,10 +225,8 @@ void main() {
         await tapText(t, 'Tirar foto (simulação)');
         await capture(t, 'v2-13-conferir-$sfx');
         await tapText(t, 'Usar esta foto');
-        await capture(t, 'v2-14-tipo-$sfx');
-        await chooseKind(t, 'Entrada');
         await capture(t, 'v2-15-confirmar-$sfx');
-        await tapText(t, 'Confirmar entrada (simulação)');
+        await tapText(t, 'Registrar ponto (simulação)');
         await capture(t, 'v2-16-salva-$sfx');
         await tapText(t, 'Ver no histórico');
         await capture(t, 'v2-17-historico-$sfx');
