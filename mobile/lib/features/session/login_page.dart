@@ -6,6 +6,7 @@ import '../../shared/icons/lucide.dart';
 import '../../shared/layout/cdf_layout.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
+import 'two_factor_step.dart';
 
 /// Login. No modo real autentica no backend (senha ou Google, este só quando
 /// o build informa o client ID); na demonstração não autentica nem valida. A
@@ -77,6 +78,18 @@ class _LoginPageState extends State<LoginPage> {
     final real = services.realMode;
     final failure = services.lastFailure;
     final c = context.cdf;
+    final twoFactor = services.twoFactorStep;
+    if (twoFactor != null) {
+      return Scaffold(
+        body: SafeArea(
+          bottom: false,
+          child: Column(children: [
+            const BrandHeader(),
+            Expanded(child: TwoFactorStep(key: ValueKey(twoFactor), mode: twoFactor)),
+          ]),
+        ),
+      );
+    }
     return Scaffold(
       body: SafeArea(
         bottom: false,

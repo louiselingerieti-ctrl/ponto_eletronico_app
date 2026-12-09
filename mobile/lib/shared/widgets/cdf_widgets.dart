@@ -259,7 +259,7 @@ class SecondaryButton extends StatelessWidget {
 class TextAction extends StatelessWidget {
   const TextAction(this.label, {super.key, required this.onPressed});
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {

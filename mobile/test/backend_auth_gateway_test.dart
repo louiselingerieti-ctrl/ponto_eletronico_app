@@ -30,6 +30,32 @@ class FakeBackend {
   final requests = <http.Request>[];
   String? validToken = 'tok.sig';
 
+  /// Conta com verificação em duas etapas (Better Auth, plugin twoFactor).
+  bool twoFactor = false;
+  bool twoFactorChallengeExpired = false;
+  int twoFactorFailures = 0;
+  static const totpOk = '123456';
+  static const backupOk = 'ABCDE-12345';
+  static const twoFactorCookie = '__Secure-ponto.two_factor=2fa-abc.sig%3D';
+
+  http.Response _twoFactorVerify(http.Request r, String expected) {
+    if (r.headers['cookie'] != twoFactorCookie || twoFactorChallengeExpired) {
+      return http.Response('{"code":"INVALID_TWO_FACTOR_COOKIE","message":"Invalid two factor cookie"}', 401);
+    }
+    if (!_originOk) return http.Response('{"code":"MISSING_OR_NULL_ORIGIN"}', 403);
+    if (twoFactorFailures >= 5) {
+      return http.Response('{"code":"TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE","message":"Too many attempts"}', 400);
+    }
+    if ((jsonDecode(r.body) as Map)['code'] != expected) {
+      twoFactorFailures++;
+      return http.Response('{"code":"INVALID_CODE","message":"Invalid code"}', 401);
+    }
+    return http.Response('{"token":"tok","user":{}}', 200, headers: {
+      'set-cookie': '__Secure-ponto.session_token=$validToken; Max-Age=43200; Path=/; HttpOnly; Secure,'
+          '__Secure-ponto.two_factor=; Max-Age=0; Path=/',
+    });
+  }
+
   /// Better Auth confia na origem do próprio baseURL; aqui, a da API falsa.
   String trustedOrigin = 'https://api.exemplo.test';
   bool get _originOk => requests.last.headers['origin'] == trustedOrigin;
@@ -46,6 +72,13 @@ class FakeBackend {
               return http.Response('{"message":"Invalid email or password","code":"INVALID_EMAIL_OR_PASSWORD"}', 401);
             }
             if (accountStatus != 'active') return http.Response('{"message":"forbidden"}', 403);
+            if (twoFactor) {
+              // A senha conferiu: o servidor apaga a sessão e devolve o desafio.
+              return http.Response('{"twoFactorRedirect":true,"twoFactorMethods":["totp"]}', 200, headers: {
+                'set-cookie': '__Secure-ponto.session_token=; Max-Age=0; Path=/; HttpOnly; Secure,'
+                    '$twoFactorCookie; Max-Age=600; Path=/; HttpOnly; Secure; SameSite=Lax',
+              });
+            }
             return http.Response('{"redirect":false,"token":"tok","user":{}}', 200, headers: {
               // Vários Set-Cookie juntos, como o cliente HTTP os entrega.
               'set-cookie': '__Secure-ponto.session_token=$validToken; Max-Age=43200; Path=/; '
@@ -70,10 +103,20 @@ class FakeBackend {
                 return http.Response('{"message":"Invalid token","code":"INVALID_TOKEN"}', 401);
             }
             if (accountStatus != 'active') return http.Response('{"message":"forbidden"}', 403);
+            if (twoFactor) {
+              // Conta com 2FA não ganha sessão pelo Google (better-auth.factory.ts).
+              return http.Response(
+                  '{"code":"two_factor_use_password","message":"Esta conta usa verificação em duas etapas: entre com e-mail e senha."}', 403,
+                  headers: {'content-type': 'application/json; charset=utf-8'});
+            }
             return http.Response('{"redirect":false,"token":"tok","user":{}}', 200, headers: {
               'set-cookie': '__Secure-ponto.session_token=$validToken; Max-Age=43200; Path=/; '
                   'HttpOnly; Secure; SameSite=Lax,__Secure-ponto.session_data=abc; Path=/; HttpOnly',
             });
+          case 'POST /v1/auth/two-factor/verify-totp':
+            return _twoFactorVerify(r, totpOk);
+          case 'POST /v1/auth/two-factor/verify-backup-code':
+            return _twoFactorVerify(r, backupOk);
           case 'GET /v1/me':
             if (!authed) return http.Response('{"error":{"code":"unauthenticated"}}', 401);
             if (accountStatus != 'active') {
@@ -333,6 +376,59 @@ void main() {
       expect(await failureOf(gw.changePassword('temporaria-123', 'minha-nova-senha-segura')),
           AuthFailure.passwordChangeUnavailable);
       expect(store.value, isNotNull, reason: 'sessão mantida para tentar de novo');
+    });
+  });
+
+  group('verificação em duas etapas', () {
+    setUp(() => fake.twoFactor = true);
+
+    test('senha certa com 2FA: pede o código e não guarda sessão', () async {
+      await expectLater(gw.signIn('a@b.co', 'senha-correta-12'), throwsA(isA<TwoFactorRequired>()));
+      expect(store.value, isNull);
+    });
+
+    test('código do app certo: envia o cookie do desafio com Origin, guarda a sessão e lê /v1/me', () async {
+      await expectLater(gw.signIn('a@b.co', 'senha-correta-12'), throwsA(isA<TwoFactorRequired>()));
+      final u = await gw.verifyTotp(' 123456 ');
+      expect(u.name, 'Ana Souza');
+      expect(store.value, '__Secure-ponto.session_token=tok.sig');
+      final req = fake.requests.firstWhere((r) => r.url.path == '/v1/auth/two-factor/verify-totp');
+      expect(req.headers['cookie'], FakeBackend.twoFactorCookie);
+      expect(req.headers['origin'], 'https://api.exemplo.test');
+      expect(jsonDecode(req.body), {'code': '123456'});
+    });
+
+    test('código de reserva certo também entra', () async {
+      await expectLater(gw.signIn('a@b.co', 'senha-correta-12'), throwsA(isA<TwoFactorRequired>()));
+      final u = await gw.verifyBackupCode('ABCDE-12345');
+      expect(u.email, 'ana@casadofuturo.com.br');
+      expect(fake.requests.any((r) => r.url.path == '/v1/auth/two-factor/verify-backup-code'), isTrue);
+    });
+
+    test('código errado: twoFactorInvalidCode e pode tentar de novo', () async {
+      await expectLater(gw.signIn('a@b.co', 'senha-correta-12'), throwsA(isA<TwoFactorRequired>()));
+      expect(await failureOf(gw.verifyTotp('000000')), AuthFailure.twoFactorInvalidCode);
+      expect(store.value, isNull);
+      expect((await gw.verifyTotp('123456')).name, 'Ana Souza');
+    });
+
+    test('tentativas demais e desafio vencido voltam ao e-mail e senha', () async {
+      await expectLater(gw.signIn('a@b.co', 'senha-correta-12'), throwsA(isA<TwoFactorRequired>()));
+      fake.twoFactorFailures = 5;
+      expect(await failureOf(gw.verifyTotp('123456')), AuthFailure.twoFactorTooManyAttempts);
+      fake
+        ..twoFactorFailures = 0
+        ..twoFactorChallengeExpired = true;
+      expect(await failureOf(gw.verifyTotp('123456')), AuthFailure.twoFactorExpired);
+    });
+
+    test('sem desafio aberto (sem login antes): desafio vencido', () async {
+      expect(await failureOf(gw.verifyTotp('123456')), AuthFailure.twoFactorExpired);
+    });
+
+    test('Google recusado em conta com 2FA: pede e-mail e senha', () async {
+      expect(await failureOf(gw.signInWithGoogleIdToken('id-token-da-ana')), AuthFailure.googleTwoFactor);
+      expect(AuthFailure.googleTwoFactor.message, 'Esta conta usa verificação em duas etapas: entre com e-mail e senha.');
     });
   });
 

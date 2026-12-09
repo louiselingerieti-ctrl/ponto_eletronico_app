@@ -117,8 +117,56 @@ class AppServices extends ChangeNotifier {
       }
       final u = await a.signIn(email, password);
       return await _afterAuth(u);
+    } on TwoFactorRequired {
+      _twoFactor = TwoFactorMode.totp;
+      return false;
     } on AuthException catch (e) {
       _failure = e.failure;
+      return false;
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Verificação em duas etapas: a senha conferiu e falta o código. null =
+  /// passo do e-mail e senha.
+  TwoFactorMode? _twoFactor;
+  TwoFactorMode? get twoFactorStep => _twoFactor;
+
+  /// Alterna entre o código do app e um código de reserva.
+  void useBackupCode(bool on) {
+    if (_twoFactor == null) return;
+    _twoFactor = on ? TwoFactorMode.backup : TwoFactorMode.totp;
+    _failure = null;
+    notifyListeners();
+  }
+
+  /// "Voltar e entrar com outra conta".
+  void cancelTwoFactor() {
+    _twoFactor = null;
+    _failure = null;
+    notifyListeners();
+  }
+
+  /// Confere o código. Código errado mantém o passo; tentativas demais ou
+  /// passo vencido voltam ao e-mail e senha (o servidor descartou a senha).
+  Future<bool> verifyTwoFactor(String code) async {
+    final a = auth;
+    final mode = _twoFactor;
+    if (a == null || mode == null || _busy) return false;
+    _busy = true;
+    _failure = null;
+    notifyListeners();
+    try {
+      final u = mode == TwoFactorMode.totp ? await a.verifyTotp(code) : await a.verifyBackupCode(code);
+      _twoFactor = null;
+      return await _afterAuth(u);
+    } on AuthException catch (e) {
+      _failure = e.failure;
+      if (e.failure == AuthFailure.twoFactorTooManyAttempts || e.failure == AuthFailure.twoFactorExpired) {
+        _twoFactor = null;
+      }
       return false;
     } finally {
       _busy = false;
@@ -305,6 +353,7 @@ class AppServices extends ChangeNotifier {
     _choices = const [];
     _passwordChangeFor = null;
     _failure = null;
+    _twoFactor = null;
     generation++;
     notifyListeners();
   }
