@@ -122,6 +122,7 @@ class BackendRecordsGateway implements RecordsGateway {
       included: [
         for (final raw in _list(j['included']).map(_map))
           IncludedEffect(
+            itemId: raw['itemId'] is String ? raw['itemId'] as String : null,
             adjustmentId: _str(raw, 'adjustmentId'),
             workDate: _str(raw, 'workDate'),
             at: _date(raw['at']),

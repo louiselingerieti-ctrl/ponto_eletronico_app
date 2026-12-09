@@ -67,7 +67,10 @@ class OwnPunch {
 
 @immutable
 class IncludedEffect {
-  const IncludedEffect({required this.adjustmentId, required this.workDate, required this.at, required this.reason, required this.decidedByName});
+  const IncludedEffect({this.itemId, required this.adjustmentId, required this.workDate, required this.at, required this.reason, required this.decidedByName});
+
+  /// Id do item incluído: outro ajuste pode desconsiderá-lo (correção de uma correção).
+  final String? itemId;
   final String adjustmentId;
   final String workDate;
   final DateTime at;
