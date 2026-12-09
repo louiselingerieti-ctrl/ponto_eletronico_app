@@ -88,6 +88,7 @@ class _LinkCard extends StatelessWidget {
             padding: const EdgeInsets.only(top: 12),
             child: Column(children: [for (final p in confirmed) _PunchLine(p)]),
           ),
+        if (link.canPunch && link.noScheduleToday) const Muted(noScheduleBefore, top: 10),
         if (!link.hasArea)
           const Muted('A empresa ainda não cadastrou a área de trabalho. Sem ela não é possível validar o local nem registrar o ponto. Procure o RH.', top: 10),
         if (link.canPunch)
