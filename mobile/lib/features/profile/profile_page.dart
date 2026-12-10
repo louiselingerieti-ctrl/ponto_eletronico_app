@@ -71,6 +71,7 @@ class ProfilePage extends StatelessWidget {
         subtitle: 'Onde você pode registrar o ponto',
         action: TextAction('Consultar áreas', onPressed: () => AppShell.of(context).openAreas()),
       ),
+      _StreakSwitchRow(on: s.streakEnabled, onChanged: s.setStreakEnabled),
       SettingRow(
         icon: Lucide.inbox,
         title: 'Alertas por e-mail',
@@ -126,6 +127,43 @@ class ProfilePage extends StatelessWidget {
       SecondaryButton('Sair da conta', onPressed: () => _signOut(context)),
       const Note('App do colaborador • demonstração visual'),
     ]);
+  }
+}
+
+/// Ofensiva e assiduidade: liga ou desliga o sol do Início e a tela. Só
+/// neste aparelho; a apuração para o RH continua igual.
+class _StreakSwitchRow extends StatelessWidget {
+  const _StreakSwitchRow({required this.on, required this.onChanged});
+  final bool on;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cdf;
+    return MergeSemantics(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 17),
+        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.line))),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Lucide.sun, size: CdfSize.icon, color: c.ink),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Ofensiva e assiduidade', style: cdfText(14, weight: 650, color: c.ink)),
+              const SizedBox(height: 3),
+              Text(
+                on
+                    ? 'Mostra o sol no Início e a sua assiduidade do mês.'
+                    : 'Desligada: o sol some do Início. A sua assiduidade continua sendo apurada para o RH.',
+                style: cdfText(12, color: c.sub, height: 1.4),
+              ),
+            ]),
+          ),
+          const SizedBox(width: 12),
+          Switch(key: const ValueKey('streak-switch'), value: on, onChanged: onChanged),
+        ]),
+      ),
+    );
   }
 }
 

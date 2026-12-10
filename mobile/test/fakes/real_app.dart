@@ -1,5 +1,6 @@
 import 'package:casa_futuro_colaborador/app/app.dart';
 import 'package:casa_futuro_colaborador/app/app_services.dart';
+import 'package:casa_futuro_colaborador/app/local_preferences.dart';
 import 'package:casa_futuro_colaborador/features/punch/punch_controller.dart';
 import 'package:casa_futuro_colaborador/integration/backend/backend_auth_gateway.dart';
 import 'package:casa_futuro_colaborador/integration/backend/backend_punch_gateway.dart';
@@ -24,7 +25,7 @@ class RealApp {
 }
 
 Future<RealApp> pumpRealApp(WidgetTester t,
-    {void Function(FakeBackend, FakePunchServer, FakeRecordsServer)? setup, FakeLocation? location, FakeCamera? camera, Uri? portalUrl, Size size = const Size(400, 1400), bool dark = false}) async {
+    {void Function(FakeBackend, FakePunchServer, FakeRecordsServer)? setup, FakeLocation? location, FakeCamera? camera, Uri? portalUrl, Size size = const Size(400, 1400), bool dark = false, LocalPreferences? preferences}) async {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -46,6 +47,7 @@ Future<RealApp> pumpRealApp(WidgetTester t,
     ),
     records: BackendRecordsGateway(baseUrl: base, store: store, client: records.client),
     portalUrl: portalUrl,
+    preferences: preferences,
   );
   addTearDown(s.dispose);
   await t.pumpWidget(RepaintBoundary(key: rootKey, child: CasaFuturoApp(services: s, themeMode: dark ? ThemeMode.dark : ThemeMode.light)));

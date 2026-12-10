@@ -52,6 +52,11 @@ class FakeRecordsServer {
   int photoGets = 0;
   (int, String)? alertPutError;
 
+  /// Ofensiva e assiduidade (GET /v1/me/attendance-score). null = servidor
+  /// antigo, sem a rota (404 genérico, sem código).
+  Map<String, Object?>? score;
+  int scoreGets = 0;
+
   static Map<String, Object?> punch(int n, String recordedAt, {String kind = 'entry', String status = 'confirmed', String source = 'app',
           String locationStatus = 'inside', String? areaName = 'Loja Centro', int? distanceM = 30, bool mock = false, int? nsr, String? workDate,
           String? method, Map<String, Object?>? review}) =>
@@ -161,6 +166,12 @@ class FakeRecordsServer {
           });
         }
         if (r.method == 'GET' && path == '/v1/me/attendance-effects') return _json(effects);
+        final sc = score;
+        if (r.method == 'GET' && path == '/v1/me/attendance-score' && sc != null) {
+          scoreGets++;
+          if (q['employmentLinkId'] != link) return _error(404, 'employment_link_not_found');
+          return _json(sc);
+        }
         if (r.method == 'GET' && path == '/v1/me/photo' && !photoRouteMissing) {
           photoGets++;
           if (q['employmentLinkId'] != link) return _error(404, 'employment_link_not_found');

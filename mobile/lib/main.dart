@@ -13,6 +13,7 @@ import 'integration/backend/session_store.dart';
 import 'integration/device/camera_selfie.dart';
 import 'integration/device/geolocator_location_source.dart';
 import 'integration/device/local_punch_reminders.dart';
+import 'integration/device/secure_preferences.dart';
 import 'features/update/update_controller.dart';
 import 'integration/google/google_id_token_source.dart';
 import 'integration/update/android_update_installer.dart';
@@ -47,6 +48,7 @@ void main() {
     google: googleClientId == null ? null : PluginGoogleIdTokenSource(serverClientId: googleClientId),
     records: base == null ? null : BackendRecordsGateway(baseUrl: base, store: store),
     portalUrl: BackendConfig.portalUrl,
+    preferences: SecurePreferences(),
   );
   // Atualização pela release oficial do repositório público do app (ver
   // README, "Atualização dentro do app"). Fora do Android não confere.

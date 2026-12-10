@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show immutable;
 
 import '../profile/email_alerts.dart' show EmailAlert;
 import '../punch/punch_models.dart' show PunchKind, LocationVerdict;
+import '../streak/streak_models.dart';
 
 /// O lado do PRÓPRIO colaborador no servidor (mesmas rotas do portal):
 /// histórico de pontos, correções aprovadas, comprovante de cada marcação e
@@ -301,4 +302,8 @@ abstract interface class RecordsGateway {
   /// A foto da ficha do vínculo (da própria pessoa). null = sem foto, ou o
   /// servidor não a mostra (vínculo que não é dela, servidor sem a rota).
   Future<ProfilePhoto?> myPhoto(String tenantId, String employmentLinkId);
+
+  /// A própria ofensiva e a assiduidade do mês (a conta é do servidor).
+  /// null = o servidor ainda não tem a rota (404 sem código): o sol não aparece.
+  Future<AttendanceScore?> myAttendanceScore(String tenantId, String employmentLinkId);
 }

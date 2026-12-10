@@ -10,6 +10,8 @@ import '../features/records/records_models.dart';
 import '../features/punch/punch_registration.dart';
 import '../features/registration/registration_controller.dart';
 import '../features/session/session_models.dart';
+import '../features/streak/streak_models.dart';
+import 'local_preferences.dart';
 
 /// Sessão do app em dois modos EXPLÍCITOS (nunca há troca silenciosa):
 /// - real: [auth] presente → conta do backend (login, nome, empresa);
@@ -17,8 +19,9 @@ import '../features/session/session_models.dart';
 /// Em ambos, detecções, áreas e solicitações continuam SIMULADAS (o backend
 /// ainda não tem essas rotas) e a tela avisa isso no modo real.
 class AppServices extends ChangeNotifier {
-  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl})
+  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl, LocalPreferences? preferences})
       : _now = now,
+        _prefs = preferences ?? MemoryPreferences(),
         records = auth != null ? records : null,
         // ignore: prefer_initializing_formals
         _demoSignedIn = signedIn,
@@ -71,6 +74,7 @@ class AppServices extends ChangeNotifier {
     _linkId = employmentLinkId;
     notifyListeners();
     unawaited(_loadPhoto());
+    unawaited(_loadScore());
   }
 
   /// Foto da ficha (a do reconhecimento facial) para o avatar. Só em
@@ -99,6 +103,86 @@ class AppServices extends ChangeNotifier {
       final p = await g.myPhoto(m.tenantId, l.employmentLinkId);
       if (gen != generation || _photoKey != key) return;
       _photo = p;
+    } catch (_) {
+      return;
+    }
+    notifyListeners();
+  }
+
+  // ---- Ofensiva e assiduidade (só modo real) ----
+
+  final LocalPreferences _prefs;
+
+  /// Chave da escolha "desligar a ofensiva", por conta (o aparelho pode ser
+  /// usado por mais de uma pessoa). Ligada por padrão.
+  String? get _streakKey {
+    final u = _user;
+    return u == null ? null : 'cdf.streak.hidden.${u.accountId}';
+  }
+
+  bool _streakOn = true;
+
+  /// A escolha guardada já foi lida: a busca da ofensiva espera por ela
+  /// (desligada não busca nada).
+  Future<void> _streakReady = Future<void>.value();
+
+  /// A pessoa quer ver o sol e a assiduidade (Perfil → Ofensiva e assiduidade).
+  bool get streakEnabled => _streakOn;
+
+  AttendanceScore? _score;
+  String? _scoreKey;
+
+  /// A ofensiva e o score do mês do vínculo atual. null = desligada, ainda
+  /// buscando, servidor sem a rota ou falha: nada aparece no Início.
+  AttendanceScore? get attendanceScore => _streakOn ? _score : null;
+
+  Future<void> _loadStreakPreference() async {
+    final key = _streakKey;
+    if (key == null) return;
+    try {
+      _streakOn = await _prefs.read(key) == null;
+    } catch (_) {
+      _streakOn = true;
+    }
+    notifyListeners();
+    unawaited(_loadScore());
+  }
+
+  /// Liga ou desliga só a tela. A apuração para o RH continua igual.
+  Future<void> setStreakEnabled(bool on) async {
+    _streakOn = on;
+    notifyListeners();
+    final key = _streakKey;
+    if (key != null) {
+      try {
+        await _prefs.write(key, on ? null : '1');
+      } catch (_) {
+        // Melhor esforço: vale nesta sessão mesmo sem gravar.
+      }
+    }
+    if (on) await _loadScore(force: true);
+  }
+
+  /// Busca a ofensiva do vínculo atual quando muda o vínculo, o dia ou os
+  /// pontos de hoje (registrar acende o sol); [force] busca de novo (puxar
+  /// para atualizar). Falha ou servidor sem a rota: mantém o que já estava.
+  Future<void> _loadScore({bool force = false}) async {
+    await _streakReady;
+    final g = records;
+    final m = _membership;
+    final l = link;
+    if (!_streakOn || g == null || m == null || l == null) return;
+    final owner = '${m.tenantId}/${l.employmentLinkId}/';
+    final key = '$owner${punch?.attendance?.today}/${l.punchesToday.map((p) => '${p.id}:${p.status}').join(',')}';
+    if (!force && key == _scoreKey) return;
+    final previous = _scoreKey;
+    if (previous == null || !previous.startsWith(owner)) _score = null;
+    _scoreKey = key;
+    final gen = generation;
+    try {
+      final s = await g.myAttendanceScore(m.tenantId, l.employmentLinkId);
+      if (gen != generation || _scoreKey != key) return;
+      _score = s;
     } catch (_) {
       return;
     }
@@ -139,6 +223,7 @@ class AppServices extends ChangeNotifier {
     if (punch?.error == PunchFailure.tenantSuspended) return markSuspended();
     notifyListeners();
     unawaited(_loadPhoto());
+    unawaited(_loadScore());
   }
 
   /// Organizações suspensas que impedem o uso do app (tela "Acesso
@@ -421,6 +506,7 @@ class AppServices extends ChangeNotifier {
     _membership = ms.length == 1 ? ms.single : null;
     final chosen = _membership;
     if (chosen != null) unawaited(punch?.load(chosen.tenantId));
+    _streakReady = _loadStreakPreference();
     return true;
   }
 
@@ -459,6 +545,7 @@ class AppServices extends ChangeNotifier {
       notifyListeners();
       await punch?.refresh();
       await _loadPhoto(force: true);
+      await _loadScore(force: true);
       final e = punch?.error;
       return e?.message;
     } on AuthException catch (e) {
@@ -507,6 +594,10 @@ class AppServices extends ChangeNotifier {
     _linkId = null;
     _photo = null;
     _photoKey = null;
+    _score = null;
+    _scoreKey = null;
+    _streakOn = true;
+    _streakReady = Future<void>.value();
     _twoFactor = null;
     generation++;
     notifyListeners();
