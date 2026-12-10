@@ -146,6 +146,7 @@ class BackendPunchGateway implements PunchGateway {
     final kind = switch (raw['kind']) {
       'work' => DayKind.work,
       'off' => DayKind.off,
+      'exempt' => DayKind.exempt,
       'outside' => DayKind.outside,
       _ => DayKind.unassigned,
     };
