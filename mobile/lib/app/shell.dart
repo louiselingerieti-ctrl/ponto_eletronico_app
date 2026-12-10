@@ -4,6 +4,7 @@ import '../features/areas/areas_page.dart';
 import '../features/history/history_page.dart';
 import '../features/home/home_page.dart';
 import '../features/profile/profile_page.dart';
+import '../features/punch/alarm_page.dart';
 import '../features/punch/punch_controller.dart';
 import '../features/registration/register_page.dart';
 import '../features/records/new_adjustment_page.dart';
@@ -59,7 +60,14 @@ class AppShellState extends State<AppShell> {
   }
 
   void _openRegisterIfAsked() {
-    if (!mounted || _punch?.takeOpenRegister() != true) return;
+    if (!mounted) return;
+    final p = _punch;
+    final alarm = p?.takeAlarm();
+    if (p != null && alarm != null) {
+      Navigator.of(context, rootNavigator: true)
+          .push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => AlarmPage(controller: p, alarm: alarm)));
+    }
+    if (p?.takeOpenRegister() != true) return;
     _keys[AppTab.register]!.currentState?.popUntil((r) => r.isFirst);
     _go(AppTab.register, tapped: true);
   }

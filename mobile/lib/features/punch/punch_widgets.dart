@@ -127,8 +127,8 @@ class _PunchLine extends StatelessWidget {
   }
 }
 
-/// Avisos do ponto: o celular vibra 5 min antes, na hora e 10 min depois de
-/// cada marcação da escala (o último só se a pessoa ainda não bateu).
+/// Avisos do ponto: o celular lembra 5 min antes e toca um ALARME na hora e
+/// 10 min depois de cada marcação da escala (o último só se ainda não bateu).
 class _RemindersRow extends StatelessWidget {
   const _RemindersRow({required this.controller});
   final PunchController controller;
@@ -140,7 +140,7 @@ class _RemindersRow extends StatelessWidget {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Note(n == 0
             ? 'Avisos do ponto: ativados. Não há horário de escala nos próximos dias.'
-            : 'Avisos do ponto: ativados. O celular vibra 5 minutos antes, na hora e 10 minutos depois se você esquecer '
+            : 'Avisos do ponto: ativados. O celular lembra 5 minutos antes e toca um alarme na hora e 10 minutos depois se você esquecer '
                 '($n ${n == 1 ? 'aviso agendado' : 'avisos agendados'}).'),
         if (!controller.remindersOnTime) ...[
           const Note('Sem a permissão de alarmes, o aviso pode atrasar alguns minutos.'),
@@ -152,7 +152,7 @@ class _RemindersRow extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const H2('Avisos do ponto'),
         const BodyText(
-            'O celular vibra 5 minutos antes, na hora e 10 minutos depois se você esquecer de bater o ponto. '
+            'O celular lembra 5 minutos antes e toca um alarme na hora e 10 minutos depois se você esquecer de bater o ponto. '
             'O aviso só lembra: quem registra o ponto é você.',
             top: 4),
         const BodyText('Depois, o celular pede para permitir alarmes: é para o aviso chegar na hora certa.', top: 6),

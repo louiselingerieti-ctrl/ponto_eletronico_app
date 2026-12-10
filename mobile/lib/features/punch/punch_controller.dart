@@ -26,10 +26,65 @@ class PunchDeps {
 class PunchController extends ChangeNotifier {
   PunchController(this._d) {
     _d.reminders.onTap(_reminderTapped);
+    _d.reminders.onAlarm(_alarmRang);
   }
   final PunchDeps _d;
 
   bool _openRegister = false;
+  AlarmScreenData? _alarm;
+
+  /// Um alarme abriu a tela cheia: o app mostra a tela do alarme.
+  void _alarmRang(AlarmScreenData a) {
+    _alarm = a;
+    notifyListeners();
+  }
+
+  /// Consome o alarme a mostrar (uma vez).
+  AlarmScreenData? takeAlarm() {
+    final a = _alarm;
+    _alarm = null;
+    return a;
+  }
+
+  /// "Registrar ponto" no alarme: para de tocar, pede para desbloquear e,
+  /// desbloqueado, abre o + Registrar. Sem desbloquear, só volta à tela
+  /// bloqueada (nada do app fica por cima dela).
+  Future<void> alarmRegister(AlarmScreenData a) async {
+    await _d.reminders.stopAlarm(a);
+    if (await _d.reminders.unlock()) {
+      _openRegister = true;
+      notifyListeners();
+    } else {
+      await _d.reminders.leaveLockScreen();
+    }
+  }
+
+  /// "Adiar 5 min": para agora e toca de novo depois.
+  Future<void> alarmSnooze(AlarmScreenData a) async {
+    await _d.reminders.snoozeAlarm(a);
+    await _d.reminders.leaveLockScreen();
+  }
+
+  /// "Dispensar": para de tocar (o aviso de 10 min depois continua, se houver).
+  Future<void> alarmDismiss(AlarmScreenData a) async {
+    await _d.reminders.stopAlarm(a);
+    await _d.reminders.leaveLockScreen();
+  }
+
+  /// Ninguém mexeu: o alarme já parou sozinho; a tela fecha.
+  Future<void> alarmTimedOut() => _d.reminders.leaveLockScreen();
+
+  bool _fullScreen = false;
+
+  /// O alarme acende a tela cheia (Android 14+ pede liberação).
+  bool get alarmFullScreen => _fullScreen;
+
+  Future<void> enableFullScreen() async {
+    _fullScreen = await _d.reminders.requestFullScreen();
+    notifyListeners();
+  }
+
+  Future<void> testAlarm() => _d.reminders.testAlarm();
 
   /// A pessoa tocou num aviso: o app deve abrir o + Registrar.
   void _reminderTapped() {
@@ -84,6 +139,7 @@ class PunchController extends ChangeNotifier {
       _attendance = await _d.gateway.attendance(tenantId);
       _remindersOn = await _d.reminders.enabled();
       _onTime = _remindersOn && await _d.reminders.exactEnabled();
+      _fullScreen = _remindersOn && await _d.reminders.fullScreenEnabled();
       await _reschedule();
     } on PunchException catch (e) {
       _error = e.failure;
@@ -104,6 +160,7 @@ class PunchController extends ChangeNotifier {
   Future<void> enableReminders() async {
     _remindersOn = await _d.reminders.request();
     _onTime = _remindersOn && await _d.reminders.requestExact();
+    _fullScreen = _remindersOn && await _d.reminders.fullScreenEnabled();
     await _reschedule();
     notifyListeners();
   }

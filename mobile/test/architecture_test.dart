@@ -100,6 +100,8 @@ void main() {
       'android.permission.RECEIVE_BOOT_COMPLETED',
       // Avisos na hora certa: o Android 12+ pede o aceite da pessoa ("Alarmes e lembretes").
       'android.permission.SCHEDULE_EXACT_ALARM',
+      // Alarme do ponto por cima da tela bloqueada (Android 14+: a pessoa libera).
+      'android.permission.USE_FULL_SCREEN_INTENT',
       'android.permission.CAMERA',
       // Atualização do app: o Android pergunta "Instalar?" (a pessoa confirma).
       'android.permission.REQUEST_INSTALL_PACKAGES',

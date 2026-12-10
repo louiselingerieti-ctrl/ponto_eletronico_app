@@ -10,6 +10,7 @@ import '../../shared/widgets/person_avatar.dart';
 import '../delivery/delivery_widgets.dart';
 import '../delivery/sync_page.dart';
 import '../permissions/permissions_page.dart';
+import 'alarm_settings.dart';
 import 'email_alerts_page.dart';
 
 class ProfilePage extends StatelessWidget {
@@ -72,6 +73,7 @@ class ProfilePage extends StatelessWidget {
         action: TextAction('Consultar áreas', onPressed: () => AppShell.of(context).openAreas()),
       ),
       _StreakSwitchRow(on: s.streakEnabled, onChanged: s.setStreakEnabled),
+      if (s.punch case final p?) AlarmSettingsCard(controller: p),
       SettingRow(
         icon: Lucide.inbox,
         title: 'Alertas por e-mail',
