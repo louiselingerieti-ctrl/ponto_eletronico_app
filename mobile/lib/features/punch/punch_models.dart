@@ -28,7 +28,9 @@ enum PunchStatus { pendingFace, confirmed }
 enum LocationVerdict { inside, outside, noArea, unavailable }
 
 /// O que a escala prevê para um dia.
-enum DayKind { work, off, unassigned, outside }
+/// exempt = escala "Sem registro de ponto" (CLT art. 62): sem jornada prevista;
+/// a marcação continua liberada (Portaria 671, art. 74), mas não conta horas.
+enum DayKind { work, off, exempt, unassigned, outside }
 
 /// Intervalo previsto na escala (HH:MM).
 @immutable
@@ -61,6 +63,7 @@ class DayPlan {
   String get summary => switch (kind) {
         DayKind.work => '$startsAt às $endsAt${overnight ? ' (do dia seguinte)' : ''}',
         DayKind.off => 'Folga',
+        DayKind.exempt => 'Sem registro de ponto',
         DayKind.unassigned => 'Sem escala definida',
         DayKind.outside => 'Fora do período do vínculo',
       };
@@ -157,7 +160,15 @@ class LinkAttendance {
   /// continua liberado (Portaria 671, art. 74: o sistema não pode restringir
   /// a marcação); o app só avisa a pessoa.
   bool get noScheduleToday => today?.kind == DayKind.unassigned;
+
+  /// Hoje vale a escala "Sem registro de ponto": a pessoa não precisa bater
+  /// ponto. A batida continua liberada (o sistema não pode restringir a
+  /// marcação); o app só avisa que ela não conta horas.
+  bool get exemptToday => today?.kind == DayKind.exempt;
 }
+
+/// Aviso antes de bater o ponto num dia de escala "Sem registro de ponto".
+const exemptBefore = 'Você está dispensado de registrar ponto (escala "Sem registro de ponto"). Se registrar mesmo assim, o ponto fica gravado, mas não conta horas.';
 
 /// Aviso antes de bater o ponto em dia sem escala.
 const noScheduleBefore = 'Você está sem escala definida hoje. O ponto pode ser registrado normalmente; procure o RH para cadastrar sua escala.';

@@ -145,6 +145,11 @@ class PunchController extends ChangeNotifier {
   bool noScheduleToday([String? linkId]) =>
       _attendance?.links.any((l) => l.canPunch && (linkId == null || l.employmentLinkId == linkId) && l.noScheduleToday) ?? false;
 
+  /// O vínculo [linkId] (ou algum que pode bater ponto) tem hoje a escala
+  /// "Sem registro de ponto". Só serve para AVISAR: nunca bloqueia a batida.
+  bool exemptToday([String? linkId]) =>
+      _attendance?.links.any((l) => l.canPunch && (linkId == null || l.employmentLinkId == linkId) && l.exemptToday) ?? false;
+
   // ------------------------------------------------------------- registro
 
   /// A localização e a foto valem pela janela que o servidor dá para a foto.

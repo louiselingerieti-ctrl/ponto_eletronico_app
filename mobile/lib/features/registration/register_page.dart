@@ -29,6 +29,8 @@ class RegisterPage extends StatelessWidget {
     final sim = r.simulated;
     // Sem escala hoje: só avisa, a batida segue liberada.
     bool noSchedule(String? linkId) => AppScope.of(context).punch?.noScheduleToday(linkId) ?? false;
+    // Escala "Sem registro de ponto": também só avisa.
+    bool exempt(String? linkId) => AppScope.of(context).punch?.exemptToday(linkId) ?? false;
     if (r.port == null) {
       return const [
         PageIntro('Registrar ponto', 'Localização, foto e confirmação.'),
@@ -41,6 +43,7 @@ class RegisterPage extends StatelessWidget {
           const PageIntro('Registrar ponto', 'Primeiro, vamos conferir o local do registro.'),
           const _Steps(current: 1),
           if (noSchedule(null)) const Note(noScheduleBefore),
+          if (exempt(null)) const Note(exemptBefore),
           PrimaryButton('Começar registro', top: 0, onPressed: r.begin),
           const Note('A localização é conferida na hora, depois vem a foto e, por último, a escolha entre Entrada e Saída.'),
         ];
@@ -197,6 +200,7 @@ class RegisterPage extends StatelessWidget {
             ]),
           ),
           if (noSchedule(r.location!.linkId)) const Note(noScheduleBefore),
+          if (exempt(r.location!.linkId)) const Note(exemptBefore),
           if (!busy) _CancelLink(onPressed: () => _cancel(context, r)),
           Note(sim
               ? 'O horário definitivo será obtido no momento da gravação. Horário e evidências desta prévia são fictícios.'

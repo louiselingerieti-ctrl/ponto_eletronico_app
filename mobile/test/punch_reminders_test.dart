@@ -175,4 +175,19 @@ void main() {
       expect(scheduleModeFor(exactAllowed: false), AndroidScheduleMode.inexactAllowWhileIdle);
     });
   });
+
+  group('escala "Sem registro de ponto"', () {
+    test('o dia vem como exempt: sem avisos de marcação; a batida continua liberada, só com aviso', () {
+      final a = att(days: const [
+        DayPlan(date: '2026-11-11', kind: DayKind.exempt, scheduleName: 'Sem registro de ponto'),
+        DayPlan(date: '2026-11-12', kind: DayKind.exempt, scheduleName: 'Sem registro de ponto'),
+      ]);
+      expect(buildReminders(a, nowDate: '2026-11-11', nowTime: '07:00'), isEmpty);
+      final l = a.links.single;
+      expect(l.exemptToday, isTrue);
+      expect(l.noScheduleToday, isFalse);
+      expect(l.canPunch, isTrue);
+      expect(l.today!.summary, 'Sem registro de ponto');
+    });
+  });
 }
