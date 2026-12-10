@@ -74,7 +74,9 @@ class _RealPunches extends StatelessWidget {
               EventRow(
                 icon: p.kind == PunchKind.entry ? Lucide.logIn : Lucide.logOut,
                 title: '${p.kind.label} registrada',
-                area: '${p.mockLocation ? '${p.locationText} · localização simulada' : p.locationText}\nLocalização + foto · separado da detecção automática',
+                area: p.fromTerminal
+                    ? '${p.terminalText}\nRegistrado no terminal de ponto, não no celular'
+                    : '${p.mockLocation ? '${p.locationText} · localização simulada' : p.locationText}\nLocalização + foto · separado da detecção automática',
                 time: DatesPt.hm(p.recordedAt.toLocal()),
                 badge: p.flagged
                     ? const StatusBadge('Recebido · sinalizado para o RH', tone: BadgeTone.pending, small: true, icon: Lucide.circleAlert)

@@ -195,6 +195,8 @@ class BackendPunchGateway implements PunchGateway {
       distanceM: raw['distanceM'] as int?,
       mockLocation: raw['mockLocation'] == true,
       faceDeadline: deadline?.toUtc(),
+      fromTerminal: raw['source'] == 'terminal',
+      byCode: raw['identificationMethod'] == 'code',
     );
   }
 
