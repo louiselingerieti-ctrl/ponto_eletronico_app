@@ -36,4 +36,10 @@ abstract final class Lucide {
   static const fileText = IconData(0xe0d0, fontFamily: _f);
   static const copy = IconData(0xe0a2, fontFamily: _f);
   static const x = IconData(0xe1b2, fontFamily: _f);
+  // Ofensiva: sol aceso, sol apagado, folga/feriado, afastamento, conquista.
+  static const sun = IconData(0xe17c, fontFamily: _f);
+  static const sunDim = IconData(0xe299, fontFamily: _f);
+  static const moon = IconData(0xe122, fontFamily: _f);
+  static const pause = IconData(0xe132, fontFamily: _f);
+  static const award = IconData(0xe053, fontFamily: _f);
 }

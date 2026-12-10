@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../../features/profile/email_alerts.dart' show EmailAlert;
 import '../../features/punch/punch_models.dart' show PunchKind, LocationVerdict;
 import '../../features/records/records_models.dart';
+import '../../features/streak/streak_models.dart';
 import 'session_store.dart';
 
 /// Rotas do PRÓPRIO colaborador no backend REAL, com a sessão por cookie do
@@ -18,6 +19,7 @@ import 'session_store.dart';
 /// - POST /v1/attendance-adjustments/{id}/cancel         → 200
 /// - GET/PUT /v1/me/notification-preferences ({items})  (alertas por e-mail)
 /// - GET  /v1/me/photo?employmentLinkId                  → {mime, dataBase64, updatedAt}
+/// - GET  /v1/me/attendance-score?employmentLinkId       → {today, streak, month}
 /// Todas levam `X-Tenant-Id`; as escritas, `Origin` igual à origem da API.
 ///
 /// Nunca registra (log) cookie ou corpo de resposta.
@@ -250,7 +252,72 @@ class BackendRecordsGateway implements RecordsGateway {
     }
   }
 
+  /// Servidor antigo, sem a rota: 404 genérico (sem código) → null, o sol
+  /// não aparece. Vínculo que não é da pessoa (404 com código) é falha.
+  @override
+  Future<AttendanceScore?> myAttendanceScore(String tenantId, String employmentLinkId) async {
+    final headers = await _headers(tenantId);
+    final r = await _send(() => _client.get(_u('/v1/me/attendance-score', {'employmentLinkId': employmentLinkId}), headers: headers));
+    if (r.statusCode == 404 && _failure(r) == RecordsFailure.server) return null;
+    return _score(_check(r, 200));
+  }
+
   // ------------------------------------------------------------- conversão
+
+  static AttendanceScore _score(Map<String, Object?> j) {
+    final streak = _map(j['streak']);
+    final month = _map(j['month']);
+    final parts = month['parts'];
+    final score = month['score'];
+    final occurrences = <Occurrence>[];
+    for (final raw in _list(month['occurrences'])) {
+      final o = _occurrence(_map(raw));
+      if (o != null) occurrences.add(o);
+    }
+    return AttendanceScore(
+      today: _str(j, 'today'),
+      current: _int(streak, 'current'),
+      best: _int(streak, 'best'),
+      status: StreakStatus.parse(streak['status']),
+      recent: [for (final raw in _list(streak['recent'])) _streakDay(_map(raw))],
+      month: MonthScore(
+        from: _str(month, 'from'),
+        to: _str(month, 'to'),
+        score: score is num ? score.round() : null,
+        tier: ScoreTier.parse(month['tier']),
+        parts: parts is Map<String, Object?>
+            ? ScoreParts(onTime: _num(parts, 'onTime'), presence: _num(parts, 'presence'), complete: _num(parts, 'complete'))
+            : null,
+        scheduledDays: _int(month, 'scheduledDays'),
+        presentDays: _int(month, 'presentDays'),
+        absences: _int(month, 'absences'),
+        onTimeDays: _int(month, 'onTimeDays'),
+        completeDays: _int(month, 'completeDays'),
+        achievements: [for (final a in _list(month['achievements'])) if (a is String) a],
+        occurrences: occurrences,
+      ),
+    );
+  }
+
+  static StreakDay _streakDay(Map<String, Object?> d) => StreakDay(_str(d, 'date'), StreakDayState.parse(d['state']));
+
+  /// Tipo desconhecido (servidor mais novo) fica de fora.
+  static Occurrence? _occurrence(Map<String, Object?> o) {
+    final kind = OccurrenceKind.parse(o['kind']);
+    if (kind == null) return null;
+    final lateMin = o['lateMin'];
+    return Occurrence(date: _str(o, 'date'), kind: kind, excused: o['excused'] == true, lateMin: lateMin is num ? lateMin.round() : null);
+  }
+
+  static int _int(Map<String, Object?> m, String key) {
+    final v = m[key];
+    return v is num ? v.round() : throw const RecordsException(RecordsFailure.server);
+  }
+
+  static double _num(Map<String, Object?> m, String key) {
+    final v = m[key];
+    return v is num ? v.toDouble() : throw const RecordsException(RecordsFailure.server);
+  }
 
   static OwnPunch _punch(Object? raw) {
     final m = _map(raw);

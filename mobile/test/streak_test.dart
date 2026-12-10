@@ -1,0 +1,188 @@
+import 'package:casa_futuro_colaborador/app/local_preferences.dart';
+import 'package:casa_futuro_colaborador/features/records/records_models.dart';
+import 'package:casa_futuro_colaborador/features/streak/streak_models.dart';
+import 'package:casa_futuro_colaborador/integration/backend/backend_records_gateway.dart';
+import 'package:casa_futuro_colaborador/integration/backend/session_store.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fakes/fake_records_server.dart';
+import 'fakes/real_app.dart';
+import 'support.dart';
+
+/// Ofensiva e assiduidade do próprio colaborador (GET /v1/me/attendance-score).
+/// A conta é do servidor; o app mostra o sol no Início, a tela "Minha
+/// ofensiva" e a chave no Perfil. Da justificativa do RH só aparece
+/// "Justificado pelo RH". Dados 100% fictícios.
+void main() {
+  setUpAll(loadAppFonts);
+
+  const tenant = FakeRecordsServer.tenant;
+  const link = FakeRecordsServer.link;
+  const accountKey = 'cdf.streak.hidden.00000000-0000-4000-8000-0000000000c1';
+
+  Map<String, Object?> scoreBody({int current = 23, String status = 'active', List<String>? states}) => {
+        'today': '2026-11-11',
+        'streak': {
+          'current': current,
+          'best': 41,
+          'status': status,
+          'recent': [
+            for (final (i, s) in (states ?? ['lit', 'lit', 'rest', 'rest', 'lit', 'lit', 'lit']).indexed) {'date': '2026-11-${(5 + i).toString().padLeft(2, '0')}', 'state': s},
+          ],
+        },
+        'month': {
+          'from': '2026-11-01',
+          'to': '2026-11-10',
+          'score': 94,
+          'tier': 'great',
+          'parts': {'onTime': 34.3, 'presence': 40, 'complete': 20},
+          'scheduledDays': 7,
+          'presentDays': 7,
+          'absences': 0,
+          'onTimeDays': 6,
+          'completeDays': 7,
+          'achievements': ['Mês sem falta', 'Ponto em dia'],
+          'occurrences': [
+            {'date': '2026-11-03', 'kind': 'late', 'lateMin': 12, 'excused': false},
+            {'date': '2026-11-04', 'kind': 'missing_exit', 'lateMin': null, 'excused': true},
+            {'date': '2026-11-05', 'kind': 'algo_novo', 'lateMin': null, 'excused': false},
+          ],
+        },
+      };
+
+  group('gateway', () {
+    late FakeRecordsServer server;
+    late BackendRecordsGateway gw;
+    setUp(() {
+      server = FakeRecordsServer();
+      gw = BackendRecordsGateway(baseUrl: Uri.parse('https://api.exemplo.test'), store: MemorySessionStore()..value = server.cookie, client: server.client);
+    });
+
+    test('GET com o vínculo e X-Tenant-Id; lê a ofensiva, o mês e ignora ocorrência de tipo desconhecido', () async {
+      server.score = scoreBody();
+      final s = (await gw.myAttendanceScore(tenant, link))!;
+      final req = server.requests.single;
+      expect(req.url.path, '/v1/me/attendance-score');
+      expect(req.url.queryParameters, {'employmentLinkId': link});
+      expect(req.headers['x-tenant-id'], tenant);
+      expect(s.current, 23);
+      expect(s.best, 41);
+      expect(s.status, StreakStatus.active);
+      expect(s.recent.map((d) => d.state).toList(), [for (final x in ['lit', 'lit', 'rest', 'rest', 'lit', 'lit', 'lit']) StreakDayState.parse(x)]);
+      expect(s.month.score, 94);
+      expect(s.month.tier, ScoreTier.great);
+      expect(s.month.parts!.onTime, 34.3);
+      expect(s.month.occurrences.map((o) => o.label).toList(), ['Atraso de 12 min na entrada', 'Saída não batida']);
+      expect(s.month.occurrences[1].excused, isTrue);
+    });
+
+    test('servidor sem a rota (404 genérico) → null; vínculo de outra pessoa → falha', () async {
+      expect(await gw.myAttendanceScore(tenant, link), isNull);
+      server.score = scoreBody();
+      await expectLater(gw.myAttendanceScore(tenant, FakeRecordsServer.id(999)),
+          throwsA(isA<RecordsException>().having((e) => e.failure, 'failure', RecordsFailure.noLink)));
+    });
+
+    test('mês sem dias contados: score e partes nulos', () async {
+      server.score = scoreBody()..['month'] = {...(scoreBody()['month']! as Map<String, Object?>), 'score': null, 'tier': null, 'parts': null};
+      final s = (await gw.myAttendanceScore(tenant, link))!;
+      expect(s.month.score, isNull);
+      expect(s.month.parts, isNull);
+    });
+  });
+
+  group('modelo', () {
+    test('títulos por situação e números por extenso', () {
+      AttendanceScore of(int n, StreakStatus st) => AttendanceScore(
+          today: '2026-11-11',
+          current: n,
+          best: 41,
+          status: st,
+          recent: const [],
+          month: const MonthScore(
+              from: '2026-11-01', to: '2026-11-10', score: null, tier: null, parts: null, scheduledDays: 0, presentDays: 0, absences: 0, onTimeDays: 0, completeDays: 0, achievements: [], occurrences: []));
+      expect(of(23, StreakStatus.active).title, '23 dias de ofensiva');
+      expect(of(1, StreakStatus.pending).title, '1 dia de ofensiva');
+      expect(of(23, StreakStatus.paused).title, 'Ofensiva pausada: 23 dias');
+      expect(of(0, StreakStatus.lost).title, 'Comece uma nova ofensiva');
+      expect(scorePart(34.3), '34,3');
+      expect(scorePart(40), '40');
+      expect(monthName('2026-12-01'), 'dezembro');
+      expect(const StreakDay('2026-11-11', StreakDayState.lit).weekdayLetter, 'Q');
+    });
+  });
+
+  group('tela', () {
+    testWidgets('o sol aparece no Início com a ofensiva; o toque abre a assiduidade sem o motivo da justificativa', (t) async {
+      await pumpRealApp(t, setup: (_, _, records) => records.score = scoreBody());
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('sun-chip')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Ofensiva: 23 dias')), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('sun-chip')));
+      await t.pumpAndSettle();
+      expect(find.text('Minha ofensiva'), findsOneWidget);
+      expect(find.text('23 dias de ofensiva'), findsOneWidget);
+      expect(find.text('Minha assiduidade · novembro'), findsOneWidget);
+      expect(find.text('94'), findsOneWidget);
+      expect(find.text('Excelente'), findsOneWidget);
+      expect(find.text('34,3 de 40'), findsOneWidget);
+      expect(find.text('Atraso de 12 min na entrada'), findsOneWidget);
+      expect(find.text('Justificado pelo RH'), findsOneWidget);
+      expect(find.text('Mês sem falta'), findsOneWidget);
+    });
+
+    testWidgets('ofensiva perdida: sol apagado com 0 e o recado de recomeçar', (t) async {
+      await pumpRealApp(t, setup: (_, _, records) => records.score = scoreBody(current: 0, status: 'lost', states: ['lit', 'lit', 'rest', 'rest', 'lit', 'missed', 'pending']));
+      await t.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp('Ofensiva: 0 dias')), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('sun-chip')));
+      await t.pumpAndSettle();
+      expect(find.text('Comece uma nova ofensiva'), findsOneWidget);
+    });
+
+    testWidgets('servidor sem a rota: nada de sol no Início e nenhum erro', (t) async {
+      await pumpRealApp(t);
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('sun-chip')), findsNothing);
+      expect(find.text(RecordsFailure.server.message), findsNothing);
+    });
+
+    testWidgets('desligar no Perfil some com o sol e guarda a escolha da conta; religar traz de volta', (t) async {
+      final prefs = MemoryPreferences();
+      final app = await pumpRealApp(t, preferences: prefs, setup: (_, _, records) => records.score = scoreBody());
+      await t.pumpAndSettle();
+      await tapNav(t, 'Perfil');
+      expect(find.text('Ofensiva e assiduidade'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('streak-switch')));
+      await t.pumpAndSettle();
+      expect(prefs.values, {accountKey: '1'});
+      expect(app.services.attendanceScore, isNull);
+      await tapNav(t, 'Início');
+      expect(find.byKey(const ValueKey('sun-chip')), findsNothing);
+      await tapNav(t, 'Perfil');
+      await t.tap(find.byKey(const ValueKey('streak-switch')));
+      await t.pumpAndSettle();
+      expect(prefs.values, isEmpty);
+      await tapNav(t, 'Início');
+      expect(find.byKey(const ValueKey('sun-chip')), findsOneWidget);
+    });
+
+    testWidgets('escolha já guardada como desligada: não busca a ofensiva', (t) async {
+      final prefs = MemoryPreferences()..values[accountKey] = '1';
+      final app = await pumpRealApp(t, preferences: prefs, setup: (_, _, records) => records.score = scoreBody());
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('sun-chip')), findsNothing);
+      expect(app.records.scoreGets, 0);
+    });
+
+    testWidgets('sair esquece a ofensiva', (t) async {
+      final app = await pumpRealApp(t, setup: (_, _, records) => records.score = scoreBody());
+      await t.pumpAndSettle();
+      expect(app.services.attendanceScore, isNotNull);
+      await app.services.signOut();
+      await t.pumpAndSettle();
+      expect(app.services.attendanceScore, isNull);
+    });
+  });
+}
