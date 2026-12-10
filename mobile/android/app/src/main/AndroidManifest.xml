@@ -5,13 +5,17 @@
          ponto. Sem localização em segundo plano: o app não acompanha a pessoa. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-    <!-- Avisos do ponto (vibram), reagendados depois de reiniciar. -->
+    <!-- Avisos e alarme do ponto, reagendados depois de reiniciar. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- Aviso na hora certa (alarme exato). No Android 12+ a pessoa aceita ou não
          em "Alarmes e lembretes"; sem o aceite o aviso segue, aproximado. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <!-- Alarme do ponto em tela cheia (por cima da tela bloqueada). No Android
+         14+ a pessoa libera em "Notificações em tela cheia"; sem isso o alarme
+         toca do mesmo jeito, no alto da tela. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <!-- Câmera: o app PEDE a permissão na hora da foto do + Registrar (nunca
          em segundo plano). Celular sem câmera ainda instala o app. -->
     <uses-permission android:name="android.permission.CAMERA"/>
@@ -27,6 +31,8 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+        <!-- Botões "Adiar" e "Dispensar" do alarme, com o app fechado. -->
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>

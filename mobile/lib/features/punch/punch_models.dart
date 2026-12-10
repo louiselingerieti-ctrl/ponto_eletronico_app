@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show immutable;
@@ -337,7 +338,20 @@ enum ReminderStage {
 
   const ReminderStage(this.offsetMinutes);
   final int offsetMinutes;
+
+  /// Na hora e 10 min depois tocam como ALARME (som em repetição, tela
+  /// cheia); 5 min antes é só um lembrete que vibra.
+  bool get alarm => this != before;
 }
+
+/// Quanto tempo o alarme toca se ninguém mexer; depois vira um aviso parado.
+const alarmRingFor = Duration(minutes: 1);
+
+/// O aviso parado aparece quando o alarme para sozinho.
+const alarmFollowUpAfter = Duration(minutes: 1);
+
+/// "Adiar": o alarme toca de novo depois deste tempo.
+const snoozeFor = Duration(minutes: 5);
 
 /// Teto de avisos agendados de uma vez (o Android limita os alarmes de cada
 /// app; ficam os mais próximos e o resto entra no próximo reagendamento).
@@ -346,8 +360,12 @@ const maxReminders = 120;
 /// Um aviso agendado no aparelho.
 @immutable
 class PunchReminder {
-  const PunchReminder({required this.id, required this.date, required this.time, required this.mark, required this.stage, required this.companyName});
+  const PunchReminder(
+      {required this.id, required this.date, required this.time, required this.markTime, required this.mark, required this.stage, required this.companyName});
   final int id;
+
+  /// HH:MM da marcação na escala (o aviso pode ser antes ou depois dela).
+  final String markTime;
 
   /// Dia civil AAAA-MM-DD e hora HH:MM do AVISO, no fuso da operação.
   final String date;
@@ -362,7 +380,85 @@ class PunchReminder {
         ReminderStage.late => 'Você ainda não bateu ${mark.what}',
       };
   String get body => 'Toque para registrar o ponto: localização e foto. ($companyName)';
+
+  bool get ringsAlarm => stage.alarm;
+
+  /// Só o alarme da hora pode ser adiado; o de 10 min depois é o último.
+  bool get canSnooze => stage == ReminderStage.onTime;
+
+  /// Id comum aos avisos da mesma marcação (início da faixa de 4 ids dela).
+  int get baseId => id - stage.index;
+
+  /// Aviso parado quando o ÚLTIMO alarme (10 min depois) para sozinho: a 4ª
+  /// posição da faixa da marcação (os três avisos usam as posições 0 a 2).
+  /// O alarme da hora não tem: o de 10 min depois ainda vai tocar.
+  int? get followUpId => stage == ReminderStage.late ? baseId + 3 : null;
 }
+
+/// O que a tela do alarme mostra; vai no payload da notificação.
+@immutable
+class AlarmScreenData {
+  const AlarmScreenData({
+    required this.id,
+    this.followUpId,
+    required this.baseId,
+    required this.title,
+    required this.subtitle,
+    required this.canSnooze,
+    this.snoozed = false,
+  });
+
+  factory AlarmScreenData.fromReminder(PunchReminder r) => AlarmScreenData(
+        id: r.id,
+        followUpId: r.followUpId,
+        baseId: r.baseId,
+        title: r.title,
+        subtitle: r.canSnooze ? '${r.companyName} · escala das ${r.markTime}' : 'Era às ${r.markTime} · ${r.companyName}',
+        canSnooze: r.canSnooze,
+      );
+
+  static const _prefix = 'alarme:';
+
+  /// null quando o payload não é de alarme (lembrete comum ou estragado).
+  static AlarmScreenData? fromPayload(String? payload) {
+    if (payload == null || !payload.startsWith(_prefix)) return null;
+    try {
+      final m = jsonDecode(payload.substring(_prefix.length)) as Map<String, dynamic>;
+      return AlarmScreenData(
+        id: m['id'] as int,
+        followUpId: m['followUpId'] as int?,
+        baseId: m['baseId'] as int,
+        title: m['title'] as String,
+        subtitle: m['subtitle'] as String,
+        canSnooze: m['canSnooze'] as bool,
+        snoozed: m['snoozed'] as bool? ?? false,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  final int id;
+  final int? followUpId;
+  final int baseId;
+  final String title;
+  final String subtitle;
+  final bool canSnooze;
+
+  /// Alarme que voltou pelo "Adiar".
+  final bool snoozed;
+
+  String toPayload() =>
+      _prefix +
+      jsonEncode({'id': id, 'followUpId': followUpId, 'baseId': baseId, 'title': title, 'subtitle': subtitle, 'canSnooze': canSnooze, 'snoozed': snoozed});
+
+  AlarmScreenData snoozedCopy() =>
+      AlarmScreenData(id: id, followUpId: followUpId, baseId: baseId, title: title, subtitle: subtitle, canSnooze: canSnooze, snoozed: true);
+}
+
+/// Um alarme adiado continua agendado ao reagendar só enquanto a marcação
+/// dele ainda não foi batida (ela segue com algum aviso na lista nova).
+bool keepSnoozedAlarm(AlarmScreenData a, List<PunchReminder> next) => a.snoozed && next.any((r) => r.baseId == a.baseId);
 
 /// Porta dos avisos locais (vibram e aparecem perto do horário da escala).
 abstract interface class PunchReminders {
@@ -382,6 +478,33 @@ abstract interface class PunchReminders {
   /// [handler] é chamado quando a pessoa toca num aviso (também quando o
   /// toque abriu o app).
   void onTap(void Function() handler);
+
+  /// [handler] é chamado quando um ALARME abre a tela cheia (ou a pessoa
+  /// toca nele): o app mostra a tela do alarme com os botões.
+  void onAlarm(void Function(AlarmScreenData alarm) handler);
+
+  /// O alarme pode acender a tela cheia ("Notificações em tela cheia",
+  /// Android 14+)? Não pede nada. Sem ela o alarme toca no alto da tela.
+  Future<bool> fullScreenEnabled();
+
+  /// Abre a tela do Android para liberar a tela cheia (só em resposta a um toque).
+  Future<bool> requestFullScreen();
+
+  /// Toca o alarme agora, por poucos segundos, para a pessoa ouvir o som.
+  Future<void> testAlarm();
+
+  /// Para o alarme (e o aviso parado que viria depois dele).
+  Future<void> stopAlarm(AlarmScreenData alarm);
+
+  /// Para o alarme e agenda de novo para daqui a [snoozeFor].
+  Future<void> snoozeAlarm(AlarmScreenData alarm);
+
+  /// Pede para desbloquear o celular (a tela do alarme abre por cima da
+  /// tela bloqueada). true = desbloqueado (ou já estava).
+  Future<bool> unlock();
+
+  /// Fecha a tela do alarme e devolve a tela bloqueada, se estava bloqueada.
+  Future<void> leaveLockScreen();
 
   /// Substitui todos os avisos agendados por estes.
   Future<void> schedule(List<PunchReminder> reminders, {required String timeZone});
@@ -434,6 +557,7 @@ List<PunchReminder> buildReminders(Attendance a, {required String nowDate, requi
               id: 1000 + li * 10000 + di * 100 + mi * 4 + stage.index,
               date: _dateOf(when),
               time: _timeOf(when),
+              markTime: _timeOf(at),
               mark: mark,
               stage: stage,
               companyName: link.companyName,

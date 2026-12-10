@@ -169,6 +169,62 @@ void main() {
     });
   });
 
+  group('alarme de verdade', () {
+    List<PunchReminder> all() => buildReminders(att(), nowDate: '2026-11-11', nowTime: '07:00');
+
+    test('na hora e 10 min depois tocam como alarme; 5 min antes é só lembrete', () {
+      final entry = all().where((r) => r.mark == PunchMark.entry && r.date == '2026-11-11');
+      expect([for (final r in entry) '${r.stage.name}:${r.ringsAlarm}'], ['before:false', 'onTime:true', 'late:true']);
+    });
+
+    test('só o alarme da hora tem Adiar; o de 10 min depois é o último', () {
+      final entry = all().where((r) => r.mark == PunchMark.entry && r.date == '2026-11-11').toList();
+      expect([for (final r in entry) r.canSnooze], [false, true, false]);
+    });
+
+    test('hora da marcação e texto da tela do alarme', () {
+      final r = all().where((r) => r.mark == PunchMark.entry && r.date == '2026-11-11').toList();
+      expect([for (final x in r) x.markTime], ['08:00', '08:00', '08:00']);
+      expect(AlarmScreenData.fromReminder(r[1]).subtitle, 'Empresa Exemplo · escala das 08:00');
+      expect(AlarmScreenData.fromReminder(r[2]).subtitle, 'Era às 08:00 · Empresa Exemplo');
+    });
+
+    test('aviso parado só depois do ÚLTIMO alarme (10 min depois), com id que não colide com nenhum aviso', () {
+      final r = all();
+      final ids = {for (final x in r) x.id};
+      expect([for (final x in r.take(3)) x.followUpId == null], [true, true, false], reason: 'antes e na hora: sem aviso parado');
+      final follow = {for (final x in r) ?x.followUpId};
+      expect(follow.length, r.where((x) => x.stage == ReminderStage.late).length);
+      expect(follow.intersection(ids), isEmpty);
+      expect(alarmFollowUpAfter, const Duration(minutes: 1));
+      expect(alarmRingFor, const Duration(minutes: 1));
+      expect(snoozeFor, const Duration(minutes: 5));
+    });
+
+    test('o alarme vai e volta da notificação sem perder nada; o resto não é alarme', () {
+      final a = AlarmScreenData.fromReminder(all()[1]);
+      final back = AlarmScreenData.fromPayload(a.toPayload())!;
+      expect([back.id, back.followUpId, back.baseId, back.title, back.subtitle, back.canSnooze, back.snoozed],
+          [a.id, null, a.baseId, 'Hora de bater a entrada', a.subtitle, true, false]);
+      final late = AlarmScreenData.fromReminder(all()[2]);
+      expect(AlarmScreenData.fromPayload(late.toPayload())!.followUpId, late.followUpId);
+      expect(late.followUpId, isNotNull);
+      expect(AlarmScreenData.fromPayload(a.snoozedCopy().toPayload())!.snoozed, isTrue);
+      expect(AlarmScreenData.fromPayload('registrar'), isNull);
+      expect(AlarmScreenData.fromPayload(null), isNull);
+      expect(AlarmScreenData.fromPayload('alarme:{quebrado'), isNull);
+    });
+
+    test('alarme adiado sobrevive ao reagendamento só enquanto a marcação não foi batida', () {
+      final a = AlarmScreenData.fromReminder(all()[1]).snoozedCopy();
+      // 08:03: a entrada ainda não foi batida (o 10 min depois continua na lista).
+      expect(keepSnoozedAlarm(a, buildReminders(att(), nowDate: '2026-11-11', nowTime: '08:03')), isTrue);
+      // Bateu a entrada: o adiado é apagado.
+      final done = att(punches: [punch(PunchStatus.confirmed)]);
+      expect(keepSnoozedAlarm(a, buildReminders(done, nowDate: '2026-11-11', nowTime: '08:03')), isFalse);
+    });
+  });
+
   group('modo do alarme', () {
     test('com a permissão de alarme exato: exato; sem ela: aproximado', () {
       expect(scheduleModeFor(exactAllowed: true), AndroidScheduleMode.exactAllowWhileIdle);

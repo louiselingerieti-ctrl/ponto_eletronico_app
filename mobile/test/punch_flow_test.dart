@@ -198,6 +198,46 @@ class FakeReminders implements PunchReminders {
   /// A pessoa toca no aviso, na barra de notificações.
   void tap() => _onTap?.call();
 
+  bool fullScreen = false;
+  bool grantFullScreen = true;
+  int fullScreenRequests = 0;
+  int tests = 0;
+  final stopped = <int>[];
+  final snoozed = <int>[];
+  int unlocks = 0;
+  bool unlockResult = true;
+  int leaves = 0;
+  void Function(AlarmScreenData)? _onAlarm;
+
+  @override
+  void onAlarm(void Function(AlarmScreenData) handler) => _onAlarm = handler;
+
+  /// O alarme dispara e abre a tela cheia (ou a pessoa toca nele).
+  void ring(AlarmScreenData a) => _onAlarm?.call(a);
+
+  @override
+  Future<bool> fullScreenEnabled() async => fullScreen;
+  @override
+  Future<bool> requestFullScreen() async {
+    fullScreenRequests++;
+    return fullScreen = grantFullScreen;
+  }
+
+  @override
+  Future<void> testAlarm() async => tests++;
+  @override
+  Future<void> stopAlarm(AlarmScreenData a) async => stopped.add(a.id);
+  @override
+  Future<void> snoozeAlarm(AlarmScreenData a) async => snoozed.add(a.id);
+  @override
+  Future<bool> unlock() async {
+    unlocks++;
+    return unlockResult;
+  }
+
+  @override
+  Future<void> leaveLockScreen() async => leaves++;
+
   @override
   Future<void> schedule(List<PunchReminder> reminders, {required String timeZone}) async {
     scheduled = reminders;
@@ -666,7 +706,7 @@ void main() {
 
     testWidgets('aceite: o cartão explica os avisos; pede a notificação e, em seguida, o alarme na hora certa', (t) async {
       final (_, _, _, _, reminders) = await pumpReal(t);
-      expect(find.textContaining('O celular vibra 5 minutos antes, na hora e 10 minutos depois se você esquecer'), findsOneWidget);
+      expect(find.textContaining('O celular lembra 5 minutos antes e toca um alarme na hora e 10 minutos depois se você esquecer'), findsOneWidget);
       expect(find.textContaining('para o aviso chegar na hora certa'), findsOneWidget);
       expect([reminders.requests, reminders.exactRequests], [0, 0], reason: 'nada é pedido antes do toque');
       await tapText(t, 'Ativar avisos');
@@ -723,6 +763,98 @@ void main() {
       await settleSimulated(t);
       expect(find.text('Agora, tire sua foto').hitTestable(), findsOneWidget);
       expect(location.reads, 1);
+    });
+
+    AlarmScreenData alarmOf(FakeReminders r, ReminderStage stage) =>
+        AlarmScreenData.fromReminder(r.scheduled.firstWhere((x) => x.mark == PunchMark.exit && x.stage == stage));
+
+    testWidgets('alarme na hora: tela cheia com Registrar, Adiar e Dispensar; Adiar silencia e toca de novo depois', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.on = true);
+      final a = alarmOf(reminders, ReminderStage.onTime);
+      reminders.ring(a);
+      await t.pumpAndSettle();
+      expect(find.text('Hora de bater a saída').hitTestable(), findsOneWidget);
+      expect(find.text('Casa do Futuro · escala das 17:00'), findsOneWidget);
+      expect(find.byKey(const ValueKey('alarm-register')), findsOneWidget);
+      await t.tap(find.text('Adiar 5 min'));
+      await t.pumpAndSettle();
+      expect(reminders.snoozed, [a.id]);
+      expect(reminders.stopped, isEmpty);
+      expect(reminders.leaves, 1, reason: 'volta para a tela bloqueada');
+      expect(find.text('Hora de bater a saída'), findsNothing);
+    });
+
+    testWidgets('Dispensar no alarme: para de tocar e fecha a tela', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.on = true);
+      final a = alarmOf(reminders, ReminderStage.onTime);
+      reminders.ring(a);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Dispensar'));
+      await t.pumpAndSettle();
+      expect([reminders.stopped, reminders.snoozed, reminders.leaves], [[a.id], <int>[], 1]);
+      expect(find.text('Hora de bater a saída'), findsNothing);
+    });
+
+    testWidgets('Registrar ponto no alarme: para, pede para desbloquear e abre o + Registrar', (t) async {
+      final (_, _, location, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.on = true);
+      final a = alarmOf(reminders, ReminderStage.onTime);
+      reminders.ring(a);
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('alarm-register')));
+      await settleSimulated(t);
+      expect([reminders.stopped, reminders.unlocks], [[a.id], 1]);
+      expect(find.text('Hora de bater a saída'), findsNothing);
+      expect(find.text('Agora, tire sua foto').hitTestable(), findsOneWidget);
+      expect(location.reads, 1);
+    });
+
+    testWidgets('Registrar ponto sem desbloquear o celular: para de tocar e não abre nada por cima da tela bloqueada', (t) async {
+      final (_, _, location, _, reminders) = await pumpReal(t, setup: (_, _, _, r) {
+        r.on = true;
+        r.unlockResult = false;
+      });
+      reminders.ring(alarmOf(reminders, ReminderStage.onTime));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('alarm-register')));
+      await settleSimulated(t);
+      expect([reminders.stopped.length, reminders.leaves, location.reads], [1, 1, 0]);
+    });
+
+    testWidgets('10 min depois: último alarme da marcação, sem Adiar', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.on = true);
+      reminders.ring(alarmOf(reminders, ReminderStage.late));
+      await t.pumpAndSettle();
+      expect(find.text('Você ainda não bateu a saída'), findsOneWidget);
+      expect(find.text('Era às 17:00 · Casa do Futuro'), findsOneWidget);
+      expect(find.text('Adiar 5 min'), findsNothing);
+      expect(find.text('Dispensar'), findsOneWidget);
+    });
+
+    testWidgets('ninguém mexe: a tela do alarme fecha sozinha depois de 1 minuto', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.on = true);
+      reminders.ring(alarmOf(reminders, ReminderStage.onTime));
+      await t.pumpAndSettle();
+      await t.pump(alarmRingFor);
+      await t.pumpAndSettle();
+      expect(find.text('Hora de bater a saída'), findsNothing);
+      expect([reminders.stopped, reminders.leaves], [<int>[], 1]);
+    });
+
+    testWidgets('Perfil: alarme do ponto com a tela cheia para liberar e o teste do som', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) {
+        r.on = true;
+        r.exact = true;
+      });
+      await t.tap(find.bySemanticsLabel('Abrir perfil'));
+      await settleSimulated(t);
+      expect(find.text('Alarme do ponto'), findsOneWidget);
+      expect(find.text('Alarme em tela cheia'), findsOneWidget);
+      expect(find.text('Liberado'), findsNWidgets(2), reason: 'notificações e alarmes já liberados');
+      await tapText(t, 'Permitir');
+      expect(reminders.fullScreenRequests, 1);
+      expect(find.text('Liberado'), findsNWidgets(3));
+      await tapText(t, 'Testar');
+      expect(reminders.tests, 1);
     });
 
     const semEscalaAntes = 'Você está sem escala definida hoje. O ponto pode ser registrado normalmente; procure o RH para cadastrar sua escala.';
