@@ -13,7 +13,6 @@ import '../delivery/sync_page.dart';
 import '../permissions/permissions_page.dart';
 import '../punch/punch_controller.dart';
 import '../punch/punch_widgets.dart';
-import '../streak/streak_page.dart';
 
 /// Início: saudação, ponto de hoje (modo real), Minha área, envio e
 /// atividade recente. A localização mostrada aqui é a da ÚLTIMA detecção (ou
@@ -29,19 +28,10 @@ class HomePage extends StatelessWidget {
     final detections = b.detections;
     final last = detections.isEmpty ? null : detections.first;
     final punch = s.punch;
-    final score = s.attendanceScore;
-    final intro = PageIntro('${DatesPt.greeting(now)}, ${s.firstName}.', DatesPt.longDay(now));
 
+    // A ofensiva fica no cabeçalho, ao lado da foto (BrandHeader).
     return PageBody(onRefresh: s.refresh, children: [
-      // A ofensiva (modo real, ligada no Perfil): o sol ao lado da saudação.
-      if (score == null)
-        intro
-      else
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: intro),
-          const SizedBox(width: 10),
-          Padding(padding: const EdgeInsets.only(top: 2), child: SunChip(score: score)),
-        ]),
+      PageIntro('${DatesPt.greeting(now)}, ${s.firstName}.', DatesPt.longDay(now)),
       // Modo real: o ponto de hoje e as áreas, só do servidor. Detecções e
       // fila de envio são da demonstração e não aparecem aqui.
       if (punch != null) ...[

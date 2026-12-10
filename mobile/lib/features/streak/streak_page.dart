@@ -8,8 +8,9 @@ import 'streak_models.dart';
 
 /// O sol do Início: a ofensiva em número. Toque abre "Minha ofensiva".
 class SunChip extends StatelessWidget {
-  const SunChip({super.key, required this.score});
+  const SunChip({super.key, required this.score, required this.onTap});
   final AttendanceScore score;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +27,7 @@ class SunChip extends StatelessWidget {
         child: InkWell(
           key: const ValueKey('sun-chip'),
           customBorder: const StadiumBorder(),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const StreakPage())),
+          onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: CdfSize.minTouch, minWidth: CdfSize.minTouch),
             child: Padding(

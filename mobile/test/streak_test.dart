@@ -3,6 +3,7 @@ import 'package:casa_futuro_colaborador/features/records/records_models.dart';
 import 'package:casa_futuro_colaborador/features/streak/streak_models.dart';
 import 'package:casa_futuro_colaborador/integration/backend/backend_records_gateway.dart';
 import 'package:casa_futuro_colaborador/integration/backend/session_store.dart';
+import 'package:casa_futuro_colaborador/shared/widgets/cdf_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -114,6 +115,28 @@ void main() {
   });
 
   group('tela', () {
+    testWidgets('o sol fica no cabeçalho ao lado da foto, só no Início e não sobre a própria ofensiva', (t) async {
+      await pumpRealApp(t, setup: (_, _, records) => records.score = scoreBody());
+      await t.pumpAndSettle();
+      final sun = find.byKey(const ValueKey('sun-chip'));
+      final avatar = find.byKey(const ValueKey('avatar-header'));
+      expect(sun, findsOneWidget);
+      // Na mesma linha da foto e logo à esquerda dela; acima da saudação.
+      final sunBox = t.getRect(sun);
+      final avatarBox = t.getRect(avatar);
+      expect(sunBox.right, lessThanOrEqualTo(avatarBox.left));
+      expect((sunBox.center.dy - avatarBox.center.dy).abs(), lessThan(4));
+      expect(sunBox.bottom, lessThanOrEqualTo(t.getRect(find.byType(PageIntro).first).top));
+      await tapNav(t, 'Histórico');
+      expect(sun, findsNothing);
+      await tapNav(t, 'Início');
+      expect(sun, findsOneWidget);
+      await t.tap(sun);
+      await t.pumpAndSettle();
+      expect(find.text('Minha ofensiva'), findsOneWidget);
+      expect(sun, findsNothing);
+    });
+
     testWidgets('o sol aparece no Início com a ofensiva; o toque abre a assiduidade sem o motivo da justificativa', (t) async {
       await pumpRealApp(t, setup: (_, _, records) => records.score = scoreBody());
       await t.pumpAndSettle();
