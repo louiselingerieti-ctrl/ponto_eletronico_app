@@ -9,6 +9,7 @@ import '../features/registration/register_page.dart';
 import '../features/records/new_adjustment_page.dart';
 import '../features/requests/new_request_page.dart';
 import '../features/requests/requests_page.dart';
+import '../features/streak/streak_page.dart';
 import '../shared/icons/lucide.dart';
 import '../shared/layout/cdf_layout.dart';
 import '../shared/theme/tokens.dart';
@@ -140,6 +141,9 @@ class AppShellState extends State<AppShell> {
   /// Áreas autorizadas: abre dentro do Início (Início fica selecionado).
   void openAreas() => _openIn(AppTab.home, const AreasPage());
 
+  /// Minha ofensiva: abre dentro do Início (o sol fica no cabeçalho).
+  void openStreak() => _openIn(AppTab.home, const StreakPage());
+
   /// "Relatar um problema": nova solicitação, dentro de Solicitações.
   void openNewRequest() {
     final s = AppScope.of(context);
@@ -199,7 +203,11 @@ class AppShellState extends State<AppShell> {
         body: SafeArea(
           bottom: false,
           child: Column(children: [
-            BrandHeader(onAvatar: () => goTab(AppTab.profile)),
+            BrandHeader(
+              onAvatar: () => goTab(AppTab.profile),
+              // O sol só no Início, na tela principal dele (não sobre um detalhe).
+              onSun: _tab == AppTab.home && !_nestedCanPop ? openStreak : null,
+            ),
             Expanded(
               child: PageView(
                 controller: _pages,
@@ -276,14 +284,19 @@ class _StackObserver extends NavigatorObserver {
 
 /// Marca + avatar (abre o perfil). Sem relógio/bateria: a barra é a do sistema.
 class BrandHeader extends StatelessWidget {
-  const BrandHeader({super.key, this.onAvatar});
+  const BrandHeader({super.key, this.onAvatar, this.onSun});
   final VoidCallback? onAvatar;
+
+  /// Com valor e com a ofensiva carregada, o sol aparece à esquerda da foto.
+  final VoidCallback? onSun;
 
   @override
   Widget build(BuildContext context) {
     final c = context.cdf;
     final l = CdfLayout.of(context);
     final initials = onAvatar == null ? null : AppScope.of(context).initials;
+    final sun = onSun;
+    final score = sun == null ? null : AppScope.of(context).attendanceScore;
     return Padding(
       padding: EdgeInsets.fromLTRB(l.hPad, l.headerTop, l.hPad, l.headerBottom),
       child: ContentWidth(child: Row(children: [
@@ -304,6 +317,10 @@ class BrandHeader extends StatelessWidget {
             ]),
           ),
         ),
+        if (sun != null && score != null) ...[
+          SunChip(score: score, onTap: sun),
+          const SizedBox(width: 6),
+        ],
         if (initials != null)
           Semantics(
             button: true,
