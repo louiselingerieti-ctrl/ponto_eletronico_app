@@ -81,6 +81,8 @@ class PunchRecord {
     this.distanceM,
     this.mockLocation = false,
     this.faceDeadline,
+    this.fromTerminal = false,
+    this.byCode = false,
   });
 
   final String id;
@@ -97,10 +99,22 @@ class PunchRecord {
   /// Só no ponto provisório: até quando a selfie ainda é aceita (UTC).
   final DateTime? faceDeadline;
 
+  /// Registrado no tablet da empresa (terminal de ponto), não no celular:
+  /// não tem localização do aparelho, e isso não é problema.
+  final bool fromTerminal;
+
+  /// No terminal, identificado pelo código + foto (e não pelo rosto).
+  final bool byCode;
+
   bool get confirmed => status == PunchStatus.confirmed;
 
   /// O que dizer à pessoa sobre onde o ponto foi registrado.
-  String get locationText => switch (verdict) {
+  String get locationText => fromTerminal ? terminalText : _deviceLocationText;
+
+  /// Ponto do tablet: de onde veio e como a pessoa foi identificada.
+  String get terminalText => 'No tablet da empresa · ${byCode ? 'código + foto' : 'reconhecimento facial'}';
+
+  String get _deviceLocationText => switch (verdict) {
         LocationVerdict.inside => 'Dentro de ${areaName ?? 'uma área de trabalho'}',
         LocationVerdict.outside =>
           'Fora da área de trabalho${distanceM == null ? '' : ' (a ${_distance(distanceM!)} de ${areaName ?? 'a mais próxima'})'}',
@@ -109,7 +123,8 @@ class PunchRecord {
       };
 
   /// Fora do esperado: o ponto vale, mas o RH vai avaliar.
-  bool get flagged => verdict == LocationVerdict.outside || verdict == LocationVerdict.unavailable || mockLocation;
+  /// No tablet não há localização do aparelho: o ponto não fica sinalizado por isso.
+  bool get flagged => !fromTerminal && (verdict == LocationVerdict.outside || verdict == LocationVerdict.unavailable || mockLocation);
 
   static String _distance(int m) => m >= 1000 ? '${(m / 1000).toStringAsFixed(1).replaceAll('.', ',')} km' : '$m m';
 }

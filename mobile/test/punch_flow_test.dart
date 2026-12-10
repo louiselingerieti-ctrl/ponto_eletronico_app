@@ -380,6 +380,32 @@ void main() {
       expect(find.text('Agora, tire sua foto').hitTestable(), findsOneWidget);
     });
 
+    testWidgets('batida no tablet: o início diz que veio do terminal, sem "Sem localização" nem sinal para o RH', (t) async {
+      final (_, server, _, _, _) = await pumpReal(t, setup: (s, _, _, _) {
+        Map<String, Object?> terminal(String id, String kind, int hoursAgo, String method) => {
+              'id': id,
+              'kind': kind,
+              'source': 'terminal',
+              'identificationMethod': method,
+              'recordedAt': s.now.subtract(Duration(hours: hoursAgo)).toIso8601String(),
+              'status': 'confirmed',
+              'locationStatus': null,
+              'areaName': null,
+              'distanceM': null,
+              'mockLocation': false,
+              'faceDeadline': null,
+            };
+        s.punches.addAll([terminal('p0', 'entry', 4, 'face'), terminal('p1', 'exit', 1, 'code')]);
+      });
+      expect(find.textContaining('Entrada às'), findsOneWidget);
+      expect(find.textContaining('Saída às'), findsOneWidget);
+      expect(find.textContaining(' · tablet'), findsNWidgets(2));
+      expect(find.text('No tablet da empresa · reconhecimento facial'), findsOneWidget);
+      expect(find.text('No tablet da empresa · código + foto'), findsOneWidget);
+      expect(find.text('Sem localização do aparelho'), findsNothing);
+      expect(server.punches, hasLength(2));
+    });
+
     testWidgets('ordem obrigatória: localização → foto → confirmar; sem escolha de tipo; só a confirmação grava', (t) async {
       final (_, server, location, camera, _) = await pumpReal(t);
       await tapNav(t, 'Registrar');

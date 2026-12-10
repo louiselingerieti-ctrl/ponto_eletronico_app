@@ -118,7 +118,7 @@ class _PunchLine extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${punch.kind.label} às ${DatesPt.hm(punch.recordedAt.toLocal())}', style: cdfText(15, weight: 650, color: c.ink)),
+            Text('${punch.kind.label} às ${DatesPt.hm(punch.recordedAt.toLocal())}${punch.fromTerminal ? ' · tablet' : ''}', style: cdfText(15, weight: 650, color: c.ink)),
             Text(punch.mockLocation ? '${punch.locationText} · localização simulada' : punch.locationText, style: cdfText(13, color: c.sub)),
           ]),
         ),
