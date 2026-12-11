@@ -4,6 +4,7 @@ import '../../app/app_services.dart';
 import '../../shared/icons/lucide.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
+import 'score_rules_sheet.dart';
 import 'streak_models.dart';
 
 /// O sol do Início: a ofensiva em número. Toque abre "Minha ofensiva".
@@ -216,10 +217,15 @@ class _Month extends StatelessWidget {
     final tier = month.tier;
     return Surface(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        H2('Minha assiduidade · ${monthName(month.from)}'),
-        if (score == null || parts == null)
-          const Muted('Ainda não há dias de trabalho contados neste mês. A conta vai até ontem.', top: 4)
-        else ...[
+        if (score == null || parts == null) ...[
+          // Sem nota ainda: o "?" fica ao lado do título.
+          Row(children: [
+            Expanded(child: H2('Minha assiduidade · ${monthName(month.from)}')),
+            _ScoreHelpButton(month: month),
+          ]),
+          const Muted('Ainda não há dias de trabalho contados neste mês. A conta vai até ontem.', top: 4),
+        ] else ...[
+          H2('Minha assiduidade · ${monthName(month.from)}'),
           Muted('Até ontem · ${month.scheduledDays == 1 ? '1 dia de trabalho' : '${month.scheduledDays} dias de trabalho'}', top: 4),
           const SizedBox(height: 12),
           Row(children: [
@@ -230,6 +236,8 @@ class _Month extends StatelessWidget {
                 child: StatusBadge(tier.label,
                     tone: tier == ScoreTier.attention ? BadgeTone.pending : BadgeTone.ok, icon: tier == ScoreTier.attention ? Lucide.circleAlert : Lucide.check),
               ),
+            const Spacer(),
+            _ScoreHelpButton(month: month),
           ]),
           const SizedBox(height: 8),
           _Part(label: 'No horário', value: parts.onTime, max: 40, hint: '${month.onTimeDays} de ${month.presentDays} entradas dentro da tolerância de 5 min'),
@@ -247,6 +255,73 @@ class _Month extends StatelessWidget {
           ],
         ],
       ]),
+    );
+  }
+}
+
+/// "?" ao lado da nota: abre "Como a nota é calculada". Até a pessoa abrir uma
+/// vez, pisca de leve duas vezes ao entrar na tela (nada com movimento reduzido).
+class _ScoreHelpButton extends StatefulWidget {
+  const _ScoreHelpButton({required this.month});
+  final MonthScore month;
+
+  @override
+  State<_ScoreHelpButton> createState() => _ScoreHelpButtonState();
+}
+
+class _ScoreHelpButtonState extends State<_ScoreHelpButton> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 600));
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (AppScope.of(context).scoreHelpSeen || MediaQuery.disableAnimationsOf(context)) return;
+    // Duas idas e voltas e para (sem repetição infinita).
+    _pulse.repeat(reverse: true, count: 2);
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  /// Toque duplo não abre a folha duas vezes.
+  bool _opening = false;
+
+  Future<void> _open() async {
+    if (_opening) return;
+    _opening = true;
+    _pulse.stop();
+    _pulse.value = 0;
+    final s = AppScope.of(context);
+    try {
+      await showScoreRules(context, widget.month);
+    } finally {
+      _opening = false;
+    }
+    await s.markScoreHelpSeen();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cdf;
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (_, _) {
+        final t = Curves.easeInOut.transform(_pulse.value);
+        return IconButton(
+          key: const ValueKey('score-help'),
+          tooltip: 'Como a nota é calculada',
+          onPressed: _open,
+          style: IconButton.styleFrom(backgroundColor: Color.lerp(Colors.transparent, c.orangeSoft, t)),
+          constraints: const BoxConstraints(minWidth: CdfSize.minTouch, minHeight: CdfSize.minTouch),
+          icon: Icon(Lucide.circleHelp, size: 22, color: Color.lerp(c.sub, c.orangeStrong, t)),
+        );
+      },
     );
   }
 }

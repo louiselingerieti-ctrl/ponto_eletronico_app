@@ -136,6 +136,30 @@ class AppServices extends ChangeNotifier {
   /// buscando, servidor sem a rota ou falha: nada aparece no Início.
   AttendanceScore? get attendanceScore => _streakOn ? _score : null;
 
+  /// A pessoa já abriu "Como a nota é calculada" (por conta). Até abrir, o
+  /// ícone ao lado da nota pisca de leve ao entrar na tela.
+  String? get _scoreHelpKey {
+    final u = _user;
+    return u == null ? null : 'cdf.scoreHelp.seen.${u.accountId}';
+  }
+
+  /// Começa como visto: sem a leitura guardada (ou se ela falhar) nada pisca.
+  bool _scoreHelpSeen = true;
+  bool get scoreHelpSeen => _scoreHelpSeen;
+
+  Future<void> markScoreHelpSeen() async {
+    if (_scoreHelpSeen) return;
+    _scoreHelpSeen = true;
+    notifyListeners();
+    final key = _scoreHelpKey;
+    if (key == null) return;
+    try {
+      await _prefs.write(key, '1');
+    } catch (_) {
+      // Melhor esforço: vale nesta sessão mesmo sem gravar.
+    }
+  }
+
   Future<void> _loadStreakPreference() async {
     final key = _streakKey;
     if (key == null) return;
@@ -143,6 +167,12 @@ class AppServices extends ChangeNotifier {
       _streakOn = await _prefs.read(key) == null;
     } catch (_) {
       _streakOn = true;
+    }
+    final helpKey = _scoreHelpKey;
+    try {
+      _scoreHelpSeen = helpKey == null || await _prefs.read(helpKey) != null;
+    } catch (_) {
+      _scoreHelpSeen = true;
     }
     notifyListeners();
     unawaited(_loadScore());
@@ -596,6 +626,7 @@ class AppServices extends ChangeNotifier {
     _photoKey = null;
     _score = null;
     _scoreKey = null;
+    _scoreHelpSeen = true;
     _streakOn = true;
     _streakReady = Future<void>.value();
     _twoFactor = null;
