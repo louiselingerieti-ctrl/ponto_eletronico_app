@@ -86,7 +86,7 @@ class Occurrence {
         OccurrenceKind.lateEntry => 'Atraso de ${lateMin ?? 0} min na entrada',
         OccurrenceKind.missingExit => 'Saída não batida',
         OccurrenceKind.breakMissing => 'Intervalo não batido',
-        OccurrenceKind.included => 'Batida esquecida, incluída por ajuste',
+        OccurrenceKind.included => 'Batida incluída ou corrigida por ajuste',
       };
 
   /// 03/12.

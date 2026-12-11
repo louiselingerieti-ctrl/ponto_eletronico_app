@@ -60,7 +60,7 @@ class _ScoreRules extends StatelessWidget {
               const _Criterion(points: 40, title: 'No horário', text: 'Entrada até 5 minutos depois do horário da escala (CLT art. 58).'),
               const _Criterion(points: 40, title: 'Sem falta', text: 'Dias com ponto batido, entre os dias de trabalho da escala.'),
               const _Criterion(
-                  points: 20, title: 'Ponto completo', text: 'Dias sem batida esquecida: saída ou intervalo não batido, ou batida incluída depois por ajuste.'),
+                  points: 20, title: 'Ponto completo', text: 'Dias sem batida esquecida ou errada: saída ou intervalo não batido, ou batida incluída ou corrigida depois por ajuste. Pedido recusado não conta.'),
               if (m.score != null && parts != null)
                 _Box(title: 'A sua nota deste mês', children: [
                   _CalcRow('No horário: ${m.onTimeDays} de ${m.presentDays} dias com ponto × 40', scorePart(parts.onTime)),
@@ -90,8 +90,8 @@ class _ScoreRules extends StatelessWidget {
               ]),
               _Box(title: 'Teve um motivo?', children: [
                 Text(
-                    'Se o atraso ou a batida esquecida teve motivo (consulta, tablet fora do ar), o RH pode justificar o dia e ele deixa de tirar pontos. '
-                    'Horário errado no registro? Peça um ajuste em Solicitações.',
+                    'Se o atraso ou a batida esquecida ou errada teve motivo (consulta, tablet fora do ar, falha do sistema), o RH pode justificar o dia e ele deixa de tirar pontos. '
+                    'Horário errado no registro? Peça um ajuste em Solicitações: o ponto precisa estar certo.',
                     style: cdfText(13, color: c.sub, height: 1.5)),
               ]),
               const Note('Só você e o RH veem a sua nota. Não há ranking entre colegas.'),
