@@ -246,7 +246,7 @@ class _Month extends StatelessWidget {
               label: 'Ponto completo',
               value: parts.complete,
               max: 20,
-              hint: month.completeDays == month.presentDays ? 'Todas as batidas no dia' : '${month.presentDays - month.completeDays} com batida esquecida'),
+              hint: month.completeDays == month.presentDays ? 'Todas as batidas no dia' : '${month.presentDays - month.completeDays} com batida esquecida ou corrigida'),
           if (month.achievements.isNotEmpty) ...[
             const SizedBox(height: 10),
             Wrap(spacing: 6, runSpacing: 6, children: [
