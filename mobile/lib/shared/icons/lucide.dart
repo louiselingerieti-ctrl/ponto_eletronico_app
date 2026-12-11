@@ -23,6 +23,7 @@ abstract final class Lucide {
   static const clock = IconData(0xe08b, fontFamily: _f);
   static const chevronDown = IconData(0xe071, fontFamily: _f);
   static const circleAlert = IconData(0xe07b, fontFamily: _f);
+  static const circleHelp = IconData(0xe082, fontFamily: _f);
   static const inbox = IconData(0xe0fa, fontFamily: _f);
   static const messageSquare = IconData(0xe11b, fontFamily: _f);
   static const camera = IconData(0xe068, fontFamily: _f);

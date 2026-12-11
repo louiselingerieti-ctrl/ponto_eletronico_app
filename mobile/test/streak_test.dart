@@ -208,4 +208,73 @@ void main() {
       expect(app.services.attendanceScore, isNull);
     });
   });
+
+  group('como a nota é calculada', () {
+    const helpKey = 'cdf.scoreHelp.seen.00000000-0000-4000-8000-0000000000c1';
+
+    Future<void> openStreak(WidgetTester t) async {
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('sun-chip')));
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('o "?" ao lado da nota abre a regra e a conta da pessoa; "Entendi" fecha e guarda que já viu', (t) async {
+      final prefs = MemoryPreferences();
+      final app = await pumpRealApp(t, preferences: prefs, setup: (_, _, records) => records.score = scoreBody());
+      await openStreak(t);
+      expect(app.services.scoreHelpSeen, isFalse);
+      final help = find.byKey(const ValueKey('score-help'));
+      expect(help, findsOneWidget);
+      // Na mesma linha da nota, à direita dela.
+      expect((t.getCenter(help).dy - t.getCenter(find.text('94')).dy).abs(), lessThan(4));
+      expect(t.getCenter(help).dx, greaterThan(t.getCenter(find.text('94')).dx));
+      expect(find.byTooltip('Como a nota é calculada'), findsOneWidget);
+      await t.ensureVisible(help);
+      await t.tap(help);
+      await t.pumpAndSettle();
+      expect(find.text('Como a nota é calculada'), findsOneWidget);
+      expect(find.text('No horário: 6 de 7 dias com ponto × 40'), findsOneWidget);
+      expect(find.text('34,3'), findsOneWidget);
+      expect(find.text('Sem falta: 7 de 7 dias de trabalho × 40'), findsOneWidget);
+      expect(find.text('Nota (arredondada)'), findsOneWidget);
+      expect(find.text('Entrada até 5 minutos depois do horário da escala (CLT art. 58).'), findsOneWidget);
+      expect(find.textContaining('Hora extra e banco de horas'), findsOneWidget);
+      await t.tap(find.text('Entendi'));
+      await t.pumpAndSettle();
+      expect(find.text('Como a nota é calculada'), findsNothing);
+      expect(app.services.scoreHelpSeen, isTrue);
+      expect(prefs.values[helpKey], '1');
+    });
+
+    testWidgets('já viu antes: não pisca; o ✕ também fecha', (t) async {
+      final prefs = MemoryPreferences()..values[helpKey] = '1';
+      final app = await pumpRealApp(t, preferences: prefs, setup: (_, _, records) => records.score = scoreBody());
+      await openStreak(t);
+      expect(app.services.scoreHelpSeen, isTrue);
+      expect(t.hasRunningAnimations, isFalse);
+      await t.ensureVisible(find.byKey(const ValueKey('score-help')));
+      // Dois toques seguidos abrem uma folha só.
+      await t.tap(find.byKey(const ValueKey('score-help')));
+      await t.tap(find.byKey(const ValueKey('score-help')), warnIfMissed: false);
+      await t.pumpAndSettle();
+      expect(find.text('Como a nota é calculada'), findsOneWidget);
+      await t.tap(find.byKey(const ValueKey('score-rules-close')));
+      await t.pumpAndSettle();
+      expect(find.text('Como a nota é calculada'), findsNothing);
+    });
+
+    testWidgets('mês sem nota ainda: o "?" fica ao lado do título e explica sem a conta do mês', (t) async {
+      await pumpRealApp(t,
+          setup: (_, _, records) =>
+              records.score = scoreBody()..['month'] = {...(scoreBody()['month']! as Map<String, Object?>), 'score': null, 'tier': null, 'parts': null});
+      await openStreak(t);
+      final help = find.byKey(const ValueKey('score-help'));
+      expect((t.getCenter(help).dy - t.getCenter(find.text('Minha assiduidade · novembro')).dy).abs(), lessThan(14));
+      await t.ensureVisible(help);
+      await t.tap(help);
+      await t.pumpAndSettle();
+      expect(find.text('Como a nota é calculada'), findsOneWidget);
+      expect(find.text('A sua nota deste mês'), findsNothing);
+    });
+  });
 }
