@@ -7,6 +7,8 @@ import '../../shared/icons/lucide.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
 import '../punch/punch_models.dart';
+import '../punch/punch_roles.dart';
+import '../punch/punch_widgets.dart' show punchRoleIcon;
 import 'registration_controller.dart';
 import 'registration_models.dart';
 
@@ -167,22 +169,29 @@ class RegisterPage extends StatelessWidget {
         final busy = r.step == RegStep.committing;
         final now = r.port!.now();
         final name = AppScope.of(context).fullName;
+        final next = AppScope.of(context).punch?.nextPunch(r.location!.linkId);
         return [
           const PageIntro('Confirmar registro', 'Confira os dados do seu ponto.'),
           const _Steps(current: 3),
           Surface(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
-                const _IconTile(icon: Lucide.clock),
+                _IconTile(icon: next == null ? Lucide.clock : punchRoleIcon(next.role)),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const H2('Ponto', size: 22),
+                    if (next != null) Text('Você vai registrar', style: cdfText(13, color: context.cdf.sub)),
+                    H2(next?.role.label ?? 'Ponto', size: 22),
                     Muted('${DatesPt.numeric(now)} · ${DatesPt.hm(now)}', top: 3),
                   ]),
                 ),
               ]),
-              const Muted('O sistema define se é entrada ou saída pela sequência dos seus pontos, como no terminal.', top: 12),
+              Muted(
+                  next == null
+                      ? 'O sistema define se é entrada ou saída pela sequência dos seus pontos, como no terminal.'
+                      : '${next.skippedLunch ? 'Passou do horário do almoço, então esta conta como fim do expediente. ' : ''}'
+                          'O sistema confirma pela sequência dos seus pontos, como no terminal.',
+                  top: 12),
               const Divider1(),
               _Evidence(icon: Lucide.mapPinCheck, title: r.location!.areaName, subtitle: 'Localização validada nesta sessão', inSurface: true),
               _Evidence(icon: Lucide.camera, title: 'Foto capturada', subtitle: '${name.isEmpty ? 'Você' : name} · este registro', inSurface: true),
@@ -211,7 +220,7 @@ class RegisterPage extends StatelessWidget {
         final rc = r.receipt!;
         final t = rc.recordedAt.toLocal();
         // O tipo é o que o servidor decidiu (no modo real, vem da resposta).
-        final verb = rc.kind.label;
+        final verb = rc.title;
         return [
           const SizedBox(height: 24),
           Center(child: Icon(Lucide.circleCheck, size: 44, color: rc.received ? context.cdf.success : context.cdf.sub)),
@@ -232,6 +241,12 @@ class RegisterPage extends StatelessWidget {
           rc.received
               ? const StatusBadge('Recebido pelo servidor', tone: BadgeTone.ok, icon: Lucide.check, alignment: Alignment.center)
               : const StatusBadge('Aguardando envio', tone: BadgeTone.pending, icon: Lucide.cloudOff, alignment: Alignment.center),
+          if (rc.role == PunchRole.lunchOut && rc.nextPlanned != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text('Bom almoço! Volta prevista às ${rc.nextPlanned}.',
+                  textAlign: TextAlign.center, style: cdfText(14, weight: 600, color: context.cdf.ink)),
+            ),
           if (rc.noSchedule)
             Padding(
               padding: const EdgeInsets.only(top: 12),

@@ -16,6 +16,7 @@ abstract final class Lucide {
   static const wifiOff = IconData(0xe1af, fontFamily: _f);
   static const logIn = IconData(0xe111, fontFamily: _f);
   static const logOut = IconData(0xe112, fontFamily: _f);
+  static const utensils = IconData(0xe2f6, fontFamily: _f);
   static const shieldCheck = IconData(0xe1ff, fontFamily: _f);
   static const locateFixed = IconData(0xe1db, fontFamily: _f);
   static const mapPinned = IconData(0xe542, fontFamily: _f);

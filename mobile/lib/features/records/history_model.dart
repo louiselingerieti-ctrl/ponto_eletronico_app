@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../punch/punch_models.dart' show PunchKind, LocationVerdict;
+import '../punch/punch_roles.dart';
 import 'records_models.dart';
 
 /// Fuso da operação (America/Sao_Paulo, sem horário de verão desde 2019): os
@@ -52,6 +53,7 @@ class HistoryEntry {
     required this.situation,
     required this.ok,
     this.kind,
+    this.role,
     this.note,
     this.receiptPunchId,
     this.nsr,
@@ -60,6 +62,9 @@ class HistoryEntry {
   final DateTime at;
   String get time => clockSp(at);
   final PunchKind? kind;
+
+  /// Papel da batida no dia (só nas que valem).
+  final PunchRole? role;
   final String title;
   final String origin;
   final String situation;
@@ -100,8 +105,14 @@ String _distance(int m) => m >= 1000 ? '${(m / 1000).toStringAsFixed(1).replaceA
 /// O histórico do próprio colaborador, como o portal mostra: dias do mais
 /// recente ao mais antigo, com o que as solicitações aprovadas decidiram (a
 /// batida original nunca some; a desconsiderada continua, com a situação).
-List<HistoryDay> buildHistory(List<OwnPunch> punches, AttendanceEffects effects) {
+///
+/// Cada batida válida ganha o papel no dia (Saída para o almoço, Saída do
+/// expediente…). Os dias anteriores a [today] estão encerrados; os papéis de
+/// hoje vêm de [live] (calculados com a escala de hoje) e, sem eles, a última
+/// saída de hoje fica só "Saída", para não chutar almoço ou fim do expediente.
+List<HistoryDay> buildHistory(List<OwnPunch> punches, AttendanceEffects effects, {String? today, Map<String, PunchRole> live = const {}}) {
   final disregarded = {for (final d in effects.disregarded) d.punchId: d};
+  final roles = _rolesByPunch(punches, disregarded.keys.toSet(), today: today, live: live);
   final byDay = <String, List<HistoryEntry>>{};
   for (final p in punches) {
     final d = disregarded[p.id];
@@ -119,7 +130,8 @@ List<HistoryDay> buildHistory(List<OwnPunch> punches, AttendanceEffects effects)
     byDay.putIfAbsent(p.workDate, () => []).add(HistoryEntry(
           at: p.recordedAt,
           kind: p.kind,
-          title: p.kind.label,
+          title: roles[p.id]?.label ?? p.kind.label,
+          role: roles[p.id],
           origin: originText(p),
           situation: situation,
           ok: ok && !p.flagged,
@@ -144,4 +156,27 @@ List<HistoryDay> buildHistory(List<OwnPunch> punches, AttendanceEffects effects)
     for (final MapEntry(key: date, value: entries) in byDay.entries) HistoryDay(date, entries..sort((a, b) => a.at.compareTo(b.at))),
   ]..sort((a, b) => b.date.compareTo(a.date));
   return days;
+}
+
+/// O papel de cada batida válida (confirmada, reconhecida e não
+/// desconsiderada), dia a dia. As que não valem ficam com Entrada/Saída.
+Map<String, PunchRole> _rolesByPunch(List<OwnPunch> punches, Set<String> disregarded, {String? today, Map<String, PunchRole> live = const {}}) {
+  final byDay = <String, List<OwnPunch>>{};
+  for (final p in punches) {
+    if (!p.confirmed || p.notThePerson || disregarded.contains(p.id)) continue;
+    byDay.putIfAbsent(p.workDate, () => []).add(p);
+  }
+  final out = <String, PunchRole>{};
+  for (final MapEntry(key: date, value: day) in byDay.entries) {
+    day.sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
+    final closed = today != null && date.compareTo(today) < 0;
+    final roles = dayRoles([for (final p in day) (at: p.recordedAt, kind: p.kind)], closed: closed);
+    for (final (i, p) in day.indexed) {
+      var role = roles[i];
+      // Hoje, sem a escala, a última saída não tem como ser classificada.
+      if (!closed && role == PunchRole.end) role = PunchRole.exit;
+      out[p.id] = live[p.id] ?? role;
+    }
+  }
+  return out;
 }

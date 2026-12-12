@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../registration/registration_models.dart';
 import 'punch_models.dart';
+import 'punch_roles.dart';
 
 /// O que o registro de ponto precisa do mundo de fora (servidor e aparelho).
 class PunchDeps {
@@ -209,6 +210,33 @@ class PunchController extends ChangeNotifier {
 
   // ------------------------------------------------------------- registro
 
+  /// O papel de cada ponto CONFIRMADO de hoje do vínculo, por id (Entrada,
+  /// Saída para o almoço, Volta do almoço, Saída do expediente…). Só o nome na
+  /// tela: o tipo continua o que o servidor decidiu.
+  Map<String, PunchRole> rolesToday(LinkAttendance link) {
+    final done = _confirmedToday(link);
+    final roles = dayRoles([for (final p in done) (at: p.recordedAt, kind: p.kind)], plan: link.today);
+    return {for (final (i, p) in done.indexed) p.id: roles[i]};
+  }
+
+  /// A próxima batida de hoje do vínculo [linkId] (ou do primeiro que pode
+  /// bater ponto), se fosse feita agora, e o horário previsto na escala.
+  /// [skippedLunch]: a escala tem almoço, ele não foi batido e esta saída
+  /// já conta como fim do expediente.
+  ({PunchRole role, String? planned, bool skippedLunch})? nextPunch([String? linkId]) {
+    final links = _attendance?.links ?? const <LinkAttendance>[];
+    final link = links.where((l) => linkId == null ? l.canPunch : l.employmentLinkId == linkId).firstOrNull;
+    if (link == null) return null;
+    final done = [for (final p in _confirmedToday(link)) (at: p.recordedAt, kind: p.kind)];
+    final role = nextRole(done, link.nextKind, plan: link.today, now: nowUtc());
+    final pauses = dayRoles(done, plan: link.today).where((r) => r.isBreakOut).length;
+    final skipped = role == PunchRole.end && pauses == 0 && (link.today?.breaks.isNotEmpty ?? false);
+    return (role: role, planned: plannedTime(link.today, role, pausesDone: pauses), skippedLunch: skipped);
+  }
+
+  static List<PunchRecord> _confirmedToday(LinkAttendance link) =>
+      [...link.punchesToday.where((p) => p.confirmed)]..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
+
   /// A localização e a foto valem pela janela que o servidor dá para a foto.
   Duration get evidenceValidity => Duration(seconds: _attendance?.faceWindowSeconds ?? 300);
 
@@ -295,8 +323,14 @@ class PunchController extends ChangeNotifier {
       _provisional.remove(draft.attemptId);
       await refresh();
       // O tipo é o que o SERVIDOR decidiu (nunca suposto pelo app).
+      // O papel (almoço ou expediente) sai da escala e dos pontos de hoje, já com este.
+      final link = _attendance?.links.where((l) => l.employmentLinkId == linkId).firstOrNull;
+      final role = link == null ? null : rolesToday(link)[done.id];
+      final pauses = link == null ? 0 : rolesToday(link).values.where((r) => r.isBreakOut).length;
       return CommitOutcome.ok(RegistrationReceipt(
         kind: done.kind,
+        role: role,
+        nextPlanned: role != null && role.isBreakOut ? plannedTime(link?.today, role == PunchRole.lunchOut ? PunchRole.lunchIn : PunchRole.breakIn, pausesDone: pauses) : null,
         recordedAt: done.recordedAt,
         areaName: done.areaName ?? draft.location.areaName,
         received: true,
