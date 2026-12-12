@@ -99,7 +99,7 @@ void main() {
     expect(find.text('07:31 · Entrada'), findsNothing, reason: 'provisória não pode ser desconsiderada');
     await tapText(t, 'Desconsiderar');
     await tapText(t, 'Incluir batida');
-    await t.enterText(find.byKey(const ValueKey('include-0')), '07:00');
+    await pickTime(t, 0, '07:00');
     await t.enterText(find.byKey(const ValueKey('reason')), 'Bati duas vezes; cheguei às 7h.');
     await tapText(t, 'Enviar pedido');
     expect(jsonDecode(app.records.requests.lastWhere((r) => r.method == 'POST').body), {
@@ -123,7 +123,7 @@ void main() {
     expect(find.text('Marque uma batida para desconsiderar ou inclua uma batida.'), findsOneWidget);
     expect(find.text('Explique o motivo em pelo menos 5 caracteres.'), findsOneWidget);
     await tapText(t, 'Incluir batida');
-    await t.enterText(find.byKey(const ValueKey('include-0')), '09:00');
+    await pickTime(t, 0, '09:00');
     await t.enterText(find.byKey(const ValueKey('reason')), 'Motivo qualquer.');
     await tapText(t, 'Enviar pedido');
     expect(find.text('A batida incluída não pode ser num horário que ainda não chegou.'), findsOneWidget);
@@ -134,7 +134,7 @@ void main() {
     await pumpRealApp(t, setup: (_, _, r) => r.createError = (409, 'adjustment_pending_conflict'));
     await openNew(t);
     await tapText(t, 'Incluir batida');
-    await t.enterText(find.byKey(const ValueKey('include-0')), '07:00');
+    await pickTime(t, 0, '07:00');
     await t.enterText(find.byKey(const ValueKey('reason')), 'Esqueci de bater.');
     await tapText(t, 'Enviar pedido');
     expect(find.text('Já existe uma solicitação pendente para este funcionário neste dia.'), findsOneWidget);
@@ -147,7 +147,7 @@ void main() {
     await tapText(t, 'Relatar um problema');
     expect(find.text('Pedir correção do ponto').hitTestable(), findsOneWidget);
     await tapText(t, 'Incluir batida');
-    await t.enterText(find.byKey(const ValueKey('include-0')), '07:00');
+    await pickTime(t, 0, '07:00');
     await t.enterText(find.byKey(const ValueKey('reason')), 'Sem sinal de GPS na entrada.');
     await tapText(t, 'Enviar pedido');
     expect(app.records.requests.where((r) => r.method == 'POST'), hasLength(1));
@@ -184,4 +184,37 @@ void main() {
     expect(find.text('dom, 01/11'), findsNothing);
     expect(find.text('Carregar mais'), findsOneWidget);
   });
+
+  testWidgets('horário da batida a incluir: o campo abre o seletor de horário (24 h), não pede digitação', (t) async {
+    await pumpRealApp(t);
+    await tapNav(t, 'Solicitações');
+    await tapText(t, 'Pedir correção');
+    await tapText(t, 'Incluir batida');
+    expect(find.byType(TextField).evaluate().where((e) => (e.widget as TextField).keyboardType == TextInputType.datetime), isEmpty);
+    expect(find.text('Escolher horário'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('include-0')));
+    await t.pumpAndSettle();
+    expect(find.text('Horário da batida'), findsOneWidget, reason: 'o seletor abriu');
+    await t.tap(find.text('Cancelar').last);
+    await t.pumpAndSettle();
+    expect(find.text('Escolher horário'), findsOneWidget, reason: 'cancelar não muda nada');
+    await pickTime(t, 0, '18:05');
+    expect(find.text('18:05'), findsOneWidget);
+  });
+}
+
+/// Escolhe o horário pelo seletor (no modo de digitação do próprio seletor).
+Future<void> pickTime(WidgetTester t, int index, String hhmm) async {
+  final field = find.byKey(ValueKey('include-$index'));
+  await t.ensureVisible(field);
+  await t.pumpAndSettle();
+  await t.tap(field);
+  await t.pumpAndSettle();
+  await t.tap(find.byIcon(Icons.keyboard_outlined));
+  await t.pumpAndSettle();
+  final inputs = find.descendant(of: find.byType(Dialog), matching: find.byType(TextField));
+  await t.enterText(inputs.at(0), hhmm.substring(0, 2));
+  await t.enterText(inputs.at(1), hhmm.substring(3));
+  await t.tap(find.text('OK'));
+  await t.pumpAndSettle();
 }
