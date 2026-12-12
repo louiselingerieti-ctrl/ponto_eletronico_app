@@ -14,8 +14,14 @@ import 'records_models.dart';
 /// esqueceu, com o motivo. Quem decide é o RH ou a gestão; os registros
 /// originais nunca mudam. Devolve true ao enviar.
 class NewAdjustmentPage extends StatefulWidget {
-  const NewAdjustmentPage({super.key, required this.employmentLinkId});
+  const NewAdjustmentPage({super.key, required this.employmentLinkId, this.workDate, this.hint});
   final String employmentLinkId;
+
+  /// Dia já escolhido (vindo do aviso de batida esquecida no histórico).
+  final String? workDate;
+
+  /// O que faltou nesse dia, para a dica (só enquanto o dia é [workDate]).
+  final String? hint;
 
   @override
   State<NewAdjustmentPage> createState() => _NewAdjustmentPageState();
@@ -52,7 +58,7 @@ class _NewAdjustmentPageState extends State<NewAdjustmentPage> {
     final today = _s.punch?.attendance?.today;
     if (today == null) return;
     _today = today;
-    _workDate = today;
+    _workDate = widget.workDate ?? today;
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadDay());
   }
 
@@ -167,6 +173,11 @@ class _NewAdjustmentPageState extends State<NewAdjustmentPage> {
           Expanded(child: Text(day == null ? '—' : '${shortDay(day)}${day == _today ? ' (hoje)' : ''}', style: cdfText(16, weight: 600, color: c.ink))),
           TextAction('Trocar o dia', onPressed: _saving ? null : _pickDay),
         ]),
+        if (widget.hint != null && day != null && day == widget.workDate)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: StatusBadge('${widget.hint} Inclua o horário em que você realmente bateu.', tone: BadgeTone.pending, icon: Lucide.circleAlert),
+          ),
         const SizedBox(height: 8),
         const H2('Batidas do dia'),
         if (_dayError != null) ...[

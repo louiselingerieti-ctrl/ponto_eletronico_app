@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show immutable;
 
 import '../punch/punch_models.dart' show PunchKind, LocationVerdict;
 import '../punch/punch_roles.dart';
+import '../streak/streak_models.dart' show Occurrence, OccurrenceKind;
 import 'records_models.dart';
 
 /// Fuso da operação (America/Sao_Paulo, sem horário de verão desde 2019): os
@@ -80,9 +81,41 @@ class HistoryEntry {
 
 @immutable
 class HistoryDay {
-  const HistoryDay(this.date, this.entries);
+  const HistoryDay(this.date, this.entries, {this.gap, this.requested = false});
   final String date;
   final List<HistoryEntry> entries;
+
+  /// Batida esquecida num dia que já passou (null = dia em ordem).
+  final DayGap? gap;
+
+  /// Já há pedido de correção aguardando o RH para este dia.
+  final bool requested;
+}
+
+/// O que ficou faltando num dia que já passou. Nos dias que o servidor
+/// apura (o mês atual), quem diz é ele, pela escala; nos outros, o app só
+/// percebe a batida que ficou sem par.
+enum DayGap {
+  missingExit('Saída do expediente não batida', 'Faltou a batida do fim do dia.', 'Faltou a saída do expediente.'),
+  breakMissing('Almoço não batido', 'Faltou bater a saída ou a volta do almoço.', 'Faltou batida do almoço.'),
+  unpaired('Batida faltando', 'Faltou uma batida neste dia.', 'Faltou uma batida neste dia.'),
+  absence('Dia sem nenhuma batida', 'Era dia de trabalho e nenhum ponto foi batido.', 'Faltaram os horários do dia.');
+
+  const DayGap(this.title, this.text, this.missing);
+  final String title, text;
+
+  /// Começo da dica da solicitação.
+  final String missing;
+}
+
+/// Os dias que o servidor apurou (o mês até ontem) e o que faltou em cada um.
+@immutable
+class ServerGaps {
+  const ServerGaps({required this.from, required this.to, required this.occurrences});
+  final String from, to;
+  final List<Occurrence> occurrences;
+
+  bool covers(String date) => date.compareTo(from) >= 0 && date.compareTo(to) <= 0;
 }
 
 String originText(OwnPunch p) {
@@ -111,7 +144,13 @@ String _distance(int m) => m >= 1000 ? '${(m / 1000).toStringAsFixed(1).replaceA
 /// expediente…). Os dias anteriores a [today] estão encerrados; os papéis de
 /// hoje vêm de [live] (calculados com a escala de hoje) e, sem eles, a última
 /// saída de hoje fica só "Saída", para não chutar almoço ou fim do expediente.
-List<HistoryDay> buildHistory(List<OwnPunch> punches, AttendanceEffects effects, {String? today, Map<String, PunchRole> live = const {}}) {
+///
+/// Dias que já passaram com batida esquecida ganham [HistoryDay.gap]: pelo
+/// que o servidor apurou ([server]) ou, fora dele, pela batida sem par. O dia
+/// de trabalho sem nenhuma batida entra na lista (a partir de [from]).
+/// [requested]: dias com pedido de correção aguardando o RH.
+List<HistoryDay> buildHistory(List<OwnPunch> punches, AttendanceEffects effects,
+    {String? today, Map<String, PunchRole> live = const {}, ServerGaps? server, Set<String> requested = const {}, String? from}) {
   final disregarded = {for (final d in effects.disregarded) d.punchId: d};
   final roles = _rolesByPunch(punches, disregarded.keys.toSet(), today: today, live: live);
   final byDay = <String, List<HistoryEntry>>{};
@@ -153,10 +192,57 @@ List<HistoryDay> buildHistory(List<OwnPunch> punches, AttendanceEffects effects,
           note: d != null ? 'Desconsiderada por ${d.decidedByName}: ${d.reason}' : 'Aprovada por ${i.decidedByName}: ${i.reason}',
         ));
   }
+  // Dia de trabalho sem nenhuma batida: só aparece pelo que o servidor apurou,
+  // e só dentro dos dias já buscados ([from] em diante).
+  final gaps = _gaps(server, today);
+  if (from != null) {
+    for (final MapEntry(key: date, value: gap) in gaps.gaps.entries) {
+      if (gap == DayGap.absence && date.compareTo(from) >= 0) byDay.putIfAbsent(date, () => []);
+    }
+  }
   final days = [
-    for (final MapEntry(key: date, value: entries) in byDay.entries) HistoryDay(date, entries..sort((a, b) => b.at.compareTo(a.at))),
+    for (final MapEntry(key: date, value: entries) in byDay.entries)
+      HistoryDay(
+        date,
+        entries..sort((a, b) => b.at.compareTo(a.at)),
+        gap: _gapOf(date, entries, gaps, server, today),
+        requested: requested.contains(date),
+      ),
   ]..sort((a, b) => b.date.compareTo(a.date));
   return days;
+}
+
+/// O que o servidor apurou como esquecido, por dia, e os dias que o RH
+/// justificou (esses não ganham aviso).
+({Map<String, DayGap> gaps, Set<String> excused}) _gaps(ServerGaps? server, String? today) {
+  final gaps = <String, DayGap>{};
+  final excused = <String>{};
+  for (final o in server?.occurrences ?? const <Occurrence>[]) {
+    if (today != null && o.date.compareTo(today) >= 0) continue;
+    final gap = switch (o.kind) {
+      OccurrenceKind.absence => DayGap.absence,
+      OccurrenceKind.missingExit => DayGap.missingExit,
+      OccurrenceKind.breakMissing => DayGap.breakMissing,
+      _ => null,
+    };
+    if (gap == null) continue;
+    if (o.excused) {
+      excused.add(o.date);
+      continue;
+    }
+    // A saída do expediente pesa mais que o almoço no aviso.
+    final cur = gaps[o.date];
+    if (cur == null || gap.index < cur.index) gaps[o.date] = gap;
+  }
+  return (gaps: gaps, excused: excused);
+}
+
+DayGap? _gapOf(String date, List<HistoryEntry> entries, ({Map<String, DayGap> gaps, Set<String> excused}) g, ServerGaps? server, String? today) {
+  if (today == null || date.compareTo(today) >= 0 || g.excused.contains(date)) return null;
+  if (server != null && server.covers(date)) return g.gaps[date];
+  // Fora do que o servidor apurou: só a batida que ficou sem par.
+  final valid = entries.where((e) => e.situation == 'Válida' || e.situation == 'Incluída por ajuste').length;
+  return valid.isOdd ? DayGap.unpaired : null;
 }
 
 /// O papel de cada batida válida (confirmada, reconhecida e não

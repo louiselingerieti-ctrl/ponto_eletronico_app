@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
+import '../../app/shell.dart';
 import '../../shared/icons/lucide.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
@@ -57,6 +58,40 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
       _gen++;
       _loading = false;
       WidgetsBinding.instance.addPostFrameCallback((_) => _loadWindow(today));
+      _sentSeen = -1;
+    }
+    // Recarregado ou pedido de correção enviado: o aviso dos dias esquecidos
+    // é buscado de novo (o dia pedido passa a "Correção pedida").
+    if (_linkId != null && _s.adjustmentsSent != _sentSeen) {
+      _sentSeen = _s.adjustmentsSent;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadGaps());
+    }
+  }
+
+  ServerGaps? _server;
+  Set<String> _requested = const {};
+  int _sentSeen = -1;
+
+  /// O que o servidor apurou de esquecido no mês e os dias com pedido de
+  /// correção aguardando. Melhor esforço: sem isso, o histórico segue igual e
+  /// só a batida sem par é avisada.
+  Future<void> _loadGaps() async {
+    final linkId = _linkId;
+    if (linkId == null || !mounted) return;
+    final gen = _gen;
+    try {
+      final score = await _s.callRecords((g, t) => g.myAttendanceScore(t, linkId));
+      if (!mounted || gen != _gen) return;
+      setState(() => _server = score == null ? null : ServerGaps(from: score.month.from, to: score.month.to, occurrences: score.month.occurrences));
+    } on Object {
+      // Servidor sem a rota ou falha: fica sem o que o servidor apurou.
+    }
+    try {
+      final page = await _s.callRecords((g, t) => g.adjustments(t, linkId));
+      if (!mounted || gen != _gen) return;
+      setState(() => _requested = {for (final a in page.items) if (a.status == AdjustmentStatus.pending) a.workDate});
+    } on Object {
+      // Sem a lista: o aviso continua chamando para corrigir.
     }
   }
 
@@ -116,11 +151,13 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
       children.add(Note(RecordsFailure.noLink.message));
     } else {
       final days = buildHistory(_punches, AttendanceEffects(included: _included, disregarded: _disregarded),
-          today: attendance.today, live: s.punch?.rolesToday(s.link!) ?? const {});
+          today: attendance.today, live: s.punch?.rolesToday(s.link!) ?? const {}, server: _server, requested: _requested, from: _from);
       if (_from != null && days.isEmpty) children.add(const Note('Nenhum ponto nestes dias.'));
       for (final (i, day) in days.indexed) {
         children.add(SectionTitle(day.date == attendance.today ? 'Hoje · ${shortDay(day.date)}' : shortDay(day.date),
             after: i == 0 ? SectionAfter.intro : SectionAfter.flow));
+        final gap = day.gap;
+        if (gap != null) children.add(_GapCard(date: day.date, gap: gap, requested: day.requested));
         for (final e in day.entries) {
           children.add(_EntryRow(entry: e));
         }
@@ -172,5 +209,56 @@ class _EntryRow extends StatelessWidget {
         TextAction('Ver comprovante',
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReceiptPage(punchId: receipt)))),
     ]);
+  }
+}
+
+/// Aviso do dia que passou com batida esquecida: o cartão inteiro abre o
+/// pedido de correção já no dia. Com pedido aguardando o RH, fica neutro e
+/// não abre outro.
+class _GapCard extends StatelessWidget {
+  const _GapCard({required this.date, required this.gap, required this.requested});
+  final String date;
+  final DayGap gap;
+  final bool requested;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cdf;
+    final fg = requested ? c.sub : c.warn;
+    final body = Row(children: [
+      Icon(requested ? Lucide.clock : Lucide.circleAlert, size: 22, color: fg),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(requested ? 'Correção pedida' : gap.title, style: cdfText(14, weight: 800, color: fg)),
+          Text(requested ? 'Aguardando o RH responder.' : gap.text, style: cdfText(13, color: c.ink, height: 1.4)),
+        ]),
+      ),
+      if (!requested) ...[
+        const SizedBox(width: 8),
+        Text('Corrigir ›', style: cdfText(13, weight: 800, color: c.warn)),
+      ],
+    ]);
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: requested ? c.line : c.warn));
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 4),
+      child: Material(
+        key: ValueKey('gap-$date'),
+        color: requested ? c.paper : c.warnSoft,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: requested
+            ? Semantics(liveRegion: false, child: Padding(padding: const EdgeInsets.all(12), child: body))
+            : Semantics(
+                button: true,
+                label: '${gap.title}. Pedir correção deste dia',
+                excludeSemantics: true,
+                child: InkWell(
+                  onTap: () => AppShell.of(context).openNewRequest(workDate: date, hint: gap.missing),
+                  child: Padding(padding: const EdgeInsets.all(12), child: body),
+                ),
+              ),
+      ),
+    );
   }
 }
