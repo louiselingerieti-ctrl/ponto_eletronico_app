@@ -31,7 +31,7 @@ void main() {
     expect(addDays('2026-11-01', -1), '2026-10-31');
   });
 
-  test('dias do mais recente ao mais antigo; batidas do dia em ordem; correções aprovadas aplicadas', () {
+  test('dias do mais recente ao mais antigo; no dia, da batida mais recente para a primeira; correções aprovadas aplicadas', () {
     final punches = [
       p('a', DateTime.utc(2026, 11, 10, 11)),
       p('b', DateTime.utc(2026, 11, 10, 20), kind: PunchKind.exit),
@@ -45,7 +45,8 @@ void main() {
     expect(days.map((d) => d.date), ['2026-11-11', '2026-11-10']);
     expect(days[0].entries.single.situation, 'Provisória (sem selfie)');
     expect(days[0].entries.single.ok, isFalse);
-    final ten = days[1].entries;
+    expect(days[1].entries.map((e) => e.time), ['17:00', '12:00', '08:00'], reason: 'a mais recente primeiro');
+    final ten = days[1].entries.reversed.toList();
     expect(ten.map((e) => e.time), ['08:00', '12:00', '17:00']);
     expect(ten[0].situation, 'Válida');
     expect(ten[0].ok, isTrue);
@@ -64,7 +65,7 @@ void main() {
       ],
       disregarded: const [DisregardedEffect(punchId: 'i1', workDate: '2026-11-10', reason: 'Era 08:00.', decidedByName: 'Pessoa RH')],
     );
-    final e = buildHistory(const [], effects).single.entries;
+    final e = buildHistory(const [], effects).single.entries.reversed.toList();
     expect(e.map((x) => x.time), ['08:00', '08:30']);
     expect(e[0].situation, 'Incluída por ajuste');
     expect(e[0].ok, isTrue);
@@ -80,7 +81,7 @@ void main() {
       p('a1', DateTime.utc(2026, 11, 10, 13), verdict: LocationVerdict.outside, distance: 900),
       p('a2', DateTime.utc(2026, 11, 10, 14), mock: true),
     ], const AttendanceEffects());
-    final e = days.single.entries;
+    final e = days.single.entries.reversed.toList();
     expect(e[0].origin, 'Terminal · rosto');
     expect(e[0].note, isNull, reason: 'terminal não tem localização do aparelho');
     expect(e[1].origin, 'Terminal · código');
@@ -95,9 +96,10 @@ void main() {
       p('a', DateTime.utc(2026, 11, 10, 11), nsr: 7),
       p('b', DateTime.utc(2026, 11, 10, 12), confirmed: false),
     ], const AttendanceEffects());
-    expect(days.single.entries[0].receiptPunchId, 'a');
-    expect(days.single.entries[0].nsr, 7);
-    expect(days.single.entries[1].receiptPunchId, isNull);
+    final e = days.single.entries.reversed.toList();
+    expect(e[0].receiptPunchId, 'a');
+    expect(e[0].nsr, 7);
+    expect(e[1].receiptPunchId, isNull);
   });
 
   test('papel de cada batida: almoço e fim do expediente nos dias encerrados; hoje sem escala, a última saída fica "Saída"', () {
@@ -113,9 +115,9 @@ void main() {
       p('g', DateTime.utc(2026, 11, 11, 15, 30), kind: PunchKind.exit, confirmed: false),
     ];
     final days = buildHistory([...ontem, ...hoje], const AttendanceEffects(included: [], disregarded: []), today: '2026-11-11');
-    expect(days[1].entries.map((e) => e.title), ['Entrada', 'Saída para o almoço', 'Volta do almoço', 'Saída do expediente']);
-    expect(days[0].entries.map((e) => e.title), ['Entrada', 'Saída', 'Saída']);
-    expect(days[0].entries[2].role, isNull, reason: 'a provisória não ganha papel');
+    expect(days[1].entries.map((e) => e.title), ['Saída do expediente', 'Volta do almoço', 'Saída para o almoço', 'Entrada']);
+    expect(days[0].entries.map((e) => e.title), ['Saída', 'Saída', 'Entrada']);
+    expect(days[0].entries[0].role, isNull, reason: 'a provisória não ganha papel');
 
     final comEscala = buildHistory(hoje, const AttendanceEffects(included: [], disregarded: []),
         today: '2026-11-11', live: const {'f': PunchRole.lunchOut});

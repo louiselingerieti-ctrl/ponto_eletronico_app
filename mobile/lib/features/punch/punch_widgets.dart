@@ -90,7 +90,7 @@ class _LinkCard extends StatelessWidget {
         else
           Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: Column(children: [for (final p in confirmed) _PunchLine(p, role: roles[p.id])]),
+            child: Column(children: [for (final p in confirmed.reversed) _PunchLine(p, role: roles[p.id])]),
           ),
         if (link.canPunch && link.noScheduleToday) const Muted(noScheduleBefore, top: 10),
         if (link.canPunch && link.exemptToday) const Muted(exemptBefore, top: 10),

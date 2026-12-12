@@ -47,7 +47,12 @@ void main() {
   testWidgets('comprovante da batida que vale: campos da Portaria 671 com NSR', (t) async {
     final app = await pumpRealApp(t, setup: (_, _, r) => seed(r));
     await tapNav(t, 'Histórico');
-    await tapText(t, 'Ver comprovante');
+    // No dia, a mais recente vem primeiro: o comprovante das 08:00 é o último.
+    final receipt = find.text('Ver comprovante').last;
+    await t.ensureVisible(receipt);
+    await t.pumpAndSettle();
+    await t.tap(receipt);
+    await settleSimulated(t);
     expect(app.records.requests.last.url.path, '/v1/me/punches/${FakeRecordsServer.id(1)}/receipt');
     expect(find.text('Comprovante de Registro de Ponto do Trabalhador'), findsOneWidget);
     expect(find.text('Empresa Exemplo Ltda'), findsOneWidget);

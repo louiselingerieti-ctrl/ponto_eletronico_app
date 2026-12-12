@@ -439,6 +439,8 @@ void main() {
       });
       expect(find.textContaining('Entrada às'), findsOneWidget);
       expect(find.textContaining(RegExp(r'^Saída[^·]* às ')), findsOneWidget);
+      expect(t.getTopLeft(find.textContaining(RegExp(r'^Saída[^·]* às '))).dy < t.getTopLeft(find.textContaining('Entrada às')).dy, isTrue,
+          reason: 'a batida mais recente aparece primeiro');
       expect(find.textContaining(' · tablet'), findsNWidgets(2));
       expect(find.text('No tablet da empresa · reconhecimento facial'), findsOneWidget);
       expect(find.text('No tablet da empresa · código + foto'), findsOneWidget);
