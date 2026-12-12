@@ -103,7 +103,8 @@ String? _locationNote(OwnPunch p) {
 String _distance(int m) => m >= 1000 ? '${(m / 1000).toStringAsFixed(1).replaceAll('.', ',')} km' : '$m m';
 
 /// O histórico do próprio colaborador, como o portal mostra: dias do mais
-/// recente ao mais antigo, com o que as solicitações aprovadas decidiram (a
+/// recente ao mais antigo (e, dentro do dia, da batida mais recente para a
+/// primeira), com o que as solicitações aprovadas decidiram (a
 /// batida original nunca some; a desconsiderada continua, com a situação).
 ///
 /// Cada batida válida ganha o papel no dia (Saída para o almoço, Saída do
@@ -153,7 +154,7 @@ List<HistoryDay> buildHistory(List<OwnPunch> punches, AttendanceEffects effects,
         ));
   }
   final days = [
-    for (final MapEntry(key: date, value: entries) in byDay.entries) HistoryDay(date, entries..sort((a, b) => a.at.compareTo(b.at))),
+    for (final MapEntry(key: date, value: entries) in byDay.entries) HistoryDay(date, entries..sort((a, b) => b.at.compareTo(a.at))),
   ]..sort((a, b) => b.date.compareTo(a.date));
   return days;
 }

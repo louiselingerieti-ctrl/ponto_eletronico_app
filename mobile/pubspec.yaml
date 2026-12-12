@@ -7,7 +7,7 @@ description: >-
   apresentação, isolado e sem servidor.
 publish_to: 'none'
 # O número do build vem do CI (--build-number); o +1 vale só para build local.
-version: 0.7.6+1
+version: 0.7.7+1
 
 environment:
   sdk: ^3.13.7
