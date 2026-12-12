@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../punch/punch_models.dart';
+import '../punch/punch_roles.dart';
 
 /// + Registrar, em ordem obrigatória:
 ///   1. validar a localização ATUAL (dentro de uma área autorizada);
@@ -113,7 +114,18 @@ class RegistrationDraft {
 /// Ponto gravado.
 @immutable
 class RegistrationReceipt {
-  const RegistrationReceipt({required this.kind, required this.recordedAt, required this.areaName, required this.received, this.serverNote, this.noSchedule = false});
+  const RegistrationReceipt(
+      {required this.kind, required this.recordedAt, required this.areaName, required this.received, this.serverNote, this.noSchedule = false, this.role, this.nextPlanned});
+
+  /// O papel da batida no dia (ex.: Saída para o almoço), calculado com a
+  /// escala e os pontos de hoje. null (demonstração): vale só [kind].
+  final PunchRole? role;
+
+  /// Na saída para o almoço/intervalo: a volta prevista na escala (HH:MM).
+  final String? nextPlanned;
+
+  /// O nome da batida na tela.
+  String get title => role?.label ?? kind.label;
 
   /// O vínculo está sem escala hoje: o ponto valeu, mas a tela avisa para
   /// procurar o RH.

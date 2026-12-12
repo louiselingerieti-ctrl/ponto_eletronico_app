@@ -1,4 +1,5 @@
 import 'package:casa_futuro_colaborador/features/punch/punch_models.dart';
+import 'package:casa_futuro_colaborador/features/punch/punch_roles.dart';
 import 'package:casa_futuro_colaborador/features/records/history_model.dart';
 import 'package:casa_futuro_colaborador/features/records/records_models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -97,5 +98,27 @@ void main() {
     expect(days.single.entries[0].receiptPunchId, 'a');
     expect(days.single.entries[0].nsr, 7);
     expect(days.single.entries[1].receiptPunchId, isNull);
+  });
+
+  test('papel de cada batida: almoço e fim do expediente nos dias encerrados; hoje sem escala, a última saída fica "Saída"', () {
+    final ontem = [
+      p('a', DateTime.utc(2026, 11, 10, 11)),
+      p('b', DateTime.utc(2026, 11, 10, 15), kind: PunchKind.exit),
+      p('c', DateTime.utc(2026, 11, 10, 16)),
+      p('d', DateTime.utc(2026, 11, 10, 20), kind: PunchKind.exit),
+    ];
+    final hoje = [
+      p('e', DateTime.utc(2026, 11, 11, 11)),
+      p('f', DateTime.utc(2026, 11, 11, 15), kind: PunchKind.exit),
+      p('g', DateTime.utc(2026, 11, 11, 15, 30), kind: PunchKind.exit, confirmed: false),
+    ];
+    final days = buildHistory([...ontem, ...hoje], const AttendanceEffects(included: [], disregarded: []), today: '2026-11-11');
+    expect(days[1].entries.map((e) => e.title), ['Entrada', 'Saída para o almoço', 'Volta do almoço', 'Saída do expediente']);
+    expect(days[0].entries.map((e) => e.title), ['Entrada', 'Saída', 'Saída']);
+    expect(days[0].entries[2].role, isNull, reason: 'a provisória não ganha papel');
+
+    final comEscala = buildHistory(hoje, const AttendanceEffects(included: [], disregarded: []),
+        today: '2026-11-11', live: const {'f': PunchRole.lunchOut});
+    expect(comEscala.single.entries[1].title, 'Saída para o almoço');
   });
 }

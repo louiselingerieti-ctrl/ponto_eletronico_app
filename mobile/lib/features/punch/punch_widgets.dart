@@ -7,6 +7,7 @@ import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
 import 'punch_controller.dart';
 import 'punch_models.dart';
+import 'punch_roles.dart';
 
 /// Cartão "Seu ponto hoje" da tela inicial (só no modo real): a escala do dia,
 /// os pontos já registrados e o atalho para o + Registrar.
@@ -63,7 +64,10 @@ class _LinkCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.cdf;
     final today = link.today;
-    final confirmed = link.punchesToday.where((p) => p.confirmed).toList();
+    final confirmed = link.punchesToday.where((p) => p.confirmed).toList()..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
+    final roles = controller.rolesToday(link);
+    final next = link.canPunch ? controller.nextPunch(link.employmentLinkId) : null;
+    final lunch = today == null || today.breaks.isEmpty ? '' : ' · almoço ${today.breaks.first.startsAt} às ${today.breaks.first.endsAt}';
     return Surface(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
@@ -77,7 +81,7 @@ class _LinkCard extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               H2(showCompany ? link.companyName : 'Seu ponto hoje', size: 21),
-              Muted(today == null ? 'Sem escala definida' : 'Escala de hoje: ${today.summary}', top: 3),
+              Muted(today == null ? 'Sem escala definida' : 'Escala de hoje: ${today.summary}$lunch', top: 3),
             ]),
           ),
         ]),
@@ -86,10 +90,11 @@ class _LinkCard extends StatelessWidget {
         else
           Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: Column(children: [for (final p in confirmed) _PunchLine(p)]),
+            child: Column(children: [for (final p in confirmed) _PunchLine(p, role: roles[p.id])]),
           ),
         if (link.canPunch && link.noScheduleToday) const Muted(noScheduleBefore, top: 10),
         if (link.canPunch && link.exemptToday) const Muted(exemptBefore, top: 10),
+        if (next != null && link.hasArea) _NextPunch(role: next.role, planned: next.planned),
         if (!link.hasArea)
           const Muted('A empresa ainda não cadastrou a área de trabalho. Sem ela não é possível validar o local nem registrar o ponto. Procure o RH.', top: 10),
         if (link.canPunch)
@@ -105,8 +110,9 @@ class _LinkCard extends StatelessWidget {
 }
 
 class _PunchLine extends StatelessWidget {
-  const _PunchLine(this.punch);
+  const _PunchLine(this.punch, {this.role});
   final PunchRecord punch;
+  final PunchRole? role;
 
   @override
   Widget build(BuildContext context) {
@@ -118,7 +124,7 @@ class _PunchLine extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${punch.kind.label} às ${DatesPt.hm(punch.recordedAt.toLocal())}${punch.fromTerminal ? ' · tablet' : ''}', style: cdfText(15, weight: 650, color: c.ink)),
+            Text('${role?.label ?? punch.kind.label} às ${DatesPt.hm(punch.recordedAt.toLocal())}${punch.fromTerminal ? ' · tablet' : ''}', style: cdfText(15, weight: 650, color: c.ink)),
             Text(punch.mockLocation ? '${punch.locationText} · localização simulada' : punch.locationText, style: cdfText(13, color: c.sub)),
           ]),
         ),
@@ -161,3 +167,38 @@ class _RemindersRow extends StatelessWidget {
     );
   }
 }
+
+/// "Próxima batida": o que o próximo ponto vai ser (ex.: Saída para o almoço)
+/// e o horário previsto na escala, para a pessoa não confundir o almoço com
+/// o fim do expediente.
+class _NextPunch extends StatelessWidget {
+  const _NextPunch({required this.role, required this.planned});
+  final PunchRole role;
+  final String? planned;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cdf;
+    return MergeSemantics(
+      child: Container(
+        key: const ValueKey('next-punch'),
+        margin: const EdgeInsets.only(top: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(color: c.orangeSoft, borderRadius: BorderRadius.circular(14)),
+        child: Row(children: [
+          Icon(punchRoleIcon(role), size: 18, color: c.orangeStrong),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Próxima batida: ${role.label}', style: cdfText(14, weight: 700, color: c.orangeStrong)),
+              if (planned != null) Text('Previsto $planned pela sua escala', style: cdfText(12, color: c.orangeStrong)),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Ícone de cada papel: talheres para a saída para o almoço/intervalo.
+IconData punchRoleIcon(PunchRole role) => role.isBreakOut ? Lucide.utensils : (role.isEntry ? Lucide.logIn : Lucide.logOut);

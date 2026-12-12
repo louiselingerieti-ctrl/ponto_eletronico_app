@@ -438,7 +438,7 @@ void main() {
         s.punches.addAll([terminal('p0', 'entry', 4, 'face'), terminal('p1', 'exit', 1, 'code')]);
       });
       expect(find.textContaining('Entrada às'), findsOneWidget);
-      expect(find.textContaining('Saída às'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Saída[^·]* às ')), findsOneWidget);
       expect(find.textContaining(' · tablet'), findsNWidgets(2));
       expect(find.text('No tablet da empresa · reconhecimento facial'), findsOneWidget);
       expect(find.text('No tablet da empresa · código + foto'), findsOneWidget);
@@ -461,10 +461,12 @@ void main() {
       // Como no terminal: a pessoa não escolhe Entrada ou Saída.
       expect(find.text('Confirmar registro'), findsOneWidget);
       expect(find.text('Qual registro deseja fazer?'), findsNothing);
-      expect(find.text('Entrada'), findsNothing);
+      // O nome mostrado vem da sequência (o servidor confirma), não de uma escolha.
+      expect(find.text('Você vai registrar'), findsOneWidget);
+      expect(find.text('Entrada'), findsOneWidget);
       expect(find.text('Saída'), findsNothing);
       expect(find.text('Alterar tipo de registro'), findsNothing);
-      expect(find.textContaining('O sistema define se é entrada ou saída'), findsOneWidget);
+      expect(find.textContaining('O sistema confirma pela sequência'), findsOneWidget);
       expect(writes(server), isEmpty, reason: 'nada é gravado antes de confirmar');
 
       await press(t, 'Registrar ponto');
@@ -498,8 +500,37 @@ void main() {
       });
       await toConfirm(t);
       await press(t, 'Registrar ponto');
-      expect(find.text(registered('Saída', server.now)), findsOneWidget);
+      expect(find.text(registered('Saída do expediente', server.now)), findsOneWidget);
       expect(server.punches.last['kind'], 'exit');
+    });
+
+    testWidgets('na hora do almoço: o início, a confirmação e o resultado dizem "Saída para o almoço"', (t) async {
+      final (_, server, _, _, _) = await pumpReal(t, setup: (s, _, _, _) {
+        s.breaks = [
+          {'startsAt': '12:00', 'endsAt': '13:00'},
+        ];
+        s.now = DateTime.utc(2026, 11, 11, 15, 2); // 12:02 em São Paulo
+        s.punches.add({
+          'id': 'p0',
+          'kind': 'entry',
+          'recordedAt': DateTime.utc(2026, 11, 11, 11).toIso8601String(),
+          'status': 'confirmed',
+          'locationStatus': 'inside',
+          'areaName': 'Loja Centro',
+          'distanceM': 40,
+          'mockLocation': false,
+          'faceDeadline': null,
+        });
+      });
+      expect(find.text('Próxima batida: Saída para o almoço'), findsOneWidget);
+      expect(find.text('Previsto 12:00 pela sua escala'), findsOneWidget);
+      await toConfirm(t);
+      expect(find.text('Você vai registrar'), findsOneWidget);
+      expect(find.text('Saída para o almoço'), findsOneWidget);
+      await press(t, 'Registrar ponto');
+      expect(find.text(registered('Saída para o almoço', server.now)), findsOneWidget);
+      expect(find.text('Bom almoço! Volta prevista às 13:00.'), findsOneWidget);
+      expect(server.punches.last['kind'], 'exit', reason: 'para o servidor continua sendo uma saída');
     });
 
     testWidgets('a tela mostra o que o SERVIDOR decidiu, não o que o app supôs pela jornada', (t) async {
@@ -508,7 +539,7 @@ void main() {
       final (_, server, _, _, _) = await pumpReal(t, setup: (s, _, _, _) => s.decideKind = 'exit');
       await toConfirm(t);
       await press(t, 'Registrar ponto');
-      expect(find.text(registered('Saída', server.now)), findsOneWidget);
+      expect(find.text(registered('Saída do expediente', server.now)), findsOneWidget);
       expect(find.textContaining('Entrada registrada'), findsNothing);
     });
 

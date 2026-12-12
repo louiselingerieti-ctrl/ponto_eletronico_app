@@ -5,6 +5,7 @@ import '../../shared/icons/lucide.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
 import '../punch/punch_models.dart';
+import '../punch/punch_widgets.dart' show punchRoleIcon;
 import 'history_model.dart';
 import 'link_picker.dart';
 import 'receipt_page.dart';
@@ -114,7 +115,8 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
     } else if (s.link == null) {
       children.add(Note(RecordsFailure.noLink.message));
     } else {
-      final days = buildHistory(_punches, AttendanceEffects(included: _included, disregarded: _disregarded));
+      final days = buildHistory(_punches, AttendanceEffects(included: _included, disregarded: _disregarded),
+          today: attendance.today, live: s.punch?.rolesToday(s.link!) ?? const {});
       if (_from != null && days.isEmpty) children.add(const Note('Nenhum ponto nestes dias.'));
       for (final (i, day) in days.indexed) {
         children.add(SectionTitle(day.date == attendance.today ? 'Hoje · ${shortDay(day.date)}' : shortDay(day.date),
@@ -155,7 +157,11 @@ class _EntryRow extends StatelessWidget {
     final lines = [e.origin, if (e.nsr != null) 'NSR ${nsrText(e.nsr!)}', ?e.note].join('\n');
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       EventRow(
-        icon: e.kind == null ? Lucide.plus : (e.kind == PunchKind.entry ? Lucide.logIn : Lucide.logOut),
+        icon: e.kind == null
+            ? Lucide.plus
+            : e.role != null
+                ? punchRoleIcon(e.role!)
+                : (e.kind == PunchKind.entry ? Lucide.logIn : Lucide.logOut),
         title: e.title,
         area: lines,
         time: e.time,
