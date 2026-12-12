@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../app/app_services.dart';
 import '../../shared/icons/lucide.dart';
@@ -245,6 +244,26 @@ class _NewAdjustmentPageState extends State<NewAdjustmentPage> {
     );
   }
 
+  /// Seletor de horário do aparelho, sempre em 24 h, começando no horário já
+  /// escolhido (ou 12:00).
+  Future<void> _pickTime(_IncludeField i) async {
+    final cur = RegExp(r'^(\d{2}):(\d{2})$').firstMatch(i.controller.text);
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: cur == null ? const TimeOfDay(hour: 12, minute: 0) : TimeOfDay(hour: int.parse(cur.group(1)!), minute: int.parse(cur.group(2)!)),
+      helpText: 'Horário da batida',
+      cancelText: 'Cancelar',
+      confirmText: 'OK',
+      builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true), child: child!),
+    );
+    if (picked == null || !mounted) return;
+    String two(int v) => v.toString().padLeft(2, '0');
+    setState(() {
+      i.controller.text = '${two(picked.hour)}:${two(picked.minute)}';
+      _timesError = null;
+    });
+  }
+
   Widget _includeRow(int index, _IncludeField i) {
     final c = context.cdf;
     return Surface(
@@ -260,14 +279,24 @@ class _NewAdjustmentPageState extends State<NewAdjustmentPage> {
                         i.controller.dispose();
                       })),
         ]),
-        TextFormField(
-          key: ValueKey('include-$index'),
-          controller: i.controller,
-          enabled: !_saving,
-          keyboardType: TextInputType.datetime,
-          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9:]')), LengthLimitingTextInputFormatter(5)],
-          style: cdfText(16, color: c.ink),
-          decoration: cdfInput(context, hint: 'Horário (HH:MM)'),
+        // Toque abre o seletor de horário (24 h); o texto HH:MM segue no controller.
+        Semantics(
+          button: true,
+          label: i.controller.text.isEmpty ? 'Escolher o horário da batida' : 'Horário da batida: ${i.controller.text}. Trocar',
+          excludeSemantics: true,
+          child: InkWell(
+            key: ValueKey('include-$index'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: _saving ? null : () => _pickTime(i),
+            child: InputDecorator(
+              isEmpty: i.controller.text.isEmpty,
+              decoration: cdfInput(context, hint: 'Escolher horário').copyWith(
+                suffixIcon: Icon(Lucide.clock, size: 20, color: c.sub),
+                enabled: !_saving,
+              ),
+              child: Text(i.controller.text, style: cdfText(16, weight: 600, color: c.ink)),
+            ),
+          ),
         ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
