@@ -152,15 +152,16 @@ class AppShellState extends State<AppShell> {
   /// Minha ofensiva: abre dentro do Início (o sol fica no cabeçalho).
   void openStreak() => _openIn(AppTab.home, const StreakPage());
 
-  /// "Relatar um problema": nova solicitação, dentro de Solicitações.
-  void openNewRequest() {
+  /// "Relatar um problema" (e o aviso de batida esquecida do histórico, já
+  /// com o dia [workDate] e a dica [hint]): nova solicitação, dentro de Solicitações.
+  void openNewRequest({String? workDate, String? hint}) {
     final s = AppScope.of(context);
     final link = s.link;
     if (s.realMode) {
       // Sem vínculo carregado, a lista mostra o motivo; a tela de
       // solicitação da demonstração nunca abre no modo real.
       if (link == null) return goTab(AppTab.requests);
-      return _openIn(AppTab.requests, NewAdjustmentPage(employmentLinkId: link.employmentLinkId));
+      return _openIn(AppTab.requests, NewAdjustmentPage(employmentLinkId: link.employmentLinkId, workDate: workDate, hint: hint));
     }
     _openIn(AppTab.requests, const NewRequestPage());
   }

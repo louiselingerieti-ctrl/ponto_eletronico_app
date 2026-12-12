@@ -2,6 +2,7 @@ import 'package:casa_futuro_colaborador/features/punch/punch_models.dart';
 import 'package:casa_futuro_colaborador/features/punch/punch_roles.dart';
 import 'package:casa_futuro_colaborador/features/records/history_model.dart';
 import 'package:casa_futuro_colaborador/features/records/records_models.dart';
+import 'package:casa_futuro_colaborador/features/streak/streak_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Dados fictícios.
@@ -122,5 +123,45 @@ void main() {
     final comEscala = buildHistory(hoje, const AttendanceEffects(included: [], disregarded: []),
         today: '2026-11-11', live: const {'f': PunchRole.lunchOut});
     expect(comEscala.single.entries[1].title, 'Saída para o almoço');
+  });
+
+  group('batida esquecida', () {
+    const none = AttendanceEffects();
+    Occurrence o(String date, OccurrenceKind kind, {bool excused = false}) => Occurrence(date: date, kind: kind, excused: excused);
+    ServerGaps server(List<Occurrence> occ) => ServerGaps(from: '2026-11-01', to: '2026-11-10', occurrences: occ);
+
+    test('fora do que o servidor apurou: só a batida sem par, e nunca hoje', () {
+      final days = buildHistory([
+        p('a', DateTime.utc(2026, 10, 30, 11)),
+        p('b', DateTime.utc(2026, 10, 29, 11)),
+        p('c', DateTime.utc(2026, 10, 29, 20), kind: PunchKind.exit),
+        p('d', DateTime.utc(2026, 11, 11, 11)),
+      ], none, today: '2026-11-11');
+      expect({for (final d in days) d.date: d.gap}, {'2026-11-11': null, '2026-10-30': DayGap.unpaired, '2026-10-29': null});
+    });
+
+    test('no mês apurado quem diz é o servidor; justificado pelo RH não avisa', () {
+      final days = buildHistory([
+        p('a', DateTime.utc(2026, 11, 10, 11)),
+        p('b', DateTime.utc(2026, 11, 10, 20), kind: PunchKind.exit),
+        p('c', DateTime.utc(2026, 11, 9, 11)),
+        p('e', DateTime.utc(2026, 11, 6, 11)),
+      ], none, today: '2026-11-11', server: server([
+        o('2026-11-10', OccurrenceKind.breakMissing),
+        o('2026-11-09', OccurrenceKind.missingExit, excused: true),
+        o('2026-11-06', OccurrenceKind.lateEntry),
+      ]));
+      expect({for (final d in days) d.date: d.gap}, {'2026-11-10': DayGap.breakMissing, '2026-11-09': null, '2026-11-06': null});
+    });
+
+    test('dia de trabalho sem batida entra na lista (só a partir de from); pedido aguardando marca o dia', () {
+      final days = buildHistory(const [], none,
+          today: '2026-11-11', from: '2026-11-05', requested: {'2026-11-07'},
+          server: server([o('2026-11-07', OccurrenceKind.absence), o('2026-11-03', OccurrenceKind.absence)]));
+      expect(days.single.date, '2026-11-07');
+      expect(days.single.entries, isEmpty);
+      expect(days.single.gap, DayGap.absence);
+      expect(days.single.requested, isTrue);
+    });
   });
 }

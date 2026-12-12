@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes/fake_records_server.dart';
@@ -113,5 +114,46 @@ void main() {
     app.records.failWith = null;
     await tapText(t, 'Tentar de novo');
     expect(find.text('Nenhum ponto nestes dias.'), findsOneWidget);
+  });
+
+  testWidgets('dia que passou com batida esquecida: aviso no dia; tocar abre o pedido já no dia, com a dica', (t) async {
+    final app = await pumpRealApp(t, setup: (_, _, r) {
+      r.punches.add(FakeRecordsServer.punch(1, '2026-11-10T11:00:00.000Z', nsr: 7));
+      r.score = {
+        'today': '2026-11-11',
+        'streak': {'current': 0, 'best': 0, 'status': 'none', 'recent': <Object>[]},
+        'month': {
+          'from': '2026-11-01', 'to': '2026-11-10', 'score': null, 'tier': null, 'parts': null, //
+          'scheduledDays': 0, 'presentDays': 0, 'absences': 1, 'onTimeDays': 0, 'completeDays': 0, 'achievements': <Object>[],
+          'occurrences': [
+            {'date': '2026-11-05', 'kind': 'absence', 'lateMin': null, 'excused': false},
+            {'date': '2026-11-10', 'kind': 'missing_exit', 'lateMin': null, 'excused': false},
+          ],
+        },
+      };
+    });
+    await tapNav(t, 'Histórico');
+    expect(find.text('Saída do expediente não batida'), findsOneWidget);
+    expect(find.text('Dia sem nenhuma batida'), findsOneWidget);
+    expect(find.textContaining('qui, 05/11'), findsOneWidget, reason: 'o dia sem batida entra na lista');
+    expect(find.byKey(const ValueKey('gap-2026-11-11')), findsNothing, reason: 'hoje ainda dá para bater');
+
+    await t.tap(find.text('Saída do expediente não batida'));
+    await settleSimulated(t);
+    expect(find.text('Pedir correção do ponto'), findsOneWidget);
+    expect(find.text('ter, 10/11'), findsOneWidget);
+    expect(find.text('Faltou a saída do expediente. Inclua o horário em que você realmente bateu.'), findsOneWidget);
+    expect(app.records.requests.where((r) => r.url.path == '/v1/me/punches').last.url.queryParameters['from'], '2026-11-10');
+  });
+
+  testWidgets('dia esquecido com pedido aguardando o RH: aviso neutro, sem abrir outro pedido', (t) async {
+    await pumpRealApp(t, setup: (_, _, r) {
+      r.punches.add(FakeRecordsServer.punch(1, '2026-11-10T11:00:00.000Z', nsr: 7));
+      r.adjustments.add(FakeRecordsServer.adjustment(70, workDate: '2026-11-10'));
+    });
+    await tapNav(t, 'Histórico');
+    expect(find.text('Correção pedida'), findsOneWidget);
+    expect(find.text('Aguardando o RH responder.'), findsOneWidget);
+    expect(find.text('Corrigir ›'), findsNothing);
   });
 }
