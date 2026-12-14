@@ -156,4 +156,46 @@ void main() {
     expect(find.text('Aguardando o RH responder.'), findsOneWidget);
     expect(find.text('Corrigir ›'), findsNothing);
   });
+  testWidgets('calendário: o mês inteiro, hoje escolhido; tocar num dia mostra as batidas e o resumo; setas trocam o mês', (t) async {
+    final app = await pumpRealApp(t, setup: (_, _, r) {
+      r.punches.addAll([
+        FakeRecordsServer.punch(1, '2026-11-10T11:00:00.000Z', nsr: 7),
+        FakeRecordsServer.punch(2, '2026-11-10T20:00:00.000Z', kind: 'exit', source: 'terminal', method: 'face'),
+      ]);
+    });
+    await tapNav(t, 'Histórico');
+    await t.ensureVisible(find.byKey(const ValueKey('history-view-calendar')));
+    await t.tap(find.byKey(const ValueKey('history-view-calendar')));
+    await settleSimulated(t);
+    expect(find.text('Novembro de 2026'), findsOneWidget);
+    final q = app.records.requests.where((r) => r.url.path == '/v1/me/punches').last.url.queryParameters;
+    expect([q['from'], q['to']], ['2026-11-01', '2026-11-11']);
+    expect(find.textContaining('Hoje · qua, 11/11'), findsOneWidget);
+    expect(find.text('Nenhuma batida neste dia.'), findsOneWidget);
+
+    await t.ensureVisible(find.byKey(const ValueKey('cal-2026-11-10')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('cal-2026-11-10')));
+    await t.pumpAndSettle();
+    expect(find.text('ter, 10/11'), findsOneWidget);
+    expect(find.text('2 batidas · 9h00'), findsOneWidget);
+    expect(find.textContaining('Terminal · rosto'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp(r'^ter, 10/11: batidas em ordem$')), findsOneWidget);
+
+    expect(find.bySemanticsLabel('Próximo mês'), findsOneWidget);
+    await t.ensureVisible(find.bySemanticsLabel('Mês anterior'));
+    await t.pumpAndSettle();
+    await t.tap(find.bySemanticsLabel('Mês anterior'));
+    await settleSimulated(t);
+    expect(find.text('Outubro de 2026'), findsOneWidget);
+    final q2 = app.records.requests.where((r) => r.url.path == '/v1/me/punches').last.url.queryParameters;
+    expect([q2['from'], q2['to']], ['2026-10-01', '2026-10-31']);
+    expect(find.text('Toque num dia para ver as batidas.'), findsOneWidget);
+
+    await t.ensureVisible(find.byKey(const ValueKey('history-view-list')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('history-view-list')));
+    await settleSimulated(t);
+    expect(find.text('Ver dias anteriores'), findsOneWidget, reason: 'a lista continua como era');
+  });
 }

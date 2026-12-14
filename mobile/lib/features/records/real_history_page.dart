@@ -7,8 +7,10 @@ import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
 import '../punch/punch_models.dart';
 import '../punch/punch_widgets.dart' show punchRoleIcon;
+import 'history_calendar.dart';
 import 'history_model.dart';
 import 'link_picker.dart';
+import 'month_calendar.dart';
 import 'receipt_page.dart';
 import 'records_models.dart';
 
@@ -36,6 +38,19 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
   int _gen = 0;
   RecordsFailure? _error;
 
+  /// Segunda visualização: o mês em calendário. Busca o mês inteiro (até hoje)
+  /// à parte da lista, que segue em janelas de 14 dias.
+  bool _calendar = false;
+  String? _month;
+  String? _selected;
+  final _mPunches = <OwnPunch>[];
+  final _mIncluded = <IncludedEffect>[];
+  final _mDisregarded = <DisregardedEffect>[];
+  bool _mLoading = false;
+  bool _mLoaded = false;
+  int _mGen = 0;
+  RecordsFailure? _mError;
+
   AppServices get _s => AppScope.of(context);
 
   @override
@@ -59,6 +74,15 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
       _loading = false;
       WidgetsBinding.instance.addPostFrameCallback((_) => _loadWindow(today));
       _sentSeen = -1;
+      // O calendário também volta a buscar o mês que está na tela.
+      _mGen++;
+      _mLoading = false;
+      _mLoaded = false;
+      _clearMonth();
+      if (_calendar) {
+        final month = _month ?? monthOf(today);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _loadMonth(month));
+      }
     }
     // Recarregado ou pedido de correção enviado: o aviso dos dias esquecidos
     // é buscado de novo (o dia pedido passa a "Correção pedida").
@@ -93,6 +117,61 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
     } on Object {
       // Sem a lista: o aviso continua chamando para corrigir.
     }
+  }
+
+  void _clearMonth() {
+    _mPunches.clear();
+    _mIncluded.clear();
+    _mDisregarded.clear();
+  }
+
+  /// Busca o mês inteiro, do dia 1 até o último dia ou hoje (o servidor aceita até 31 dias).
+  Future<void> _loadMonth(String month) async {
+    final linkId = _linkId;
+    final today = _s.punch?.attendance?.today;
+    if (linkId == null || today == null) return;
+    final gen = ++_mGen;
+    final last = monthLast(month);
+    final to = last.compareTo(today) > 0 ? today : last;
+    setState(() {
+      _month = month;
+      _mLoading = true;
+      _mLoaded = false;
+      _mError = null;
+      _clearMonth();
+    });
+    try {
+      final (punches, effects) = await _s.callRecords((g, t) async {
+        final r = await Future.wait<Object>([g.punches(t, linkId, from: month, to: to), g.effects(t, linkId, from: month, to: to)]);
+        return (r[0] as List<OwnPunch>, r[1] as AttendanceEffects);
+      });
+      if (!mounted || gen != _mGen) return;
+      setState(() {
+        _mPunches.addAll(punches);
+        _mIncluded.addAll(effects.included);
+        _mDisregarded.addAll(effects.disregarded);
+        _mLoaded = true;
+      });
+    } on RecordsException catch (e) {
+      if (mounted && gen == _mGen) setState(() => _mError = e.failure);
+    } finally {
+      if (mounted && gen == _mGen) setState(() => _mLoading = false);
+    }
+  }
+
+  void _setView(bool calendar) {
+    final today = _s.punch?.attendance?.today;
+    setState(() => _calendar = calendar);
+    if (calendar && today != null && !_mLoaded && !_mLoading) {
+      _selected ??= today;
+      _loadMonth(_month ?? monthOf(today));
+    }
+  }
+
+  void _goMonth(String month, String today) {
+    // No mês atual, hoje já vem escolhido; nos outros, a pessoa toca no dia.
+    _selected = month == monthOf(today) ? today : null;
+    _loadMonth(month);
   }
 
   /// Busca [to - 13, to] e junta ao que já está na tela.
@@ -149,7 +228,11 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
       children.add(Note(s.punch?.error?.message ?? 'Buscando os seus dados.'));
     } else if (s.link == null) {
       children.add(Note(RecordsFailure.noLink.message));
+    } else if (_calendar) {
+      children.add(HistoryViewToggle(calendar: true, onChanged: _setView));
+      children.addAll(_calendarView(attendance.today));
     } else {
+      children.add(HistoryViewToggle(calendar: false, onChanged: _setView));
       final days = buildHistory(_punches, AttendanceEffects(included: _included, disregarded: _disregarded),
           today: attendance.today, live: s.punch?.rolesToday(s.link!) ?? const {}, server: _server, requested: _requested, from: _from);
       if (_from != null && days.isEmpty) children.add(const Note('Nenhum ponto nestes dias.'));
@@ -180,6 +263,56 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
     }
     children.add(const SizedBox(height: 4));
     return ColoredBox(color: c.bg, child: PageBody(onRefresh: _refresh, children: children));
+  }
+
+  /// O mês em calendário e, abaixo, as batidas do dia tocado (com o aviso de
+  /// correção, igual à lista).
+  List<Widget> _calendarView(String today) {
+    final s = _s;
+    final month = _month ?? monthOf(today);
+    final days = {
+      for (final d in buildHistory(_mPunches, AttendanceEffects(included: _mIncluded, disregarded: _mDisregarded),
+          today: today, live: s.punch?.rolesToday(s.link!) ?? const {}, server: _server, requested: _requested, from: month))
+        d.date: d,
+    };
+    final out = <Widget>[
+      MonthCalendar(
+        month: month,
+        today: today,
+        days: _mLoaded ? days : const {},
+        selected: _selected,
+        onSelect: (d) => setState(() => _selected = d),
+        onPrev: _mLoading ? null : () => _goMonth(addMonths(month, -1), today),
+        onNext: _mLoading || month.compareTo(monthOf(today)) >= 0 ? null : () => _goMonth(addMonths(month, 1), today),
+      ),
+    ];
+    final error = _mError;
+    if (error != null) {
+      return out
+        ..addAll([
+          const SizedBox(height: 12),
+          StatusBadge(error.message, tone: BadgeTone.pending, icon: Lucide.circleAlert),
+          SecondaryButton('Tentar de novo', onPressed: () => _loadMonth(month)),
+        ]);
+    }
+    if (_mLoading || !_mLoaded) return out..add(const Padding(padding: EdgeInsets.only(top: 16), child: Note('Buscando os seus pontos do mês.')));
+    final sel = _selected;
+    if (sel == null || sel.substring(0, 7) != month.substring(0, 7)) {
+      return out..add(const Padding(padding: EdgeInsets.only(top: 16), child: Note('Toque num dia para ver as batidas.')));
+    }
+    final day = days[sel];
+    out.add(SectionTitle(sel == today ? 'Hoje · ${shortDay(sel)}' : shortDay(sel), action: day == null || day.entries.isEmpty ? null : Text(daySummary(day), style: cdfText(13, weight: 700, color: context.cdf.sub))));
+    final gap = day?.gap;
+    if (gap != null) out.add(_GapCard(date: sel, gap: gap, requested: day!.requested));
+    if (day == null || day.entries.isEmpty) {
+      if (gap == null) out.add(const Note('Nenhuma batida neste dia.'));
+    } else {
+      for (final e in day.entries) {
+        out.add(_EntryRow(entry: e));
+      }
+    }
+    out.add(const Note('Horários de Brasília. A batida original nunca é apagada: a corrigida continua aqui, com a situação.'));
+    return out;
   }
 }
 
