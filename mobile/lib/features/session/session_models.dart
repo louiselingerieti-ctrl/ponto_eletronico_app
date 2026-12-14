@@ -9,6 +9,7 @@ class SessionUser {
     required this.name,
     required this.mustChangePassword,
     required this.sessionExpiresAt,
+    this.twoFactorEnabled = false,
   });
 
   final String accountId;
@@ -16,6 +17,10 @@ class SessionUser {
   final String name;
   final bool mustChangePassword;
   final DateTime sessionExpiresAt;
+
+  /// Verificação em duas etapas ligada (código do app autenticador). A Gestão
+  /// no app exige: dá para aprovar ajustes pelo celular.
+  final bool twoFactorEnabled;
 
   String get firstName {
     final t = name.trim();
@@ -57,9 +62,17 @@ class Membership {
 
   bool get usable => tenantActive && membershipActive;
 
-  /// O app é só para o COLABORADOR: exige o papel `employee`. Papéis de
-  /// gestão (tenant_admin, hr, manager) não dão acesso ao app.
+  /// Bate ponto pelo app ("Meu ponto"): papel `employee`.
   bool get isEmployee => roles.contains('employee');
+
+  static const managementRoles = {'tenant_owner', 'tenant_admin', 'hr', 'manager'};
+
+  /// Gere pessoas (dono, administrador, RH ou gestor): vê a "Gestão" no app.
+  /// O que pode fazer em cada pedido continua decidido pelo servidor.
+  bool get canManage => roles.any(managementRoles.contains);
+
+  /// O app serve a este acesso: bate ponto, gere, ou os dois.
+  bool get usesApp => isEmployee || canManage;
 }
 
 /// Falhas de autenticação, já traduzidas para o que a tela precisa mostrar.

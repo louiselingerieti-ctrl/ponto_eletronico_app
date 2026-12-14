@@ -7,6 +7,7 @@ import 'app/app_services.dart';
 import 'integration/backend/backend_auth_gateway.dart';
 import 'features/punch/punch_controller.dart';
 import 'integration/backend/backend_config.dart';
+import 'integration/backend/backend_management_gateway.dart';
 import 'integration/backend/backend_punch_gateway.dart';
 import 'integration/backend/backend_presence_gateway.dart';
 import 'integration/backend/backend_records_gateway.dart';
@@ -52,6 +53,8 @@ void main() {
     records: base == null ? null : BackendRecordsGateway(baseUrl: base, store: store),
     portalUrl: BackendConfig.portalUrl,
     openUrl: PortalBrowser.open,
+    // Gestão (dono, administrador, RH, gestor): decidir pedidos de ajuste.
+    management: base == null ? null : BackendManagementGateway(baseUrl: base, store: store),
     preferences: SecurePreferences(),
     // Chegada ao local (Android): só liga com o aceite da pessoa, no Perfil.
     presence: base == null ? null : (device: const AndroidGeofenceDevice(), gateway: BackendPresenceGateway(baseUrl: base, store: store)),

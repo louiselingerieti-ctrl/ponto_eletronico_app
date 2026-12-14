@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 
 import '../demo/demo_backend.dart';
 import '../demo/demo_registration.dart';
+import '../features/management/management_controller.dart';
+import '../features/management/management_models.dart';
 import '../features/punch/punch_controller.dart';
 import '../features/presence/presence_controller.dart';
 import '../features/presence/presence_models.dart';
@@ -15,23 +17,60 @@ import '../features/session/session_models.dart';
 import '../features/streak/streak_models.dart';
 import 'local_preferences.dart';
 
+/// "Meu ponto" (bater ponto) ou "Gestão" (decidir pedidos).
+enum AppMode { ponto, management }
+
 /// Sessão do app em dois modos EXPLÍCITOS (nunca há troca silenciosa):
 /// - real: [auth] presente → conta do backend (login, nome, empresa);
 /// - demonstração: sessão simulada, não autentica.
 /// Em ambos, detecções, áreas e solicitações continuam SIMULADAS (o backend
 /// ainda não tem essas rotas) e a tela avisa isso no modo real.
 class AppServices extends ChangeNotifier {
-  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl, this.openUrl, LocalPreferences? preferences, ({GeofenceDevice device, PresenceGateway gateway})? presence})
+  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl, this.openUrl, LocalPreferences? preferences, ({GeofenceDevice device, PresenceGateway gateway})? presence, ManagementGateway? management})
       : _now = now,
         _prefs = preferences ?? MemoryPreferences(),
         records = auth != null ? records : null,
         // ignore: prefer_initializing_formals
         _demoSignedIn = signedIn,
         punch = auth != null && punch != null ? PunchController(punch) : null,
-        presence = auth != null && presence != null ? PresenceController(device: presence.device, gateway: presence.gateway) : null {
+        presence = auth != null && presence != null ? PresenceController(device: presence.device, gateway: presence.gateway) : null,
+        management = auth != null && management != null ? ManagementController(management) : null {
     _backend = DemoBackend(now: now)..addListener(notifyListeners);
     this.punch?.addListener(_watchPunch);
     this.presence?.addListener(notifyListeners);
+    this.management?.addListener(notifyListeners);
+  }
+
+  /// Gestão (dono, administrador, RH, gestor): fila de pedidos de ajuste.
+  /// Só no modo real e com o adaptador do servidor.
+  final ManagementController? management;
+
+  /// O acesso escolhido bate ponto pelo app ("Meu ponto").
+  bool get hasPonto => !realMode || (_membership?.isEmployee ?? false);
+
+  /// O acesso escolhido gere pessoas: mostra a "Gestão".
+  bool get canManage => realMode && management != null && (_membership?.canManage ?? false);
+
+  /// A Gestão exige verificação em duas etapas na conta.
+  bool get managementLocked => !(_user?.twoFactorEnabled ?? false);
+
+  AppMode _mode = AppMode.ponto;
+
+  /// "Meu ponto" ou "Gestão". Quem só gere fica sempre na Gestão.
+  AppMode get mode => !hasPonto && canManage ? AppMode.management : (canManage ? _mode : AppMode.ponto);
+
+  void setMode(AppMode m) {
+    if (_mode == m) return;
+    _mode = m;
+    notifyListeners();
+    if (m == AppMode.management) _attachManagement();
+  }
+
+  /// Busca a fila (para o número no topo e a Gestão), se a conta pode.
+  void _attachManagement() {
+    final m = _membership;
+    if (!canManage || managementLocked || m == null) return;
+    unawaited(management?.attach(m.tenantId));
   }
 
   /// Endereço do portal (PORTAL_URL no build). Opcional: sem ele, vale o de
@@ -530,6 +569,9 @@ class AppServices extends ChangeNotifier {
     }
   }
 
+  /// O app serve ao acesso: bate ponto, ou gere (com a Gestão disponível).
+  bool _servedByApp(Membership m) => m.isEmployee || (m.canManage && management != null);
+
   /// Acessos ativos em organização suspensa pela plataforma.
   static List<String> _suspendedNames(List<Membership> all) =>
       [for (final m in all.where((m) => m.membershipActive && m.tenantSuspended)) m.tenantName];
@@ -561,8 +603,8 @@ class AppServices extends ChangeNotifier {
       _failure = AuthFailure.noActiveAccess;
       return false;
     }
-    // Só acessos de COLABORADOR entram no app; gestão usa o portal.
-    final ms = active.where((m) => m.isEmployee).toList();
+    // Entram os acessos que o app serve: bater ponto e/ou gerir.
+    final ms = active.where(_servedByApp).toList();
     if (ms.isEmpty) {
       await a.signOut();
       _failure = AuthFailure.notEmployee;
@@ -572,7 +614,8 @@ class AppServices extends ChangeNotifier {
     _choices = ms;
     _membership = ms.length == 1 ? ms.single : null;
     final chosen = _membership;
-    if (chosen != null) unawaited(punch?.load(chosen.tenantId));
+    if (chosen != null && chosen.isEmployee) unawaited(punch?.load(chosen.tenantId));
+    _attachManagement();
     _streakReady = _loadStreakPreference();
     return true;
   }
@@ -597,7 +640,7 @@ class AppServices extends ChangeNotifier {
       final u = await a.restore();
       if (u == null) return await _endSession(AuthFailure.sessionExpired);
       final all = await a.memberships();
-      final ms = all.where((m) => m.usable && m.isEmployee).toList();
+      final ms = all.where((m) => m.usable && _servedByApp(m)).toList();
       final same = ms.where((m) => m.tenantId == current.tenantId).firstOrNull;
       if (same == null) {
         if (all.any((m) => m.tenantId == current.tenantId && m.membershipActive && m.tenantSuspended)) {
@@ -610,6 +653,8 @@ class AppServices extends ChangeNotifier {
       _choices = ms;
       _membership = same;
       notifyListeners();
+      if (canManage && !managementLocked) await management?.attach(same.tenantId, force: true);
+      if (!same.isEmployee) return management?.error?.message;
       await punch?.refresh();
       await _loadPhoto(force: true);
       await _loadScore(force: true);
@@ -637,7 +682,10 @@ class AppServices extends ChangeNotifier {
   void chooseMembership(Membership m) {
     if (!_choices.contains(m)) return;
     _membership = m;
-    unawaited(punch?.load(m.tenantId));
+    _mode = AppMode.ponto;
+    management?.reset();
+    if (m.isEmployee) unawaited(punch?.load(m.tenantId));
+    _attachManagement();
     notifyListeners();
   }
 
@@ -649,6 +697,8 @@ class AppServices extends ChangeNotifier {
     await _forgetGoogle();
     await punch?.reset();
     await presence?.reset();
+    management?.reset();
+    _mode = AppMode.ponto;
     _backend
       ..removeListener(notifyListeners)
       ..dispose();
@@ -677,6 +727,7 @@ class AppServices extends ChangeNotifier {
   void dispose() {
     registration.dispose();
     punch?.dispose();
+    management?.dispose();
     presence?.dispose();
     _backend.dispose();
     super.dispose();

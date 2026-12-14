@@ -32,6 +32,10 @@ class FakeBackend {
 
   /// Conta com verificação em duas etapas (Better Auth, plugin twoFactor).
   bool twoFactor = false;
+
+  /// /v1/me informa a verificação em duas etapas ligada (sem pedir o código
+  /// no login, para os testes da Gestão).
+  bool reportTwoFactor = false;
   bool twoFactorChallengeExpired = false;
   int twoFactorFailures = 0;
   static const totpOk = '123456';
@@ -133,6 +137,7 @@ class FakeBackend {
                   'name': 'Ana Souza',
                   'mustChangePassword': mustChange,
                   'sessionExpiresAt': '2026-11-11T23:00:00.000Z',
+                  'twoFactorEnabled': twoFactor || reportTwoFactor,
                 }),
                 200,
                 headers: {'content-type': 'application/json; charset=utf-8'});

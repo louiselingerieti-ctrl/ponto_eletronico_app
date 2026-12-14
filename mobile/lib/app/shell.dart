@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../features/areas/areas_page.dart';
 import '../features/history/history_page.dart';
 import '../features/home/home_page.dart';
+import '../features/management/management_pages.dart';
 import '../features/profile/profile_page.dart';
 import '../features/punch/punch_controller.dart';
 import '../features/registration/register_page.dart';
@@ -190,29 +191,66 @@ class AppShellState extends State<AppShell> {
         AppTab.profile => const ProfilePage(),
       };
 
+  /// Gestão (quem gere pessoas): Painel, Pedidos e Perfil.
+  final _management = GlobalKey<ManagementAreaState>();
+
   @override
   Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    // "Gestão" no lugar de "Meu ponto": o ponto fica guardado (estado
+    // preservado), só sai da tela. Quem só gere nunca vê o ponto.
+    final managing = s.mode == AppMode.management;
+    final management = s.canManage
+        ? ManagementArea(
+            key: _management,
+            profile: const ProfilePage(),
+            navBuilder: (current, onSelect) => ManagementNav(current: current, onSelect: onSelect),
+          )
+        : null;
     return PopScope(
       // Voltar do Android fecha detalhe/formulário antes de sair da área.
-      canPop: !_nestedCanPop,
+      // Na Gestão, quem trata o voltar é a própria área.
+      canPop: managing || !_nestedCanPop,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _keys[_tab]!.currentState?.maybePop();
+        if (!didPop && !managing) _keys[_tab]!.currentState?.maybePop();
       },
       child: Scaffold(
         // O conteúdo rola por baixo da faixa transparente onde o círculo
         // central sobe; PageBody compensa com o respiro inferior.
-        extendBody: true,
+        extendBody: !managing,
         body: SafeArea(
           bottom: false,
           child: Column(children: [
             BrandHeader(
-              onAvatar: () => goTab(AppTab.profile),
+              onAvatar: managing ? () => _management.currentState?.go(ManagementTab.profile) : () => goTab(AppTab.profile),
               // O sol em todas as áreas, na tela principal delas (não sobre um
               // detalhe nem sobre a própria Minha ofensiva, que abre no Início).
-              onSun: _nestedCanPop ? null : openStreak,
+              onSun: managing || _nestedCanPop ? null : openStreak,
             ),
+            if (s.hasPonto && s.canManage) const ModeSwitch(),
             Expanded(
-              child: PageView(
+              child: !s.hasPonto && management != null
+                  ? management
+                  : IndexedStack(
+                      index: managing && management != null ? 1 : 0,
+                      children: [
+                        TickerMode(
+                          enabled: !managing,
+                          child: ExcludeSemantics(excluding: managing, child: _pontoPages()),
+                        ),
+                        ?management,
+                      ],
+                    ),
+            ),
+          ]),
+        ),
+        bottomNavigationBar: managing ? null : CdfBottomNav(current: _tab, onSelect: _tap),
+      ),
+    );
+  }
+
+  Widget _pontoPages() {
+    return PageView(
                 controller: _pages,
                 onPageChanged: _onPageChanged,
                 // Dentro de um detalhe ou formulário, deslizar não troca de
@@ -242,13 +280,42 @@ class AppShellState extends State<AppShell> {
                       ),
                     ),
                 ],
-              ),
-            ),
-          ]),
+              );
+  }
+}
+
+/// Menu da Gestão: Painel, Pedidos e Perfil (mesmo estilo do menu do app).
+class ManagementNav extends StatelessWidget {
+  const ManagementNav({super.key, required this.current, required this.onSelect});
+  final ManagementTab current;
+  final ValueChanged<ManagementTab> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cdf;
+    final labelLine = MediaQuery.textScalerOf(context).scale(16);
+    final itemHeight = (8 + CdfSize.icon + 5 + labelLine + 1).clamp(50.0, double.infinity);
+    Widget item(ManagementTab t, IconData icon, String label) => Expanded(
+          child: _NavItem(icon: icon, label: label, selected: current == t, center: false, onTap: () => onSelect(t)),
+        );
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Container(
+        key: const ValueKey('management-nav'),
+        decoration: BoxDecoration(color: c.paper, border: Border(top: BorderSide(color: c.line))),
+        padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
+        child: ContentWidth(
+          child: SizedBox(
+            height: itemHeight,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              item(ManagementTab.dashboard, Lucide.house, 'Painel'),
+              item(ManagementTab.requests, Lucide.inbox, 'Pedidos'),
+              item(ManagementTab.profile, Lucide.userRound, 'Perfil'),
+            ]),
+          ),
         ),
-        bottomNavigationBar: CdfBottomNav(current: _tab, onSelect: _tap),
       ),
-    );
+      const DemoFooter(),
+    ]);
   }
 }
 
