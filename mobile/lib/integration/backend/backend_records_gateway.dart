@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../../features/profile/email_alerts.dart' show EmailAlert;
 import '../../features/punch/punch_models.dart' show PunchKind, LocationVerdict;
+import '../../features/records/hour_bank_model.dart';
 import '../../features/records/records_models.dart';
 import '../../features/streak/streak_models.dart';
 import 'session_store.dart';
@@ -20,6 +21,7 @@ import 'session_store.dart';
 /// - GET/PUT /v1/me/notification-preferences ({items})  (alertas por e-mail)
 /// - GET  /v1/me/photo?employmentLinkId                  → {mime, dataBase64, updatedAt}
 /// - GET  /v1/me/attendance-score?employmentLinkId       → {today, streak, month}
+/// - GET  /v1/me/hour-bank                               → {links: [...]}
 /// Todas levam `X-Tenant-Id`; as escritas, `Origin` igual à origem da API.
 ///
 /// Nunca registra (log) cookie ou corpo de resposta.
@@ -262,7 +264,51 @@ class BackendRecordsGateway implements RecordsGateway {
     return _score(_check(r, 200));
   }
 
+  /// Servidor antigo, sem a rota: 404 genérico (sem código) → null.
+  @override
+  Future<List<HourBankLink>?> myHourBank(String tenantId) async {
+    final headers = await _headers(tenantId);
+    final r = await _send(() => _client.get(_u('/v1/me/hour-bank'), headers: headers));
+    if (r.statusCode == 404 && _failure(r) == RecordsFailure.server) return null;
+    final j = _check(r, 200);
+    return [for (final raw in _list(j['links'])) _bankLink(_map(raw))];
+  }
+
   // ------------------------------------------------------------- conversão
+
+  static HourBankLink _bankLink(Map<String, Object?> m) {
+    final expiring = m['expiring'];
+    return HourBankLink(
+      employmentLinkId: _str(m, 'employmentLinkId'),
+      companyName: _str(m, 'companyName'),
+      configured: m['configured'] == true,
+      asOf: _str(m, 'asOf'),
+      balanceMinutes: _int(m, 'balanceMinutes'),
+      pendingMinutes: _int(m, 'pendingMinutes'),
+      days: [for (final raw in _list(m['days'])) _bankDay(_map(raw))],
+      // Servidor sem o campo: nada vencendo.
+      expiring: [
+        if (expiring is List)
+          for (final raw in expiring) BankExpiring(expiresOn: _str(_map(raw), 'expiresOn'), minutes: _int(_map(raw), 'minutes'))
+      ],
+    );
+  }
+
+  static BankDay _bankDay(Map<String, Object?> d) {
+    final reason = d['reason'];
+    final absence = d['absenceMin'];
+    return BankDay(
+      date: _str(d, 'date'),
+      balanceMin: _int(d, 'balanceMin'),
+      pendingMin: _int(d, 'pendingMin'),
+      approvedMin: _int(d, 'approvedMin'),
+      rejectedMin: _int(d, 'rejectedMin'),
+      status: OvertimeStatus.parse(d['status']),
+      reason: reason is String && reason.trim().isNotEmpty ? reason : null,
+      // Servidor antigo, sem o campo: sem falta.
+      absenceMin: absence is num ? absence.round() : 0,
+    );
+  }
 
   static AttendanceScore _score(Map<String, Object?> j) {
     final streak = _map(j['streak']);

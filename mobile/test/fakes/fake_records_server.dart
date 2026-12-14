@@ -55,6 +55,9 @@ class FakeRecordsServer {
   /// Ofensiva e assiduidade (GET /v1/me/attendance-score). null = servidor
   /// antigo, sem a rota (404 genérico, sem código).
   Map<String, Object?>? score;
+
+  /// Banco de horas (GET /v1/me/hour-bank). null = servidor antigo, sem a rota.
+  Map<String, Object?>? hourBank;
   int scoreGets = 0;
 
   static Map<String, Object?> punch(int n, String recordedAt, {String kind = 'entry', String status = 'confirmed', String source = 'app',
@@ -172,6 +175,8 @@ class FakeRecordsServer {
           if (q['employmentLinkId'] != link) return _error(404, 'employment_link_not_found');
           return _json(sc);
         }
+        final hb = hourBank;
+        if (r.method == 'GET' && path == '/v1/me/hour-bank' && hb != null) return _json(hb);
         if (r.method == 'GET' && path == '/v1/me/photo' && !photoRouteMissing) {
           photoGets++;
           if (q['employmentLinkId'] != link) return _error(404, 'employment_link_not_found');
