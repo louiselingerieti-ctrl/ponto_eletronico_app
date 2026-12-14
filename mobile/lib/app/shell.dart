@@ -4,6 +4,7 @@ import '../features/areas/areas_page.dart';
 import '../features/history/history_page.dart';
 import '../features/home/home_page.dart';
 import '../features/management/management_pages.dart';
+import '../features/more/more_page.dart';
 import '../features/profile/profile_page.dart';
 import '../features/punch/punch_controller.dart';
 import '../features/registration/register_page.dart';
@@ -18,9 +19,10 @@ import '../shared/widgets/person_avatar.dart';
 import '../features/registration/registration_controller.dart';
 import 'app_services.dart';
 
-/// Ordem fixa do menu: Início · Histórico · + Registrar · Solicitações · Perfil.
+/// Ordem fixa do menu: Início · Histórico · + Registrar · Solicitações · Mais.
 /// Áreas não é aba: abre pelo Início (e pelo Perfil) com Início selecionado.
-enum AppTab { home, history, register, requests, profile }
+/// Mais reúne Meu perfil, Banco de horas, Ofensiva, Configurações e Ajuda.
+enum AppTab { home, history, register, requests, more }
 
 /// Estrutura principal: cabeçalho fixo, cinco áreas com navegação própria
 /// (estado preservado) e menu inferior obrigatório.
@@ -70,6 +72,7 @@ class AppShellState extends State<AppShell> {
   void dispose() {
     _punch?.removeListener(_openRegisterIfAsked);
     _pages.dispose();
+    bankRequest.dispose();
     super.dispose();
   }
 
@@ -146,6 +149,22 @@ class AppShellState extends State<AppShell> {
   /// Minha ofensiva: abre dentro do Início (o sol fica no cabeçalho).
   void openStreak() => _openIn(AppTab.home, const StreakPage());
 
+  /// Meu perfil (foto do cabeçalho): abre dentro do Mais, sobre a lista.
+  void openProfile() {
+    _keys[AppTab.more]!.currentState?.popUntil((r) => r.isFirst);
+    _openIn(AppTab.more, const ProfilePage());
+  }
+
+  /// Banco de horas (Mais): o Histórico já na visão "Banco de horas".
+  /// O pedido fica guardado até o Histórico existir e atendê-lo.
+  final bankRequest = ValueNotifier<bool>(false);
+
+  void openBank() {
+    _keys[AppTab.history]!.currentState?.popUntil((r) => r.isFirst);
+    bankRequest.value = true;
+    goTab(AppTab.history);
+  }
+
   /// "Relatar um problema" (e o aviso de batida esquecida do histórico, já
   /// com o dia [workDate] e a dica [hint]): nova solicitação, dentro de Solicitações.
   void openNewRequest({String? workDate, String? hint}) {
@@ -188,7 +207,7 @@ class AppShellState extends State<AppShell> {
         AppTab.history => const HistoryPage(),
         AppTab.register => const RegisterPage(),
         AppTab.requests => const RequestsPage(),
-        AppTab.profile => const ProfilePage(),
+        AppTab.more => const MorePage(),
       };
 
   /// Gestão (quem gere pessoas): Painel, Pedidos e Perfil.
@@ -203,7 +222,7 @@ class AppShellState extends State<AppShell> {
     final management = s.canManage
         ? ManagementArea(
             key: _management,
-            profile: const ProfilePage(),
+            profile: const ProfilePage(standalone: true),
             navBuilder: (current, onSelect) => ManagementNav(current: current, onSelect: onSelect),
           )
         : null;
@@ -222,7 +241,7 @@ class AppShellState extends State<AppShell> {
           bottom: false,
           child: Column(children: [
             BrandHeader(
-              onAvatar: managing ? () => _management.currentState?.go(ManagementTab.profile) : () => goTab(AppTab.profile),
+              onAvatar: managing ? () => _management.currentState?.go(ManagementTab.profile) : openProfile,
               // O sol em todas as áreas, na tela principal delas (não sobre um
               // detalhe nem sobre a própria Minha ofensiva, que abre no Início).
               onSun: managing || _nestedCanPop ? null : openStreak,
@@ -414,7 +433,7 @@ class BrandHeader extends StatelessWidget {
   }
 }
 
-/// Menu inferior: Início, Histórico, + Registrar, Solicitações, Perfil.
+/// Menu inferior: Início, Histórico, + Registrar, Solicitações, Mais.
 /// O círculo laranja (52, contorno 4 na cor da superfície) sobe ~24 acima
 /// dos outros ícones; o rótulo "Registrar" fica na mesma linha dos demais.
 class CdfBottomNav extends StatelessWidget {
@@ -458,7 +477,7 @@ class CdfBottomNav extends StatelessWidget {
                 item(AppTab.history, Lucide.listChecks, 'Histórico'),
                 item(AppTab.register, Lucide.plus, 'Registrar'),
                 item(AppTab.requests, Lucide.messageSquare, 'Solicitações'),
-                item(AppTab.profile, Lucide.userRound, 'Perfil'),
+                item(AppTab.more, Lucide.ellipsis, 'Mais'),
               ]),
             ),
           ),

@@ -46,4 +46,11 @@ abstract final class Lucide {
   static const moon = IconData(0xe122, fontFamily: _f);
   static const pause = IconData(0xe132, fontFamily: _f);
   static const award = IconData(0xe053, fontFamily: _f);
+  // Mais e Configurações.
+  static const ellipsis = IconData(0xe0ba, fontFamily: _f);
+  static const settings = IconData(0xe158, fontFamily: _f);
+  static const mail = IconData(0xe113, fontFamily: _f);
+  static const smartphone = IconData(0xe167, fontFamily: _f);
+  static const calendarClock = IconData(0xe304, fontFamily: _f);
+  static const externalLink = IconData(0xe0bd, fontFamily: _f);
 }

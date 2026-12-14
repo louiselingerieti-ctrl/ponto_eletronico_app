@@ -62,6 +62,25 @@ Future<void> tapNav(WidgetTester t, String label) async {
   await settleSimulated(t);
 }
 
+/// Mais → Meu perfil (o cartão da pessoa no topo do Mais).
+Future<void> openProfile(WidgetTester t) async {
+  await openMore(t);
+  await t.tap(find.byKey(const ValueKey('more-profile')));
+  await settleSimulated(t);
+}
+
+/// Mais, na lista (o segundo toque fecha o que estiver aberto dentro dele).
+Future<void> openMore(WidgetTester t) async {
+  await tapNav(t, 'Mais');
+  await tapNav(t, 'Mais');
+}
+
+/// Mais → Configurações.
+Future<void> openSettings(WidgetTester t) async {
+  await openMore(t);
+  await tapText(t, 'Configurações');
+}
+
 /// Espera as etapas simuladas da demonstração (temporizadores de até 1 s),
 /// que o pumpAndSettle sozinho não avança quando a tela está parada.
 Future<void> settleSimulated(WidgetTester t) async {

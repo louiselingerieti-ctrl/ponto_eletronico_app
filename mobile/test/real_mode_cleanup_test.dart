@@ -22,47 +22,53 @@ void main() {
     await noDemoText(t);
     expect(find.text('Atividade recente'), findsNothing, reason: 'detecções simuladas');
     expect(find.text('Tudo enviado'), findsNothing, reason: 'fila simulada');
-    for (final tab in ['Histórico', 'Registrar', 'Solicitações', 'Perfil']) {
+    for (final tab in ['Histórico', 'Registrar', 'Solicitações', 'Mais']) {
       await tapNav(t, tab);
       await noDemoText(t);
     }
+    await openSettings(t);
+    await noDemoText(t);
+    await openProfile(t);
+    await noDemoText(t);
     await tapText(t, 'Consultar áreas');
     await noDemoText(t);
   });
 
-  testWidgets('Perfil: nome, e-mail, empresa e estabelecimento do servidor; senha e 2FA com botão', (t) async {
+  testWidgets('Perfil: nome, e-mail, empresa e estabelecimento do servidor; senha e 2FA em Configurações', (t) async {
     await pumpRealApp(t);
-    await tapNav(t, 'Perfil');
+    await openProfile(t);
     expect(find.text('Ana Souza'), findsOneWidget);
     expect(find.text('ana@casadofuturo.com.br'), findsOneWidget);
     expect(find.text('Casa do Futuro'), findsWidgets);
     expect(find.text('Loja Centro'), findsOneWidget);
     expect(find.text('Sincronização'), findsNothing);
-    expect(find.text('Alterar senha'), findsOneWidget);
-    expect(find.text('Esqueci minha senha'), findsOneWidget);
-    expect(find.text('Verificação em duas etapas'), findsOneWidget);
+    // Senha e 2FA saíram do perfil: ficam em Configurações.
+    expect(find.text('Alterar senha'), findsNothing);
+    await openSettings(t);
+    expect(find.text('Sincronização'), findsNothing);
     // Mesmo sem PORTAL_URL no build, os botões aparecem (portal de produção).
-    expect(find.text('Abrir no portal'), findsNWidgets(2));
-    expect(find.text('Receber link por e-mail'), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile-change-password')), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile-forgot-password')), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile-two-factor')), findsOneWidget);
   });
 
-  testWidgets('Perfil: "Abrir no portal" abre Minha conta no navegador', (t) async {
+  testWidgets('Configurações: senha e 2FA abrem Minha conta no navegador', (t) async {
     final opened = <Uri>[];
     await pumpRealApp(t, portalUrl: Uri.parse('https://portal.exemplo.test'), openUrl: (u) async {
       opened.add(u);
       return true;
     });
-    await tapNav(t, 'Perfil');
-    await t.ensureVisible(find.descendant(of: find.byKey(const ValueKey('profile-two-factor')), matching: find.text('Abrir no portal')));
-    await t.tap(find.descendant(of: find.byKey(const ValueKey('profile-two-factor')), matching: find.text('Abrir no portal')));
+    await openSettings(t);
+    await t.ensureVisible(find.byKey(const ValueKey('profile-two-factor')));
+    await t.tap(find.byKey(const ValueKey('profile-two-factor')));
     await t.pumpAndSettle();
-    await t.tap(find.descendant(of: find.byKey(const ValueKey('profile-change-password')), matching: find.text('Abrir no portal')));
+    await t.tap(find.byKey(const ValueKey('profile-change-password')));
     await t.pumpAndSettle();
     expect(opened.map((u) => u.toString()), ['https://portal.exemplo.test/conta', 'https://portal.exemplo.test/conta']);
     expect(find.textContaining('Link copiado'), findsNothing);
   });
 
-  testWidgets('Perfil: sem navegador, copia o link de Minha conta e avisa', (t) async {
+  testWidgets('Configurações: sem navegador, copia o link de Minha conta e avisa', (t) async {
     String? copied;
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
@@ -70,8 +76,8 @@ void main() {
     });
     addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
     await pumpRealApp(t, openUrl: (_) async => false);
-    await tapNav(t, 'Perfil');
-    final button = find.descendant(of: find.byKey(const ValueKey('profile-change-password')), matching: find.text('Abrir no portal'));
+    await openSettings(t);
+    final button = find.byKey(const ValueKey('profile-change-password'));
     await t.ensureVisible(button);
     await t.tap(button);
     await t.pumpAndSettle();
@@ -79,18 +85,18 @@ void main() {
     expect(find.textContaining('Link copiado'), findsOneWidget);
   });
 
-  testWidgets('Perfil: "Esqueci minha senha" abre o envio do link já com o e-mail da conta', (t) async {
+  testWidgets('Configurações: "Esqueci minha senha" abre o envio do link já com o e-mail da conta', (t) async {
     await pumpRealApp(t);
-    await tapNav(t, 'Perfil');
-    await t.ensureVisible(find.text('Receber link por e-mail'));
-    await t.tap(find.text('Receber link por e-mail'));
+    await openSettings(t);
+    await t.ensureVisible(find.byKey(const ValueKey('profile-forgot-password')));
+    await t.tap(find.byKey(const ValueKey('profile-forgot-password')));
     await t.pumpAndSettle();
     expect(find.text('Recuperar seu acesso'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, 'ana@casadofuturo.com.br'), findsOneWidget);
-    expect(find.text('Voltar ao perfil'), findsOneWidget);
-    await t.tap(find.text('Voltar ao perfil'));
+    expect(find.text('Voltar às configurações'), findsOneWidget);
+    await t.tap(find.text('Voltar às configurações'));
     await t.pumpAndSettle();
-    expect(find.text('Meu perfil'), findsOneWidget);
+    expect(find.text('Como o app funciona para você'), findsOneWidget);
   });
 
   testWidgets('Minhas áreas: abre as configurações do app em vez das permissões simuladas', (t) async {

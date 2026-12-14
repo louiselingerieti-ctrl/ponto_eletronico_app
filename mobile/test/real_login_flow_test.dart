@@ -51,7 +51,7 @@ void main() {
     expect(find.textContaining('emonstração'), findsNothing);
     expect(store.value, isNotNull);
 
-    await tapNav(t, 'Perfil');
+    await openProfile(t);
     expect(find.text('Ana Souza'), findsOneWidget);
     expect(find.text('Casa do Futuro'), findsWidgets);
     expect(find.text('ana@casadofuturo.com.br'), findsOneWidget);
@@ -241,7 +241,7 @@ void main() {
     await login(t, 'senha-correta-12');
     // Uma só opção válida: entra direto, sem oferecer a de gestão.
     expect(find.text('Bom dia, Ana.'), findsOneWidget);
-    await tapNav(t, 'Perfil');
+    await openProfile(t);
     expect(find.text('Empresa Colaborador'), findsOneWidget);
     expect(find.text('Empresa Admin'), findsNothing);
   });
@@ -254,7 +254,7 @@ void main() {
     await login(t, 'senha-correta-12');
     expect(find.text('Escolha a empresa que você quer acompanhar.'), findsOneWidget);
     await tapText(t, 'Outra Empresa');
-    await tapNav(t, 'Perfil');
+    await openProfile(t);
     expect(find.text('Outra Empresa'), findsOneWidget);
   });
 
@@ -262,7 +262,7 @@ void main() {
     final (_, _, store) =
         await pumpReal(t, storedCookie: '__Secure-ponto.session_token=tok.sig');
     expect(find.text('Bom dia, Ana.'), findsOneWidget);
-    await tapNav(t, 'Perfil');
+    await tapNav(t, 'Mais');
     await tapText(t, 'Sair da conta');
     expect(find.textContaining('em até 12 horas'), findsOneWidget);
     await tapText(t, 'Sair');

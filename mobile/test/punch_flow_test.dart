@@ -951,13 +951,12 @@ void main() {
       expect(find.text('Hora de bater a saída'), findsOneWidget, reason: 'uma tela só, não empilha');
     });
 
-    testWidgets('Perfil: alarme do ponto com a tela cheia para liberar e o teste do som', (t) async {
+    testWidgets('Configurações: alarme do ponto com a tela cheia para liberar e o teste do som', (t) async {
       final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) {
         r.on = true;
         r.exact = true;
       });
-      await t.tap(find.bySemanticsLabel('Abrir perfil'));
-      await settleSimulated(t);
+      await openSettings(t);
       expect(find.text('Alarme do ponto'), findsOneWidget);
       expect(find.text('Alarme em tela cheia'), findsOneWidget);
       expect(find.text('Liberado'), findsNWidgets(2), reason: 'notificações e alarmes já liberados');

@@ -9,8 +9,8 @@ import 'support.dart';
 void main() {
   setUpAll(loadAppFonts);
 
-  const titles = ['Bom dia, Ana.', 'Meu histórico', 'Agora, tire sua foto', 'Minhas solicitações', 'Meu perfil'];
-  const navs = ['Início', 'Histórico', 'Registrar', 'Solicitações', 'Perfil'];
+  const titles = ['Bom dia, Ana.', 'Meu histórico', 'Agora, tire sua foto', 'Minhas solicitações', 'Perfil, banco de horas, configurações e ajuda'];
+  const navs = ['Início', 'Histórico', 'Registrar', 'Solicitações', 'Mais'];
 
   Future<void> swipe(WidgetTester t, {required bool toNext}) async {
     await t.fling(find.byType(PageView), Offset(toNext ? -300 : 300, 0), 1200);
@@ -41,8 +41,8 @@ void main() {
   testWidgets('tocar no menu continua levando direto à área, inclusive as distantes',
       (t) async {
     await pumpApp(t);
-    await tapNav(t, 'Perfil');
-    expect(find.text('Meu perfil').hitTestable(), findsOneWidget);
+    await tapNav(t, 'Mais');
+    expect(find.text(titles.last).hitTestable(), findsOneWidget);
     await tapNav(t, 'Histórico');
     expect(find.text('Meu histórico').hitTestable(), findsOneWidget);
     // Deslizar a partir dali segue a ordem do menu.
@@ -62,7 +62,7 @@ void main() {
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     await swipe(t, toNext: true);
-    expect(find.text('Meu perfil').hitTestable(), findsOneWidget);
+    expect(find.text(titles.last).hitTestable(), findsOneWidget);
   });
 
   testWidgets('o rascunho do formulário sobrevive a deslizar entre outras áreas', (t) async {

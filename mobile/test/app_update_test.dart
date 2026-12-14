@@ -209,7 +209,7 @@ void main() {
       expect(find.text('Atualização obrigatória'), findsOneWidget);
       // O app por trás não aparece: nem menu nem Registrar.
       expect(find.text('Registrar'), findsNothing);
-      expect(find.text('Perfil'), findsNothing);
+      expect(find.text('Mais'), findsNothing);
       await t.tap(find.text('Atualizar agora'));
       await t.pumpAndSettle();
       expect(find.textContaining('Não foi possível baixar'), findsOneWidget);
@@ -225,7 +225,7 @@ void main() {
       expect(find.text('Atualização obrigatória'), findsNothing);
       expect(find.text('Nova versão disponível (0.6.3)'), findsOneWidget);
       expect(find.text('Atualizar'), findsOneWidget);
-      expect(find.text('Perfil'), findsWidgets);
+      expect(find.text('Mais'), findsWidgets);
       await t.tap(find.byKey(const ValueKey('update-dismiss')));
       await t.pumpAndSettle();
       expect(find.text('Nova versão disponível (0.6.3)'), findsNothing);

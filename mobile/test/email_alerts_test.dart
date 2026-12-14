@@ -11,8 +11,8 @@ void main() {
   setUpAll(loadAppFonts);
 
   Future<void> open(WidgetTester t) async {
-    await tapNav(t, 'Perfil');
-    await tapText(t, 'Escolher alertas');
+    await openSettings(t);
+    await tapText(t, 'Alertas por e-mail');
   }
 
   bool switchOn(WidgetTester t, String kind) => t.widget<Switch>(find.byKey(ValueKey('alert-$kind'))).value;
@@ -40,7 +40,7 @@ void main() {
         'A confirmação das batidas registradas: uma por batida ou um resumo no fim do dia, conforme a empresa.');
   });
 
-  testWidgets('Perfil → Alertas por e-mail: e-mail da conta, só o que se escolhe, alterna e salva', (t) async {
+  testWidgets('Mais → Configurações → Alertas por e-mail: e-mail da conta, só o que se escolhe, alterna e salva', (t) async {
     final app = await pumpRealApp(t);
     await open(t);
     expect(find.text('Alertas por e-mail'), findsWidgets);
@@ -94,8 +94,10 @@ void main() {
 
   testWidgets('organização suspensa: vai para "Acesso suspenso"', (t) async {
     final app = await pumpRealApp(t);
+    await openSettings(t);
+    // Suspensa só agora: o Mais já busca o saldo do banco ao abrir.
     app.records.failWith = (403, 'tenant_suspended');
-    await open(t);
+    await tapText(t, 'Alertas por e-mail');
     expect(find.text('Acesso suspenso'), findsOneWidget);
   });
 }
