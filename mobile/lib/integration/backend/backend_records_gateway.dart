@@ -293,6 +293,7 @@ class BackendRecordsGateway implements RecordsGateway {
         absences: _int(month, 'absences'),
         onTimeDays: _int(month, 'onTimeDays'),
         completeDays: _int(month, 'completeDays'),
+        justifiedDays: switch (month['justifiedDays']) { num v => v.round(), _ => 0 },
         achievements: [for (final a in _list(month['achievements'])) if (a is String) a],
         occurrences: occurrences,
       ),

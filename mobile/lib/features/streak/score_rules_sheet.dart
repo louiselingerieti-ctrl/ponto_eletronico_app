@@ -60,12 +60,15 @@ class _ScoreRules extends StatelessWidget {
               const _Criterion(points: 40, title: 'No horário', text: 'Entrada até 5 minutos depois do horário da escala (CLT art. 58).'),
               const _Criterion(points: 40, title: 'Sem falta', text: 'Dias com ponto batido, entre os dias de trabalho da escala.'),
               const _Criterion(
-                  points: 20, title: 'Ponto completo', text: 'Dias sem batida esquecida ou errada: saída ou intervalo não batido, ou batida incluída ou corrigida depois por ajuste. Pedido recusado não conta.'),
+                  points: 20, title: 'Ponto completo', text:
+                      'Dias sem batida esquecida ou errada: saída ou intervalo não batido, ou batida incluída ou corrigida depois por ajuste. Esquecimento justificado pelo RH vale meio dia. Pedido recusado não conta.'),
               if (m.score != null && parts != null)
                 _Box(title: 'A sua nota deste mês', children: [
                   _CalcRow('No horário: ${m.onTimeDays} de ${m.presentDays} dias com ponto × 40', scorePart(parts.onTime)),
                   _CalcRow('Sem falta: ${m.presentDays} de ${m.scheduledDays} dias de trabalho × 40', scorePart(parts.presence)),
-                  _CalcRow('Ponto completo: ${m.completeDays} de ${m.presentDays} dias com ponto × 20', scorePart(parts.complete)),
+                  _CalcRow(
+                      'Ponto completo: ${m.completeDays}${m.justifiedDays > 0 ? ' + ${m.justifiedDays} justificado${m.justifiedDays == 1 ? '' : 's'} × ½' : ''} de ${m.presentDays} dias com ponto × 20',
+                      scorePart(parts.complete)),
                   Container(height: 1, color: c.line, margin: const EdgeInsets.symmetric(vertical: 6)),
                   _CalcRow('Nota (arredondada)', '${m.score}', strong: true),
                 ]),
@@ -90,7 +93,7 @@ class _ScoreRules extends StatelessWidget {
               ]),
               _Box(title: 'Teve um motivo?', children: [
                 Text(
-                    'Se o atraso ou a batida esquecida ou errada teve motivo (consulta, tablet fora do ar, falha do sistema), o RH pode justificar o dia e ele deixa de tirar pontos. '
+                    'Se o atraso ou a batida esquecida ou errada teve motivo (consulta, tablet fora do ar, falha do sistema), o RH pode justificar o dia. O atraso justificado deixa de tirar pontos; a batida esquecida justificada vale meio dia. '
                     'Horário errado no registro? Peça um ajuste em Solicitações: o ponto precisa estar certo.',
                     style: cdfText(13, color: c.sub, height: 1.5)),
               ]),

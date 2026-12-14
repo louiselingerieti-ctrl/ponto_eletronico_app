@@ -78,7 +78,7 @@ class Occurrence {
   final OccurrenceKind kind;
   final int? lateMin;
 
-  /// Justificado pelo RH: o dia não tira pontos. O motivo não vem.
+  /// Justificado pelo RH: atraso não tira pontos; batida esquecida vale meio dia. O motivo não vem.
   final bool excused;
 
   String get label => switch (kind) {
@@ -126,6 +126,7 @@ class MonthScore {
     required this.absences,
     required this.onTimeDays,
     required this.completeDays,
+    this.justifiedDays = 0,
     required this.achievements,
     required this.occurrences,
   });
@@ -136,6 +137,10 @@ class MonthScore {
   final ScoreTier? tier;
   final ScoreParts? parts;
   final int scheduledDays, presentDays, absences, onTimeDays, completeDays;
+
+  /// Dias com batida esquecida justificada pelo RH: cada um vale meio dia em
+  /// "ponto completo" (14/12/2026). Servidor antigo não manda: 0.
+  final int justifiedDays;
   final List<String> achievements;
   final List<Occurrence> occurrences;
 }
