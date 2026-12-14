@@ -9,8 +9,8 @@ import 'punch_models.dart';
 
 /// Tela do alarme do ponto: abre em tela cheia quando o alarme toca (por
 /// cima da tela bloqueada, como o despertador). O som é da notificação do
-/// alarme; esta tela só oferece os botões. Fecha sozinha quando o alarme
-/// para de tocar ([alarmRingFor]).
+/// alarme; esta tela só oferece os botões. Fecha junto quando o som para
+/// (confere a cada [alarmScreenCheck]) e nunca passa de [alarmScreenMax].
 class AlarmPage extends StatefulWidget {
   const AlarmPage({super.key, required this.controller, required this.alarm});
   final PunchController controller;
@@ -20,19 +20,31 @@ class AlarmPage extends StatefulWidget {
   State<AlarmPage> createState() => _AlarmPageState();
 }
 
+/// De quanto em quanto tempo a tela confere se o som ainda toca.
+const alarmScreenCheck = Duration(seconds: 3);
+
+/// Teto da tela aberta (o som para em [alarmRingFor]; folga para o atraso).
+const alarmScreenMax = Duration(seconds: 70);
+
 class _AlarmPageState extends State<AlarmPage> {
   Timer? _timeout;
+  Timer? _watch;
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
-    _timeout = Timer(alarmRingFor, () => _close(widget.controller.alarmTimedOut));
+    _timeout = Timer(alarmScreenMax, () => _close(widget.controller.alarmTimedOut));
+    _watch = Timer.periodic(alarmScreenCheck, (_) async {
+      if (_busy) return;
+      if (!await widget.controller.stillRinging(widget.alarm)) unawaited(_close(widget.controller.alarmTimedOut));
+    });
   }
 
   @override
   void dispose() {
     _timeout?.cancel();
+    _watch?.cancel();
     super.dispose();
   }
 
@@ -40,6 +52,7 @@ class _AlarmPageState extends State<AlarmPage> {
     if (_busy) return;
     _busy = true;
     _timeout?.cancel();
+    _watch?.cancel();
     await action();
     if (mounted) Navigator.of(context).pop();
   }

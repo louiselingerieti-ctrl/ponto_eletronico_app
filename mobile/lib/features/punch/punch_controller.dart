@@ -40,6 +40,49 @@ class PunchController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A tela do alarme está aberta (o anfitrião do app marca ao abrir e fechar).
+  bool alarmOnScreen = false;
+
+  /// Alarmes cuja tela já fechou (pelo botão ou pelo tempo), com a hora.
+  /// A verificação periódica não reabre a mesma tela: ela só volta pelo
+  /// próprio alarme (o "Adiar" toca de novo como alarme novo).
+  final _closed = <String, DateTime>{};
+  static String _key(AlarmScreenData a) => '${a.id}:${a.snoozed}';
+
+  /// O anfitrião avisa que a tela deste alarme fechou.
+  void alarmScreenClosed(AlarmScreenData a) {
+    alarmOnScreen = false;
+    _closed[_key(a)] = DateTime.now();
+  }
+
+  /// Se um alarme está tocando e a tela dele não está aberta, pede a tela.
+  /// Chamado ao abrir o app, ao voltar para ele e de tempos em tempos com
+  /// ele na frente (o Android não avisa o app quando o alarme toca com o
+  /// celular em uso).
+  Future<void> checkRinging() async {
+    if (alarmOnScreen || _alarm != null) return;
+    final AlarmScreenData? a;
+    try {
+      a = await _d.reminders.ringingAlarm();
+    } catch (_) {
+      return;
+    }
+    if (a == null || alarmOnScreen || _alarm != null) return;
+    final closed = _closed[_key(a)];
+    if (closed != null && DateTime.now().difference(closed) < const Duration(minutes: 10)) return;
+    _alarm = a;
+    notifyListeners();
+  }
+
+  /// O alarme desta tela ainda está tocando? (false = o som parou)
+  Future<bool> stillRinging(AlarmScreenData a) async {
+    try {
+      return (await _d.reminders.ringingAlarm())?.id == a.id;
+    } catch (_) {
+      return true; // sem notícia do Android: a tela fecha pelo tempo máximo
+    }
+  }
+
   /// Consome o alarme a mostrar (uma vez).
   AlarmScreenData? takeAlarm() {
     final a = _alarm;

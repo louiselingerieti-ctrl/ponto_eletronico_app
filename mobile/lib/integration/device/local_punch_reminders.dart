@@ -179,6 +179,9 @@ class LocalPunchReminders implements PunchReminders {
 
   @override
   void onTap(void Function() handler) {
+    // Inicia já na abertura do app: o toque ou o alarme que abriu o app é
+    // lido na hora, sem esperar a conta e a escala carregarem.
+    _init().catchError((_) {});
     _onTap = handler;
     if (_tapPending) {
       _tapPending = false;
@@ -188,6 +191,7 @@ class LocalPunchReminders implements PunchReminders {
 
   @override
   void onAlarm(void Function(AlarmScreenData alarm) handler) {
+    _init().catchError((_) {});
     _onAlarm = handler;
     final a = _alarmPending;
     if (a != null) {
@@ -272,6 +276,16 @@ class LocalPunchReminders implements PunchReminders {
       body: 'É assim que o alarme toca. Ele para sozinho em 5 segundos.',
       notificationDetails: NotificationDetails(android: _alarmDetails(ringFor: const Duration(seconds: 5), fullScreen: false)),
     );
+  }
+
+  @override
+  Future<AlarmScreenData?> ringingAlarm() async {
+    await _init();
+    for (final n in await _plugin.getActiveNotifications()) {
+      final a = AlarmScreenData.fromPayload(n.payload);
+      if (a != null) return a;
+    }
+    return null;
   }
 
   @override
