@@ -21,7 +21,7 @@ import 'local_preferences.dart';
 /// Em ambos, detecções, áreas e solicitações continuam SIMULADAS (o backend
 /// ainda não tem essas rotas) e a tela avisa isso no modo real.
 class AppServices extends ChangeNotifier {
-  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl, LocalPreferences? preferences, ({GeofenceDevice device, PresenceGateway gateway})? presence})
+  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl, this.openUrl, LocalPreferences? preferences, ({GeofenceDevice device, PresenceGateway gateway})? presence})
       : _now = now,
         _prefs = preferences ?? MemoryPreferences(),
         records = auth != null ? records : null,
@@ -34,12 +34,28 @@ class AppServices extends ChangeNotifier {
     this.presence?.addListener(notifyListeners);
   }
 
-  /// Endereço do portal (PORTAL_URL no build), para os links de senha e
-  /// verificação em duas etapas no Perfil. Opcional: sem ele, só o texto.
+  /// Endereço do portal (PORTAL_URL no build). Opcional: sem ele, vale o de
+  /// produção ([defaultPortalUrl]).
   final Uri? portalUrl;
 
+  /// Abre um endereço https no navegador do celular (canal nativo). Sem ele
+  /// (testes, fora do Android) devolve false e a tela copia o link.
+  final Future<bool> Function(Uri url)? openUrl;
+
+  /// Portal desta instalação: o do build ou o de produção.
+  Uri get portal => portalUrl ?? defaultPortalUrl;
+
+  /// Endereço de uma página do portal.
+  Uri portalPage(String path) => portal.replace(path: '${portal.path}$path');
+
+  /// Abre uma página do portal; false quando não deu (a tela copia o link).
+  Future<bool> openPortal(String path) async {
+    final open = openUrl;
+    return open == null ? false : open(portalPage(path));
+  }
+
   /// Portal de produção: destino do link de "Esqueci minha senha" quando o
-  /// build não traz PORTAL_URL (o Perfil continua sem link nesse caso).
+  /// build não traz PORTAL_URL (e dos botões do Perfil).
   static final defaultPortalUrl = Uri.parse('https://ponto.margemshop.com.br');
 
   /// Página do portal que o link do e-mail abre para criar a senha nova.

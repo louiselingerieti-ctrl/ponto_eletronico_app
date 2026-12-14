@@ -25,7 +25,7 @@ class RealApp {
 }
 
 Future<RealApp> pumpRealApp(WidgetTester t,
-    {void Function(FakeBackend, FakePunchServer, FakeRecordsServer)? setup, FakeLocation? location, FakeCamera? camera, Uri? portalUrl, Size size = const Size(400, 1400), bool dark = false, LocalPreferences? preferences}) async {
+    {void Function(FakeBackend, FakePunchServer, FakeRecordsServer)? setup, FakeLocation? location, FakeCamera? camera, Uri? portalUrl, Future<bool> Function(Uri)? openUrl, Size size = const Size(400, 1400), bool dark = false, LocalPreferences? preferences}) async {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -47,6 +47,7 @@ Future<RealApp> pumpRealApp(WidgetTester t,
     ),
     records: BackendRecordsGateway(baseUrl: base, store: store, client: records.client),
     portalUrl: portalUrl,
+    openUrl: openUrl,
     preferences: preferences,
   );
   addTearDown(s.dispose);

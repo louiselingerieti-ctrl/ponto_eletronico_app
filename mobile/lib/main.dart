@@ -12,6 +12,7 @@ import 'integration/backend/backend_presence_gateway.dart';
 import 'integration/backend/backend_records_gateway.dart';
 import 'integration/backend/session_store.dart';
 import 'integration/device/android_geofence_device.dart';
+import 'integration/device/portal_browser.dart';
 import 'integration/device/camera_selfie.dart';
 import 'integration/device/geolocator_location_source.dart';
 import 'integration/device/local_punch_reminders.dart';
@@ -50,6 +51,7 @@ void main() {
     google: googleClientId == null ? null : PluginGoogleIdTokenSource(serverClientId: googleClientId),
     records: base == null ? null : BackendRecordsGateway(baseUrl: base, store: store),
     portalUrl: BackendConfig.portalUrl,
+    openUrl: PortalBrowser.open,
     preferences: SecurePreferences(),
     // Chegada ao local (Android): só liga com o aceite da pessoa, no Perfil.
     presence: base == null ? null : (device: const AndroidGeofenceDevice(), gateway: BackendPresenceGateway(baseUrl: base, store: store)),
