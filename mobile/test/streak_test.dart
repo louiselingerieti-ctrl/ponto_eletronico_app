@@ -115,7 +115,7 @@ void main() {
   });
 
   group('tela', () {
-    testWidgets('o sol fica no cabeçalho ao lado da foto, só no Início e não sobre a própria ofensiva', (t) async {
+    testWidgets('o sol fica no cabeçalho ao lado da foto, em todas as áreas, e não sobre a própria ofensiva', (t) async {
       await pumpRealApp(t, setup: (_, _, records) => records.score = scoreBody());
       await t.pumpAndSettle();
       final sun = find.byKey(const ValueKey('sun-chip'));
@@ -127,10 +127,12 @@ void main() {
       expect(sunBox.right, lessThanOrEqualTo(avatarBox.left));
       expect((sunBox.center.dy - avatarBox.center.dy).abs(), lessThan(4));
       expect(sunBox.bottom, lessThanOrEqualTo(t.getRect(find.byType(PageIntro).first).top));
+      for (final area in ['Histórico', 'Solicitações', 'Perfil', 'Início']) {
+        await tapNav(t, area);
+        expect(sun, findsOneWidget, reason: area);
+      }
+      // De outra área, o toque leva para a Minha ofensiva (no Início).
       await tapNav(t, 'Histórico');
-      expect(sun, findsNothing);
-      await tapNav(t, 'Início');
-      expect(sun, findsOneWidget);
       await t.tap(sun);
       await t.pumpAndSettle();
       expect(find.text('Minha ofensiva'), findsOneWidget);
