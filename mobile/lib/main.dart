@@ -8,8 +8,10 @@ import 'integration/backend/backend_auth_gateway.dart';
 import 'features/punch/punch_controller.dart';
 import 'integration/backend/backend_config.dart';
 import 'integration/backend/backend_punch_gateway.dart';
+import 'integration/backend/backend_presence_gateway.dart';
 import 'integration/backend/backend_records_gateway.dart';
 import 'integration/backend/session_store.dart';
+import 'integration/device/android_geofence_device.dart';
 import 'integration/device/camera_selfie.dart';
 import 'integration/device/geolocator_location_source.dart';
 import 'integration/device/local_punch_reminders.dart';
@@ -49,6 +51,8 @@ void main() {
     records: base == null ? null : BackendRecordsGateway(baseUrl: base, store: store),
     portalUrl: BackendConfig.portalUrl,
     preferences: SecurePreferences(),
+    // Chegada ao local (Android): só liga com o aceite da pessoa, no Perfil.
+    presence: base == null ? null : (device: const AndroidGeofenceDevice(), gateway: BackendPresenceGateway(baseUrl: base, store: store)),
   );
   // Atualização pela release oficial do repositório público do app (ver
   // README, "Atualização dentro do app"). Fora do Android não confere.

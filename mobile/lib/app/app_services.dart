@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import '../demo/demo_backend.dart';
 import '../demo/demo_registration.dart';
 import '../features/punch/punch_controller.dart';
+import '../features/presence/presence_controller.dart';
+import '../features/presence/presence_models.dart';
 import '../features/punch/punch_models.dart' show LinkAttendance, PunchFailure;
 import '../features/records/records_models.dart';
 import '../features/punch/punch_registration.dart';
@@ -19,15 +21,17 @@ import 'local_preferences.dart';
 /// Em ambos, detecções, áreas e solicitações continuam SIMULADAS (o backend
 /// ainda não tem essas rotas) e a tela avisa isso no modo real.
 class AppServices extends ChangeNotifier {
-  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl, LocalPreferences? preferences})
+  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl, LocalPreferences? preferences, ({GeofenceDevice device, PresenceGateway gateway})? presence})
       : _now = now,
         _prefs = preferences ?? MemoryPreferences(),
         records = auth != null ? records : null,
         // ignore: prefer_initializing_formals
         _demoSignedIn = signedIn,
-        punch = auth != null && punch != null ? PunchController(punch) : null {
+        punch = auth != null && punch != null ? PunchController(punch) : null,
+        presence = auth != null && presence != null ? PresenceController(device: presence.device, gateway: presence.gateway) : null {
     _backend = DemoBackend(now: now)..addListener(notifyListeners);
     this.punch?.addListener(_watchPunch);
+    this.presence?.addListener(notifyListeners);
   }
 
   /// Endereço do portal (PORTAL_URL no build), para os links de senha e
@@ -75,6 +79,7 @@ class AppServices extends ChangeNotifier {
     notifyListeners();
     unawaited(_loadPhoto());
     unawaited(_loadScore());
+    _attachPresence();
   }
 
   /// Foto da ficha (a do reconhecimento facial) para o avatar. Só em
@@ -254,6 +259,7 @@ class AppServices extends ChangeNotifier {
     notifyListeners();
     unawaited(_loadPhoto());
     unawaited(_loadScore());
+    _attachPresence();
   }
 
   /// Organizações suspensas que impedem o uso do app (tela "Acesso
@@ -273,6 +279,21 @@ class AppServices extends ChangeNotifier {
   /// Ponto REAL (localização + selfie). Só existe no modo real e quando o
   /// build trouxe os adaptadores do aparelho; na demonstração é null.
   final PunchController? punch;
+
+  /// Chegada ao local (Android, modo real): o celular anota quando entra e sai
+  /// da área de trabalho, com o aceite da pessoa. Só apoio ao RH na batida
+  /// esquecida; não é marcação.
+  final PresenceController? presence;
+
+  /// Liga a chegada ao local ao vínculo e ao dia atuais (e às áreas dele).
+  void _attachPresence() {
+    final p = presence;
+    final m = _membership;
+    final l = link;
+    final today = punch?.attendance?.today;
+    if (p == null || m == null || l == null || today == null) return;
+    unawaited(p.attach(tenantId: m.tenantId, employmentLinkId: l.employmentLinkId, areas: l.areas, today: today));
+  }
 
   /// + Registrar: localização → foto → confirmação (o tipo vem do servidor). Real com
   /// [punch]; simulado na demonstração; indisponível (porta null) no modo
@@ -576,6 +597,7 @@ class AppServices extends ChangeNotifier {
       await punch?.refresh();
       await _loadPhoto(force: true);
       await _loadScore(force: true);
+      await presence?.refresh();
       final e = punch?.error;
       return e?.message;
     } on AuthException catch (e) {
@@ -610,6 +632,7 @@ class AppServices extends ChangeNotifier {
     await auth?.signOut();
     await _forgetGoogle();
     await punch?.reset();
+    await presence?.reset();
     _backend
       ..removeListener(notifyListeners)
       ..dispose();
@@ -638,6 +661,7 @@ class AppServices extends ChangeNotifier {
   void dispose() {
     registration.dispose();
     punch?.dispose();
+    presence?.dispose();
     _backend.dispose();
     super.dispose();
   }

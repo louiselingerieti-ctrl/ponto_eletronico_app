@@ -95,6 +95,10 @@ void main() {
       'android.permission.INTERNET',
       'android.permission.ACCESS_FINE_LOCATION',
       'android.permission.ACCESS_COARSE_LOCATION',
+      // Chegada ao local (0.8.1): SÓ depois do aceite da pessoa no Perfil, o
+      // sistema avisa entrada/saída da área (geofence). Sem serviço em primeiro
+      // plano e sem acompanhar trajeto (ver o teste da chegada ao local abaixo).
+      'android.permission.ACCESS_BACKGROUND_LOCATION',
       'android.permission.POST_NOTIFICATIONS',
       'android.permission.VIBRATE',
       'android.permission.RECEIVE_BOOT_COMPLETED',
@@ -108,10 +112,24 @@ void main() {
     });
     // A câmera não é exigida para instalar.
     expect(m.contains('android:name="android.hardware.camera" android:required="false"'), isTrue);
-    // O app não acompanha a pessoa: nada de localização em segundo plano.
-    expect(m.contains('ACCESS_BACKGROUND_LOCATION'), isFalse);
+    // O app não acompanha a pessoa: nada de serviço de localização contínuo.
+    expect(m.contains('FOREGROUND_SERVICE'), isFalse);
+    expect(m.contains('<service'), isFalse);
     // USE_EXACT_ALARM é concedido sem pedir: fica de fora (a pessoa aceita ou não).
     expect(m.contains('USE_EXACT_ALARM'), isFalse);
+  });
+
+  test('chegada ao local: só entrada/saída da área, sem coordenadas no que é guardado ou enviado', () {
+    final kotlin = File('android/app/src/main/kotlin/br/com/ponto/ponto_colaborador/PresenceGeofence.kt').readAsStringSync();
+    // A fila do aparelho guarda área, entrou/saiu e hora; nunca latitude/longitude do evento.
+    final append = kotlin.substring(kotlin.indexOf('fun append('), kotlin.indexOf('fun pending('));
+    expect(append.contains('latitude'), isFalse);
+    expect(append.contains('longitude'), isFalse);
+    // Sem gatilho inicial: já estar dentro ao ligar não vira "entrou".
+    expect(kotlin.contains('setInitialTrigger(0)'), isTrue);
+    final gateway = File('lib/integration/backend/backend_presence_gateway.dart').readAsStringSync();
+    expect(gateway.contains('latitude'), isFalse);
+    expect(gateway.contains('longitude'), isFalse);
   });
 
   test('release: regras do R8 mantêm o ML Kit (checagem de rosto)', () {

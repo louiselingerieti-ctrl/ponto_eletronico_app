@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
+import '../presence/presence_models.dart';
 import '../../shared/icons/lucide.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
@@ -39,6 +42,9 @@ class _NewAdjustmentPageState extends State<NewAdjustmentPage> {
   List<OwnPunch>? _dayPunches;
   Set<String> _alreadyDisregarded = const {};
   RecordsFailure? _dayError;
+
+  /// Primeira chegada ao local anotada pelo celular no dia (null = nenhuma).
+  PresenceEvent? _arrival;
   final _disregard = <String>{};
   final _include = <_IncludeField>[];
   int _nextKey = 0;
@@ -78,7 +84,9 @@ class _NewAdjustmentPageState extends State<NewAdjustmentPage> {
     setState(() {
       _dayPunches = null;
       _dayError = null;
+      _arrival = null;
     });
+    unawaited(_loadArrival(day));
     try {
       final r = await _s.callRecords((g, t) => Future.wait<Object>([
             g.punches(t, widget.employmentLinkId, from: day, to: addDays(day, 1)),
@@ -94,6 +102,24 @@ class _NewAdjustmentPageState extends State<NewAdjustmentPage> {
     } on RecordsException catch (e) {
       if (mounted) setState(() => _dayError = e.failure);
     }
+  }
+
+  /// A primeira chegada ao local do dia (se a pessoa ligou a chegada ao
+  /// local): sugere esse horário para a entrada esquecida.
+  Future<void> _loadArrival(String day) async {
+    final p = _s.presence;
+    if (p == null) return;
+    final arrival = firstArrival(await p.eventsOf(day), day);
+    if (!mounted || day != _workDate) return;
+    setState(() => _arrival = arrival);
+  }
+
+  void _useArrival(String time) {
+    if (_include.any((i) => i.controller.text == time)) return;
+    setState(() {
+      _include.add(_IncludeField(_nextKey++)..controller.text = time);
+      _timesError = null;
+    });
   }
 
   Future<void> _pickDay() async {
@@ -177,6 +203,7 @@ class _NewAdjustmentPageState extends State<NewAdjustmentPage> {
             padding: const EdgeInsets.only(top: 8),
             child: StatusBadge('${widget.hint} Inclua o horário em que você realmente bateu.', tone: BadgeTone.pending, icon: Lucide.circleAlert),
           ),
+        if (_arrival case final a?) _arrivalCard(a),
         const SizedBox(height: 8),
         const H2('Batidas do dia'),
         if (_dayError != null) ...[
@@ -213,6 +240,26 @@ class _NewAdjustmentPageState extends State<NewAdjustmentPage> {
         ),
         PrimaryButton(_saving ? 'Enviando…' : 'Enviar pedido', onPressed: _saving ? null : _submit),
         SecondaryButton('Cancelar', onPressed: _saving ? null : () => Navigator.of(context).pop(false)),
+      ]),
+    );
+  }
+
+  /// "Seu celular chegou à Loja Centro às 08:41": a pessoa decide se usa o
+  /// horário. O RH vê o mesmo registro ao decidir.
+  Widget _arrivalCard(PresenceEvent a) {
+    final c = context.cdf;
+    final time = clockSp(a.observedAt);
+    final used = _include.any((i) => i.controller.text == time);
+    return Container(
+      key: const ValueKey('arrival-card'),
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+      decoration: BoxDecoration(color: c.orangeSoft, borderRadius: BorderRadius.circular(14)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Seu celular chegou à ${a.areaName} às', style: cdfText(13, color: c.ink, height: 1.4)),
+        Text(time, style: cdfText(30, weight: 800, color: c.orangeStrong, spacing: -1)),
+        Text('Use este horário se foi quando você começou a trabalhar.', style: cdfText(13, color: c.ink, height: 1.4)),
+        PrimaryButton(used ? 'Entrada às $time incluída' : 'Usar $time na entrada', top: 10, onPressed: _saving || used ? null : () => _useArrival(time)),
       ]),
     );
   }
