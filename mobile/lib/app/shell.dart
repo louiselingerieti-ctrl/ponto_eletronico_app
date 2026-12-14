@@ -214,8 +214,9 @@ class AppShellState extends State<AppShell> {
           child: Column(children: [
             BrandHeader(
               onAvatar: () => goTab(AppTab.profile),
-              // O sol só no Início, na tela principal dele (não sobre um detalhe).
-              onSun: _tab == AppTab.home && !_nestedCanPop ? openStreak : null,
+              // O sol em todas as áreas, na tela principal delas (não sobre um
+              // detalhe nem sobre a própria Minha ofensiva, que abre no Início).
+              onSun: _nestedCanPop ? null : openStreak,
             ),
             Expanded(
               child: PageView(

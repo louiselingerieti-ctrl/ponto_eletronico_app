@@ -155,8 +155,8 @@ class _StreakSwitchRow extends StatelessWidget {
               const SizedBox(height: 3),
               Text(
                 on
-                    ? 'Mostra o sol no Início e a sua assiduidade do mês.'
-                    : 'Desligada: o sol some do Início. A sua assiduidade continua sendo apurada para o RH.',
+                    ? 'Mostra o sol no topo das telas e a sua assiduidade do mês.'
+                    : 'Desligada: o sol some do topo. A sua assiduidade continua sendo apurada para o RH.',
                 style: cdfText(12, color: c.sub, height: 1.4),
               ),
             ]),
