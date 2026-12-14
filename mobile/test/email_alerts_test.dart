@@ -94,8 +94,10 @@ void main() {
 
   testWidgets('organização suspensa: vai para "Acesso suspenso"', (t) async {
     final app = await pumpRealApp(t);
+    await openSettings(t);
+    // Suspensa só agora: o Mais já busca o saldo do banco ao abrir.
     app.records.failWith = (403, 'tenant_suspended');
-    await open(t);
+    await tapText(t, 'Alertas por e-mail');
     expect(find.text('Acesso suspenso'), findsOneWidget);
   });
 }
