@@ -493,6 +493,10 @@ abstract interface class PunchReminders {
   /// Toca o alarme agora, por poucos segundos, para a pessoa ouvir o som.
   Future<void> testAlarm();
 
+  /// O alarme que está tocando agora (na barra de notificações), ou null.
+  /// Liga a tela do alarme ao som: abre se estiver tocando, fecha se parou.
+  Future<AlarmScreenData?> ringingAlarm();
+
   /// Para o alarme (e o aviso parado que viria depois dele).
   Future<void> stopAlarm(AlarmScreenData alarm);
 

@@ -210,10 +210,34 @@ class FakeReminders implements PunchReminders {
   void Function(AlarmScreenData)? _onAlarm;
 
   @override
-  void onAlarm(void Function(AlarmScreenData) handler) => _onAlarm = handler;
+  void onAlarm(void Function(AlarmScreenData) handler) {
+    _onAlarm = handler;
+    final a = _alarmPending;
+    if (a != null) {
+      _alarmPending = null;
+      handler(a);
+    }
+  }
 
-  /// O alarme dispara e abre a tela cheia (ou a pessoa toca nele).
-  void ring(AlarmScreenData a) => _onAlarm?.call(a);
+  /// Alarme tocando agora na barra de notificações (o som).
+  AlarmScreenData? ringing;
+  AlarmScreenData? _alarmPending;
+
+  /// O alarme dispara e abre a tela cheia (ou a pessoa toca nele). Como no
+  /// aparelho, o som segue tocando até alguém mexer ou o tempo acabar.
+  void ring(AlarmScreenData a, {bool opensScreen = true}) {
+    ringing = a;
+    if (!opensScreen) return;
+    final h = _onAlarm;
+    if (h == null) {
+      _alarmPending = a;
+    } else {
+      h(a);
+    }
+  }
+
+  @override
+  Future<AlarmScreenData?> ringingAlarm() async => ringing;
 
   @override
   Future<bool> fullScreenEnabled() async => fullScreen;
@@ -226,9 +250,15 @@ class FakeReminders implements PunchReminders {
   @override
   Future<void> testAlarm() async => tests++;
   @override
-  Future<void> stopAlarm(AlarmScreenData a) async => stopped.add(a.id);
+  Future<void> stopAlarm(AlarmScreenData a) async {
+    stopped.add(a.id);
+    ringing = null;
+  }
   @override
-  Future<void> snoozeAlarm(AlarmScreenData a) async => snoozed.add(a.id);
+  Future<void> snoozeAlarm(AlarmScreenData a) async {
+    snoozed.add(a.id);
+    ringing = null;
+  }
   @override
   Future<bool> unlock() async {
     unlocks++;
@@ -354,7 +384,7 @@ void main() {
   });
 
   group('+ Registrar pela tela', () {
-    Future<(AppServices, FakePunchServer, FakeLocation, FakeCamera, FakeReminders)> pumpReal(WidgetTester t, {void Function(FakePunchServer, FakeLocation, FakeCamera, FakeReminders)? setup, bool dark = false}) async {
+    Future<(AppServices, FakePunchServer, FakeLocation, FakeCamera, FakeReminders)> pumpReal(WidgetTester t, {void Function(FakePunchServer, FakeLocation, FakeCamera, FakeReminders)? setup, bool dark = false, Future<void> Function(FakeReminders)? beforeLogin}) async {
       t.view.physicalSize = const Size(400, 1500);
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
@@ -382,6 +412,7 @@ void main() {
       await t.pumpWidget(RepaintBoundary(key: rootKey, child: CasaFuturoApp(services: s, themeMode: dark ? ThemeMode.dark : ThemeMode.light)));
       await s.init();
       await t.pumpAndSettle();
+      await beforeLogin?.call(reminders);
       await t.enterText(find.byType(TextFormField).first, 'ana@casadofuturo.com.br');
       await t.enterText(find.byType(TextFormField).last, 'senha-correta-12');
       await tapText(t, 'Entrar');
@@ -863,14 +894,57 @@ void main() {
       expect(find.text('Dispensar'), findsOneWidget);
     });
 
-    testWidgets('ninguém mexe: a tela do alarme fecha sozinha depois de 1 minuto', (t) async {
+    testWidgets('o som parou sozinho: a tela do alarme fecha junto', (t) async {
       final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.on = true);
       reminders.ring(alarmOf(reminders, ReminderStage.onTime));
       await t.pumpAndSettle();
-      await t.pump(alarmRingFor);
+      await t.pump(const Duration(seconds: 10));
+      expect(find.text('Hora de bater a saída').hitTestable(), findsOneWidget, reason: 'ainda tocando');
+      reminders.ringing = null; // o Android tirou o alarme (tempo acabou)
+      await t.pump(const Duration(seconds: 3));
       await t.pumpAndSettle();
       expect(find.text('Hora de bater a saída'), findsNothing);
       expect([reminders.stopped, reminders.leaves], [<int>[], 1]);
+    });
+
+    testWidgets('a tela do alarme nunca fica além do tempo do som, mesmo sem notícia do Android', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.on = true);
+      reminders.ring(alarmOf(reminders, ReminderStage.onTime));
+      await t.pumpAndSettle();
+      await t.pump(alarmRingFor + const Duration(seconds: 15));
+      await t.pumpAndSettle();
+      expect(find.text('Hora de bater a saída'), findsNothing);
+    });
+
+    testWidgets('alarme com o app fechado: a tela abre na hora, antes de a conta terminar de carregar', (t) async {
+      late FakeReminders r;
+      await pumpReal(t, setup: (_, _, _, x) => x.on = true, beforeLogin: (x) async {
+        r = x;
+        x.ring(AlarmScreenData(id: 1, baseId: 1, title: 'Hora de bater a entrada', subtitle: 'Casa do Futuro · escala das 08:00', canSnooze: true));
+        await t.pumpAndSettle();
+        expect(find.text('Hora de bater a entrada').hitTestable(), findsOneWidget, reason: 'por cima do login, sem esperar a conta');
+        await t.tap(find.text('Dispensar'));
+        await t.pumpAndSettle();
+      });
+      expect(r.stopped, [1]);
+    });
+
+    testWidgets('abrir o app com o alarme tocando mostra a tela do alarme', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.on = true);
+      reminders.ring(alarmOf(reminders, ReminderStage.onTime), opensScreen: false);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(find.text('Hora de bater a saída').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('alarme tocando com o app na frente: a tela aparece sozinha', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.on = true);
+      reminders.ring(alarmOf(reminders, ReminderStage.onTime), opensScreen: false);
+      await t.pump(const Duration(seconds: 5));
+      await t.pumpAndSettle();
+      expect(find.text('Hora de bater a saída').hitTestable(), findsOneWidget);
+      expect(find.text('Hora de bater a saída'), findsOneWidget, reason: 'uma tela só, não empilha');
     });
 
     testWidgets('Perfil: alarme do ponto com a tela cheia para liberar e o teste do som', (t) async {
