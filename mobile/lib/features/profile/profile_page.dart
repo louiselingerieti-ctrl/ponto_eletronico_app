@@ -10,6 +10,7 @@ import '../../shared/widgets/person_avatar.dart';
 import '../delivery/delivery_widgets.dart';
 import '../delivery/sync_page.dart';
 import '../permissions/permissions_page.dart';
+import '../presence/presence_card.dart';
 import 'alarm_settings.dart';
 import 'email_alerts_page.dart';
 
@@ -72,6 +73,7 @@ class ProfilePage extends StatelessWidget {
         subtitle: 'Onde você pode registrar o ponto',
         action: TextAction('Consultar áreas', onPressed: () => AppShell.of(context).openAreas()),
       ),
+      if (s.presence case final p?) PresenceCard(controller: p, areaNames: link?.areas.map((a) => a.name).toList() ?? const []),
       _StreakSwitchRow(on: s.streakEnabled, onChanged: s.setStreakEnabled),
       if (s.punch case final p?) AlarmSettingsCard(controller: p),
       SettingRow(

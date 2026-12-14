@@ -1,10 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Rede: login e registro do ponto no backend (modo real). -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Localização SÓ durante o uso do app: uma leitura na hora de registrar o
-         ponto. Sem localização em segundo plano: o app não acompanha a pessoa. -->
+    <!-- Localização na hora de registrar o ponto (uma leitura, com o app aberto).
+         E, SÓ se a pessoa ligar a "Chegada ao local" no Perfil e aceitar,
+         "Permitir o tempo todo": o sistema avisa quando o celular entra ou sai
+         da área de trabalho (geofence). Guarda só a área, entrou/saiu e a hora:
+         nada de coordenadas ou trajeto. Não bate ponto. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
     <!-- Avisos e alarme do ponto, reagendados depois de reiniciar. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
@@ -39,6 +43,15 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
+        <!-- Chegada ao local: entrada/saída da área (sistema) e recadastro das
+             áreas depois de reiniciar o celular ou atualizar o app. -->
+        <receiver android:exported="false" android:name=".PresenceGeofenceReceiver" />
+        <receiver android:exported="false" android:name=".PresenceBootReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
             </intent-filter>
         </receiver>
         <!-- Só a pasta dos APKs de atualização fica visível ao instalador. -->

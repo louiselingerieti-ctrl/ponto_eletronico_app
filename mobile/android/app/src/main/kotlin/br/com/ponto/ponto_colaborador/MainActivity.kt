@@ -1,5 +1,6 @@
 package br.com.ponto.ponto_colaborador
 
+import android.Manifest
 import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.Context
@@ -9,10 +10,12 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.core.app.ActivityCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONObject
 import java.io.File
 
 class MainActivity : FlutterActivity() {
@@ -145,11 +148,75 @@ class MainActivity : FlutterActivity() {
                     result.error("UPDATE_ERROR", e.javaClass.simpleName, null)
                 }
             }
+        // Chegada ao local: permissões de localização, áreas no sistema e a fila
+        // de entradas/saídas guardada no aparelho (ver PresenceGeofence).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PRESENCE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "status" -> result.success(
+                            mapOf(
+                                "fine" to PresenceGeofence.hasFine(this),
+                                "background" to PresenceGeofence.hasBackground(this),
+                                "servicesOn" to PresenceGeofence.servicesOn(this),
+                                "configured" to PresenceGeofence.configured(this),
+                            )
+                        )
+                        "requestFine" -> askPermissions(
+                            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                            REQUEST_FINE,
+                            result,
+                        ) { PresenceGeofence.hasFine(this) }
+                        // No Android 11+ o sistema leva às Configurações ("Permitir o tempo todo").
+                        "requestBackground" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            askPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), REQUEST_BACKGROUND, result) { PresenceGeofence.hasBackground(this) }
+                        } else {
+                            result.success(PresenceGeofence.hasFine(this))
+                        }
+                        "openSettings" -> {
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            result.success(null)
+                        }
+                        "start" -> PresenceGeofence.start(this, JSONObject(call.argument<String>("config") ?: error("config ausente"))) { ok -> result.success(ok) }
+                        "stop" -> {
+                            PresenceGeofence.stop(this, call.argument<Boolean>("discard") == true)
+                            result.success(null)
+                        }
+                        "pending" -> result.success(PresenceGeofence.pending(this))
+                        "ack" -> {
+                            PresenceGeofence.ack(this, call.argument<List<String>>("ids").orEmpty().toSet())
+                            result.success(null)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("PRESENCE_ERROR", e.javaClass.simpleName, null)
+                }
+            }
+    }
+
+    private val permissionWaits = mutableMapOf<Int, Pair<MethodChannel.Result, () -> Boolean>>()
+
+    private fun askPermissions(perms: Array<String>, code: Int, result: MethodChannel.Result, granted: () -> Boolean) {
+        if (granted()) return result.success(true)
+        // Um pedido de cada tipo por vez: o anterior (se houver) responde "não".
+        permissionWaits.remove(code)?.first?.success(false)
+        permissionWaits[code] = result to granted
+        ActivityCompat.requestPermissions(this, perms, code)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val (result, granted) = permissionWaits.remove(requestCode) ?: return
+        result.success(granted())
     }
 
     private companion object {
         const val UPDATE_CHANNEL = "br.com.ponto.colaborador/update"
         const val ALARM_CHANNEL = "br.com.ponto.colaborador/alarm"
+        const val PRESENCE_CHANNEL = "br.com.ponto.colaborador/presence"
         const val UPDATES_DIR = "updates"
+        const val REQUEST_FINE = 7101
+        const val REQUEST_BACKGROUND = 7102
     }
 }
