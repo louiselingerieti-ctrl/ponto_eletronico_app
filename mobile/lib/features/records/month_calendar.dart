@@ -5,28 +5,31 @@ import '../../shared/theme/tokens.dart';
 import 'history_calendar.dart';
 import 'history_model.dart';
 
-/// "Lista | Calendário" no topo do histórico.
+/// As duas visões do Meu histórico (iguais ao portal).
+enum HistoryView { history, bank }
+
+/// "Histórico | Banco de horas" no topo do histórico.
 class HistoryViewToggle extends StatelessWidget {
-  const HistoryViewToggle({super.key, required this.calendar, required this.onChanged});
-  final bool calendar;
-  final ValueChanged<bool> onChanged;
+  const HistoryViewToggle({super.key, required this.view, required this.onChanged});
+  final HistoryView view;
+  final ValueChanged<HistoryView> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final c = context.cdf;
-    Widget seg(String label, IconData icon, bool value) {
-      final on = calendar == value;
+    Widget seg(String label, IconData icon, HistoryView value) {
+      final on = view == value;
       return Expanded(
         child: Semantics(
           button: true,
           selected: on,
-          label: 'Ver em $label',
+          label: 'Ver $label',
           excludeSemantics: true,
           child: Material(
             color: on ? c.orangeSoft : Colors.transparent,
             borderRadius: BorderRadius.circular(11),
             child: InkWell(
-              key: ValueKey('history-view-${value ? 'calendar' : 'list'}'),
+              key: ValueKey('history-view-${value.name}'),
               borderRadius: BorderRadius.circular(11),
               onTap: on ? null : () => onChanged(value),
               child: SizedBox(
@@ -47,7 +50,7 @@ class HistoryViewToggle extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(color: c.paper, border: Border.all(color: c.line), borderRadius: BorderRadius.circular(14)),
-      child: Row(children: [seg('Lista', Lucide.listChecks, false), seg('Calendário', Lucide.calendar, true)]),
+      child: Row(children: [seg('Histórico', Lucide.calendar, HistoryView.history), seg('Banco de horas', Lucide.piggyBank, HistoryView.bank)]),
     );
   }
 }

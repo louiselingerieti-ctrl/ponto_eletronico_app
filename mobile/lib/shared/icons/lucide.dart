@@ -21,6 +21,8 @@ abstract final class Lucide {
   static const locateFixed = IconData(0xe1db, fontFamily: _f);
   static const mapPinned = IconData(0xe542, fontFamily: _f);
   static const calendar = IconData(0xe067, fontFamily: _f);
+  static const hourglass = IconData(0xe296, fontFamily: _f);
+  static const piggyBank = IconData(0xe13e, fontFamily: _f);
   static const clock = IconData(0xe08b, fontFamily: _f);
   static const chevronDown = IconData(0xe071, fontFamily: _f);
   static const circleAlert = IconData(0xe07b, fontFamily: _f);

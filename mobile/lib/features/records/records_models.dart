@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show immutable;
 import '../profile/email_alerts.dart' show EmailAlert;
 import '../punch/punch_models.dart' show PunchKind, LocationVerdict;
 import '../streak/streak_models.dart';
+import 'hour_bank_model.dart';
 
 /// O lado do PRÓPRIO colaborador no servidor (mesmas rotas do portal):
 /// histórico de pontos, correções aprovadas, comprovante de cada marcação e
@@ -306,4 +307,8 @@ abstract interface class RecordsGateway {
   /// A própria ofensiva e a assiduidade do mês (a conta é do servidor).
   /// null = o servidor ainda não tem a rota (404 sem código): o sol não aparece.
   Future<AttendanceScore?> myAttendanceScore(String tenantId, String employmentLinkId);
+
+  /// O banco de horas da própria pessoa, de todos os vínculos (o servidor
+  /// resolve pela conta). null = o servidor ainda não tem a rota.
+  Future<List<HourBankLink>?> myHourBank(String tenantId);
 }

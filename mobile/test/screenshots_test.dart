@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fakes/fake_records_server.dart';
+import 'fakes/real_app.dart';
 import 'support.dart';
 
 /// Gera as capturas Flutter equivalentes ao álbum (build/screenshots/).
@@ -147,5 +149,77 @@ void main() {
     await pumpApp(t, size: const Size(320, 1180), dark: true);
     await tapNav(t, 'Solicitações');
     await capture(t, '16-menu-compacto');
+  });
+
+  // Meu histórico no modo REAL (servidor falso), com dados fictícios: hoje
+  // segunda, 14/12/2026.
+  Future<void> seedDecember(WidgetTester t, {required Size size}) async {
+    await pumpRealApp(t, size: size, setup: (_, punch, r) {
+      punch
+        ..today = '2026-12-14'
+        ..now = DateTime.utc(2026, 12, 14, 11, 0);
+      var n = 1;
+      void day(String date, String entry, String exit) {
+        r.punches.add(FakeRecordsServer.punch(n++, '${date}T$entry:00.000Z', nsr: n));
+        r.punches.add(FakeRecordsServer.punch(n++, '${date}T$exit:00.000Z', kind: 'exit', nsr: n));
+      }
+      for (final d in ['01', '02', '03', '04', '09']) {
+        day('2026-12-$d', '11:00', '20:00');
+      }
+      day('2026-12-05', '12:00', '12:30');
+      day('2026-12-10', '11:15', '20:00');
+      day('2026-12-11', '11:00', '20:45');
+      day('2026-12-12', '12:00', '13:30');
+      r.punches.add(FakeRecordsServer.punch(n++, '2026-12-14T11:00:00.000Z', nsr: n));
+      r.score = {
+        'today': '2026-12-14',
+        'streak': {'current': 0, 'best': 0, 'status': 'none', 'recent': <Object>[]},
+        'month': {
+          'from': '2026-12-01', 'to': '2026-12-13', 'score': null, 'tier': null, 'parts': null, //
+          'scheduledDays': 0, 'presentDays': 0, 'absences': 1, 'onTimeDays': 0, 'completeDays': 0, 'achievements': <Object>[],
+          'occurrences': [
+            {'date': '2026-12-08', 'kind': 'absence', 'lateMin': null, 'excused': false},
+          ],
+        },
+      };
+      Map<String, Object?> bank(String date, {int balance = 0, int pending = 0, int approved = 0, int rejected = 0, String status = 'none', String? reason, int absence = 0}) =>
+          {'date': date, 'balanceMin': balance, 'pendingMin': pending, 'approvedMin': approved, 'rejectedMin': rejected, 'status': status, 'reason': reason, 'absenceMin': absence};
+      r.hourBank = {
+        'links': [
+          {
+            'employmentLinkId': FakeRecordsServer.link,
+            'companyName': 'Casa do Futuro',
+            'configured': true,
+            'asOf': '2026-12-14',
+            'balanceMinutes': 200,
+            'pendingMinutes': 90,
+            'days': [
+              bank('2026-11-28', balance: 90, approved: 60, rejected: 30, status: 'approved'),
+              bank('2026-12-05', balance: 30, rejected: 30, status: 'rejected', reason: 'Hora a mais não combinada com a gerência.'),
+              bank('2026-12-08', absence: 480),
+              bank('2026-12-10', balance: -15),
+              bank('2026-12-11', balance: 45, approved: 45, status: 'approved'),
+              bank('2026-12-12', balance: 90, pending: 90, status: 'pending'),
+            ],
+            'expiring': [
+              {'expiresOn': '2026-12-28', 'minutes': 50}
+            ],
+          }
+        ],
+      };
+    });
+    await tapNav(t, 'Histórico');
+  }
+
+  testWidgets('17-historico-calendario', (t) async {
+    await seedDecember(t, size: const Size(400, 940));
+    await capture(t, '17-historico-calendario');
+  });
+
+  testWidgets('18-banco-de-horas', (t) async {
+    await seedDecember(t, size: const Size(400, 1440));
+    await t.tap(find.byKey(const ValueKey('history-view-bank')));
+    await settleSimulated(t);
+    await capture(t, '18-banco-de-horas');
   });
 }

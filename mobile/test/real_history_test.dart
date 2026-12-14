@@ -26,13 +26,22 @@ void main() {
     };
   }
 
+  Future<void> pickDay(WidgetTester t, String date) async {
+    final f = find.byKey(ValueKey('cal-$date'));
+    await t.ensureVisible(f);
+    await t.pumpAndSettle();
+    await t.tap(f);
+    await t.pumpAndSettle();
+  }
+
   testWidgets('mostra os dias do servidor com a situação de cada ponto, sem nada de demonstração', (t) async {
     final app = await pumpRealApp(t, setup: (_, _, r) => seed(r));
     await tapNav(t, 'Histórico');
     expect(find.text('Meu histórico'), findsOneWidget);
-    expect(find.textContaining('qua, 11/11'), findsOneWidget);
-    expect(find.textContaining('ter, 10/11'), findsOneWidget);
+    expect(find.textContaining('qua, 11/11'), findsOneWidget, reason: 'hoje já vem escolhido no calendário');
     expect(find.text('Provisória (sem selfie)'), findsOneWidget);
+    await pickDay(t, '2026-11-10');
+    expect(find.textContaining('ter, 10/11'), findsOneWidget);
     expect(find.text('Desconsiderada por ajuste'), findsOneWidget);
     expect(find.text('Válida'), findsNWidgets(2));
     expect(find.textContaining('Desconsiderada por Pessoa RH: Repetida.'), findsOneWidget);
@@ -42,12 +51,13 @@ void main() {
     final q = app.records.requests.firstWhere((r) => r.url.path == '/v1/me/punches').url.queryParameters;
     expect(q['employmentLinkId'], FakeRecordsServer.link);
     expect(q['to'], '2026-11-11');
-    expect(q['from'], '2026-10-29');
+    expect(q['from'], '2026-11-01');
   });
 
   testWidgets('comprovante da batida que vale: campos da Portaria 671 com NSR', (t) async {
     final app = await pumpRealApp(t, setup: (_, _, r) => seed(r));
     await tapNav(t, 'Histórico');
+    await pickDay(t, '2026-11-10');
     // No dia, a mais recente vem primeiro: o comprovante das 08:00 é o último.
     final receipt = find.text('Ver comprovante').last;
     await t.ensureVisible(receipt);
@@ -68,43 +78,49 @@ void main() {
     expect(find.text('Comprovante emitido pelo sistema de ponto (REP-P), ainda sem assinatura digital.'), findsOneWidget);
   });
 
-  testWidgets('carregar dias anteriores busca a janela de antes', (t) async {
+  testWidgets('a seta do mês anterior busca o mês de antes', (t) async {
     final app = await pumpRealApp(t, setup: (_, _, r) => r.punches.add(FakeRecordsServer.punch(9, '2026-10-20T11:00:00.000Z')));
     await tapNav(t, 'Histórico');
-    expect(find.text('Nenhum ponto nestes dias.'), findsOneWidget);
-    await tapText(t, 'Ver dias anteriores');
+    expect(find.text('Nenhuma batida neste dia.'), findsOneWidget);
+    await t.ensureVisible(find.bySemanticsLabel('Mês anterior'));
+    await t.pumpAndSettle();
+    await t.tap(find.bySemanticsLabel('Mês anterior'));
+    await settleSimulated(t);
     final q = app.records.requests.where((r) => r.url.path == '/v1/me/punches').last.url.queryParameters;
-    expect(q['to'], '2026-10-28');
-    expect(q['from'], '2026-10-15');
-    expect(find.textContaining('ter, 20/10'), findsOneWidget);
+    expect([q['from'], q['to']], ['2026-10-01', '2026-10-31']);
+    await pickDay(t, '2026-10-20');
+    expect(find.text('ter, 20/10'), findsOneWidget);
+    expect(find.text('Válida'), findsOneWidget);
   });
 
   testWidgets('ponto de hoje atualizado (ex.: depois de registrar): o histórico busca de novo', (t) async {
     final app = await pumpRealApp(t);
     await tapNav(t, 'Histórico');
-    expect(find.text('Nenhum ponto nestes dias.'), findsOneWidget);
+    expect(find.text('Nenhuma batida neste dia.'), findsOneWidget);
     app.records.punches.add(FakeRecordsServer.punch(5, '2026-11-11T11:00:00.000Z', nsr: 20));
     await app.services.punch!.refresh();
     await t.pumpAndSettle();
     expect(find.textContaining('NSR 000000020'), findsOneWidget);
   });
 
-  testWidgets('ponto de hoje recarregado durante "Ver dias anteriores": a janela velha é descartada e hoje volta', (t) async {
+  testWidgets('ponto de hoje recarregado durante a busca do mês: a resposta velha é descartada e nada se repete', (t) async {
     final app = await pumpRealApp(t, setup: (_, _, r) => r.punches.add(FakeRecordsServer.punch(9, '2026-10-20T11:00:00.000Z')));
     await tapNav(t, 'Histórico');
     final gate = Completer<void>();
     app.records.hold = gate.future;
-    await t.tap(find.text('Ver dias anteriores'));
+    await t.ensureVisible(find.bySemanticsLabel('Mês anterior'));
+    await t.pumpAndSettle();
+    await t.tap(find.bySemanticsLabel('Mês anterior'));
     await t.pump();
     app.records.hold = null;
-    app.records.punches.add(FakeRecordsServer.punch(5, '2026-11-11T11:00:00.000Z', nsr: 20));
     await app.services.punch!.refresh();
     await t.pump();
     await t.pump();
     gate.complete();
     await t.pumpAndSettle();
-    expect(find.textContaining('NSR 000000020'), findsOneWidget, reason: 'os últimos 14 dias voltam');
-    expect(find.textContaining('ter, 20/10'), findsNothing, reason: 'a janela antiga da busca descartada não entra');
+    expect(find.text('Outubro de 2026'), findsOneWidget);
+    await pickDay(t, '2026-10-20');
+    expect(find.text('Válida'), findsOneWidget, reason: 'a busca descartada não soma batidas repetidas');
   });
 
   testWidgets('falha ao buscar: avisa e tenta de novo', (t) async {
@@ -113,7 +129,7 @@ void main() {
     expect(find.text('O servidor não respondeu como esperado. Tente de novo em instantes.'), findsOneWidget);
     app.records.failWith = null;
     await tapText(t, 'Tentar de novo');
-    expect(find.text('Nenhum ponto nestes dias.'), findsOneWidget);
+    expect(find.text('Nenhuma batida neste dia.'), findsOneWidget);
   });
 
   testWidgets('dia que passou com batida esquecida: aviso no dia; tocar abre o pedido já no dia, com a dica', (t) async {
@@ -133,10 +149,12 @@ void main() {
       };
     });
     await tapNav(t, 'Histórico');
-    expect(find.text('Saída do expediente não batida'), findsOneWidget);
-    expect(find.text('Dia sem nenhuma batida'), findsOneWidget);
-    expect(find.textContaining('qui, 05/11'), findsOneWidget, reason: 'o dia sem batida entra na lista');
     expect(find.byKey(const ValueKey('gap-2026-11-11')), findsNothing, reason: 'hoje ainda dá para bater');
+    expect(find.bySemanticsLabel(RegExp(r'^qui, 05/11: batida esquecida$')), findsOneWidget, reason: 'o dia sem batida entra no calendário');
+    await pickDay(t, '2026-11-05');
+    expect(find.text('Dia sem nenhuma batida'), findsOneWidget);
+    await pickDay(t, '2026-11-10');
+    expect(find.text('Saída do expediente não batida'), findsOneWidget);
 
     await t.tap(find.text('Saída do expediente não batida'));
     await settleSimulated(t);
@@ -152,10 +170,12 @@ void main() {
       r.adjustments.add(FakeRecordsServer.adjustment(70, workDate: '2026-11-10'));
     });
     await tapNav(t, 'Histórico');
+    await pickDay(t, '2026-11-10');
     expect(find.text('Correção pedida'), findsOneWidget);
     expect(find.text('Aguardando o RH responder.'), findsOneWidget);
     expect(find.text('Corrigir ›'), findsNothing);
   });
+
   testWidgets('calendário: o mês inteiro, hoje escolhido; tocar num dia mostra as batidas e o resumo; setas trocam o mês', (t) async {
     final app = await pumpRealApp(t, setup: (_, _, r) {
       r.punches.addAll([
@@ -164,19 +184,16 @@ void main() {
       ]);
     });
     await tapNav(t, 'Histórico');
-    await t.ensureVisible(find.byKey(const ValueKey('history-view-calendar')));
-    await t.tap(find.byKey(const ValueKey('history-view-calendar')));
-    await settleSimulated(t);
+    expect(find.bySemanticsLabel('Ver Histórico'), findsOneWidget);
+    expect(find.bySemanticsLabel('Ver Banco de horas'), findsOneWidget);
+    expect(find.text('Lista'), findsNothing, reason: 'a visão de lista saiu');
     expect(find.text('Novembro de 2026'), findsOneWidget);
     final q = app.records.requests.where((r) => r.url.path == '/v1/me/punches').last.url.queryParameters;
     expect([q['from'], q['to']], ['2026-11-01', '2026-11-11']);
     expect(find.textContaining('Hoje · qua, 11/11'), findsOneWidget);
     expect(find.text('Nenhuma batida neste dia.'), findsOneWidget);
 
-    await t.ensureVisible(find.byKey(const ValueKey('cal-2026-11-10')));
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('cal-2026-11-10')));
-    await t.pumpAndSettle();
+    await pickDay(t, '2026-11-10');
     expect(find.text('ter, 10/11'), findsOneWidget);
     expect(find.text('2 batidas · 9h00'), findsOneWidget);
     expect(find.textContaining('Terminal · rosto'), findsOneWidget);
@@ -191,11 +208,5 @@ void main() {
     final q2 = app.records.requests.where((r) => r.url.path == '/v1/me/punches').last.url.queryParameters;
     expect([q2['from'], q2['to']], ['2026-10-01', '2026-10-31']);
     expect(find.text('Toque num dia para ver as batidas.'), findsOneWidget);
-
-    await t.ensureVisible(find.byKey(const ValueKey('history-view-list')));
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('history-view-list')));
-    await settleSimulated(t);
-    expect(find.text('Ver dias anteriores'), findsOneWidget, reason: 'a lista continua como era');
   });
 }

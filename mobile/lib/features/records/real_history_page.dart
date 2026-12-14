@@ -9,15 +9,19 @@ import '../punch/punch_models.dart';
 import '../punch/punch_widgets.dart' show punchRoleIcon;
 import 'history_calendar.dart';
 import 'history_model.dart';
+import 'hour_bank_model.dart';
+import 'hour_bank_view.dart';
 import 'link_picker.dart';
 import 'month_calendar.dart';
 import 'receipt_page.dart';
 import 'records_models.dart';
 
-/// Histórico REAL do colaborador: os pontos do servidor (app e tablet), com
-/// a situação de cada um e o que as solicitações aprovadas decidiram, em
-/// janelas de 14 dias (o servidor aceita até 31 por consulta). Cada ponto que
-/// vale abre o comprovante.
+/// Histórico REAL do colaborador, em duas visões (iguais ao portal):
+/// - "Histórico": o mês em calendário com os pontos do servidor (app e
+///   tablet), a situação de cada um e o que as solicitações aprovadas
+///   decidiram; cada ponto que vale abre o comprovante;
+/// - "Banco de horas": o saldo, o que aguarda aprovação e os dias que mexeram
+///   no banco (GET /v1/me/hour-bank).
 class RealHistoryPage extends StatefulWidget {
   const RealHistoryPage({super.key});
 
@@ -26,21 +30,13 @@ class RealHistoryPage extends StatefulWidget {
 }
 
 class _RealHistoryPageState extends State<RealHistoryPage> {
-  static const _window = 14;
-
   String? _linkId;
   Object? _attendance;
-  String? _from;
-  final _punches = <OwnPunch>[];
-  final _included = <IncludedEffect>[];
-  final _disregarded = <DisregardedEffect>[];
-  bool _loading = false;
   int _gen = 0;
-  RecordsFailure? _error;
 
-  /// Segunda visualização: o mês em calendário. Busca o mês inteiro (até hoje)
-  /// à parte da lista, que segue em janelas de 14 dias.
-  bool _calendar = false;
+  HistoryView _view = HistoryView.history;
+
+  /// O mês em calendário (do dia 1 até o último dia ou hoje).
   String? _month;
   String? _selected;
   final _mPunches = <OwnPunch>[];
@@ -51,6 +47,13 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
   int _mGen = 0;
   RecordsFailure? _mError;
 
+  /// O banco de horas de todos os vínculos; a tela mostra o do vínculo escolhido.
+  List<HourBankLink>? _bank;
+  bool _bLoading = false;
+  bool _bLoaded = false;
+  int _bGen = 0;
+  RecordsFailure? _bError;
+
   AppServices get _s => AppScope.of(context);
 
   @override
@@ -60,29 +63,25 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
     final attendance = _s.punch?.attendance;
     final today = attendance?.today;
     // Outro vínculo, ou o ponto de hoje foi recarregado (ex.: depois de
-    // registrar): busca de novo a partir de hoje.
+    // registrar): busca de novo o mês que está na tela.
     if (link != null && today != null && (link.employmentLinkId != _linkId || !identical(attendance, _attendance))) {
       _linkId = link.employmentLinkId;
       _attendance = attendance;
-      _punches.clear();
-      _included.clear();
-      _disregarded.clear();
-      _from = null;
-      // Nova geração: a busca em andamento (ex.: "Ver dias anteriores") é
-      // descartada e a de hoje sempre sai.
       _gen++;
-      _loading = false;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _loadWindow(today));
       _sentSeen = -1;
-      // O calendário também volta a buscar o mês que está na tela.
+      // Nova geração: a busca em andamento é descartada e a nova sempre sai.
       _mGen++;
       _mLoading = false;
       _mLoaded = false;
       _clearMonth();
-      if (_calendar) {
-        final month = _month ?? monthOf(today);
-        WidgetsBinding.instance.addPostFrameCallback((_) => _loadMonth(month));
-      }
+      _selected ??= today;
+      final month = _month ?? monthOf(today);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadMonth(month));
+      // O banco também volta a ser buscado (agora, se estiver na tela).
+      _bGen++;
+      _bLoading = false;
+      _bLoaded = false;
+      if (_view == HistoryView.bank) WidgetsBinding.instance.addPostFrameCallback((_) => _loadBank());
     }
     // Recarregado ou pedido de correção enviado: o aviso dos dias esquecidos
     // é buscado de novo (o dia pedido passa a "Correção pedida").
@@ -159,12 +158,30 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
     }
   }
 
-  void _setView(bool calendar) {
-    final today = _s.punch?.attendance?.today;
-    setState(() => _calendar = calendar);
-    if (calendar && today != null && !_mLoaded && !_mLoading) {
-      _selected ??= today;
-      _loadMonth(_month ?? monthOf(today));
+  void _setView(HistoryView view) {
+    setState(() => _view = view);
+    if (view == HistoryView.bank && !_bLoaded && !_bLoading) _loadBank();
+  }
+
+  /// Busca o banco de horas (todos os vínculos de uma vez).
+  Future<void> _loadBank() async {
+    if (_linkId == null || !mounted) return;
+    final gen = ++_bGen;
+    setState(() {
+      _bLoading = true;
+      _bError = null;
+    });
+    try {
+      final links = await _s.callRecords((g, t) => g.myHourBank(t));
+      if (!mounted || gen != _bGen) return;
+      setState(() {
+        _bank = links ?? const [];
+        _bLoaded = true;
+      });
+    } on RecordsException catch (e) {
+      if (mounted && gen == _bGen) setState(() => _bError = e.failure);
+    } finally {
+      if (mounted && gen == _bGen) setState(() => _bLoading = false);
     }
   }
 
@@ -174,46 +191,10 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
     _loadMonth(month);
   }
 
-  /// Busca [to - 13, to] e junta ao que já está na tela.
-  Future<void> _loadWindow(String to) async {
-    final linkId = _linkId;
-    if (linkId == null || _loading) return;
-    final gen = _gen;
-    final from = addDays(to, -(_window - 1));
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final (punches, effects) = await _s.callRecords((g, t) async {
-        // Future.wait: a falha de uma das duas não fica sem tratamento.
-        final r = await Future.wait<Object>([g.punches(t, linkId, from: from, to: to), g.effects(t, linkId, from: from, to: to)]);
-        return (r[0] as List<OwnPunch>, r[1] as AttendanceEffects);
-      });
-      if (!mounted || gen != _gen) return;
-      setState(() {
-        _punches.addAll(punches);
-        _included.addAll(effects.included);
-        _disregarded.addAll(effects.disregarded);
-        _from = from;
-      });
-    } on RecordsException catch (e) {
-      if (mounted && gen == _gen) setState(() => _error = e.failure);
-    } finally {
-      if (mounted && gen == _gen) setState(() => _loading = false);
-    }
-  }
 
   /// Puxar para atualizar: recarrega a conta e o ponto de hoje; com o ponto de
   /// hoje novo, o histórico é buscado de novo (didChangeDependencies).
   Future<String?> _refresh() => _s.refresh();
-
-  void _retry() {
-    final today = _s.punch?.attendance?.today;
-    if (today == null) return;
-    final from = _from;
-    _loadWindow(from == null ? today : addDays(from, -1));
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -228,41 +209,25 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
       children.add(Note(s.punch?.error?.message ?? 'Buscando os seus dados.'));
     } else if (s.link == null) {
       children.add(Note(RecordsFailure.noLink.message));
-    } else if (_calendar) {
-      children.add(HistoryViewToggle(calendar: true, onChanged: _setView));
-      children.addAll(_calendarView(attendance.today));
     } else {
-      children.add(HistoryViewToggle(calendar: false, onChanged: _setView));
-      final days = buildHistory(_punches, AttendanceEffects(included: _included, disregarded: _disregarded),
-          today: attendance.today, live: s.punch?.rolesToday(s.link!) ?? const {}, server: _server, requested: _requested, from: _from);
-      if (_from != null && days.isEmpty) children.add(const Note('Nenhum ponto nestes dias.'));
-      for (final (i, day) in days.indexed) {
-        children.add(SectionTitle(day.date == attendance.today ? 'Hoje · ${shortDay(day.date)}' : shortDay(day.date),
-            after: i == 0 ? SectionAfter.intro : SectionAfter.flow));
-        final gap = day.gap;
-        if (gap != null) children.add(_GapCard(date: day.date, gap: gap, requested: day.requested));
-        for (final e in day.entries) {
-          children.add(_EntryRow(entry: e));
-        }
-      }
-      final error = _error;
-      if (error != null) {
-        children.addAll([
-          const SizedBox(height: 12),
-          StatusBadge(error.message, tone: BadgeTone.pending, icon: Lucide.circleAlert),
-          SecondaryButton('Tentar de novo', onPressed: _loading ? null : _retry),
-        ]);
-      } else if (_loading) {
-        children.add(const Padding(padding: EdgeInsets.only(top: 16), child: Note('Buscando os seus pontos.')));
-      } else if (_from != null) {
-        children.add(SecondaryButton('Ver dias anteriores', onPressed: () => _loadWindow(addDays(_from!, -1))));
-      }
-      if (_from != null) {
-        children.add(Note('Mostrando desde ${shortDay(_from!)}. Horários de Brasília. A batida original nunca é apagada: a corrigida continua aqui, com a situação.'));
-      }
+      children.add(HistoryViewToggle(view: _view, onChanged: _setView));
+      children.addAll(_view == HistoryView.bank ? _bankView(s.link!.employmentLinkId) : _calendarView(attendance.today));
     }
     children.add(const SizedBox(height: 4));
     return ColoredBox(color: c.bg, child: PageBody(onRefresh: _refresh, children: children));
+  }
+
+  /// O banco do vínculo escolhido; sem ele no servidor, a empresa não usa banco.
+  List<Widget> _bankView(String linkId) {
+    final error = _bError;
+    if (error != null) {
+      return [
+        Note(error.message),
+        TextAction('Tentar de novo', onPressed: _bLoading ? null : _loadBank),
+      ];
+    }
+    if (_bLoading || !_bLoaded) return const [Padding(padding: EdgeInsets.only(top: 4), child: Note('Buscando o seu banco de horas.'))];
+    return [HourBankView(link: _bank?.where((l) => l.employmentLinkId == linkId).firstOrNull)];
   }
 
   /// O mês em calendário e, abaixo, as batidas do dia tocado (com o aviso de

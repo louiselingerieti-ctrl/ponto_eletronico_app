@@ -51,6 +51,10 @@ class FakePunchServer {
   /// O que a escala prevê para HOJE ('work', 'off' ou 'unassigned').
   String todayKind = 'work';
 
+  /// Hoje no servidor (as capturas usam outra data).
+  String today = '2026-11-11';
+  String _plus(int n) => DateTime.parse(today).add(Duration(days: n)).toIso8601String().substring(0, 10);
+
   Map<String, Object?> _day(String date, String kind) => {
         'date': date,
         'kind': kind,
@@ -68,7 +72,7 @@ class FakePunchServer {
 
   Map<String, Object?> get attendance => {
         'serverTime': now.toIso8601String(),
-        'today': '2026-11-11',
+        'today': today,
         'timeZone': 'America/Sao_Paulo',
         'faceWindowSeconds': 300,
         'links': [
@@ -80,7 +84,7 @@ class FakePunchServer {
               'establishmentName': 'Loja Centro',
               'canPunch': canPunch,
               'nextKind': nextKind,
-              'days': [_day('2026-11-11', todayKind), _day('2026-11-12', 'work'), _day('2026-11-13', 'work'), _day('2026-11-14', 'off'), _day('2026-11-15', 'off'), _day('2026-11-16', 'work'), _day('2026-11-17', 'work')],
+              'days': [for (var i = 0; i < 7; i++) _day(_plus(i), i == 0 ? todayKind : (i == 3 || i == 4 ? 'off' : 'work'))],
               'areas': hasArea
                   ? [
                       {'id': 'a1', 'name': 'Loja Centro', 'latitude': -23.5, 'longitude': -46.6, 'radiusM': 150}
