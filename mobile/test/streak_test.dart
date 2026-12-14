@@ -42,7 +42,8 @@ void main() {
           'presentDays': 7,
           'absences': 0,
           'onTimeDays': 6,
-          'completeDays': 7,
+          'completeDays': 6,
+          'justifiedDays': 1,
           'achievements': ['Mês sem falta', 'Ponto em dia'],
           'occurrences': [
             {'date': '2026-11-03', 'kind': 'late', 'lateMin': 12, 'excused': false},
@@ -76,6 +77,9 @@ void main() {
       expect(s.month.parts!.onTime, 34.3);
       expect(s.month.occurrences.map((o) => o.label).toList(), ['Atraso de 12 min na entrada', 'Saída não batida']);
       expect(s.month.occurrences[1].excused, isTrue);
+      // batida esquecida justificada: fora dos completos, conta à parte (vale meio dia)
+      expect(s.month.completeDays, 6);
+      expect(s.month.justifiedDays, 1);
     });
 
     test('servidor sem a rota (404 genérico) → null; vínculo de outra pessoa → falha', () async {
@@ -86,10 +90,12 @@ void main() {
     });
 
     test('mês sem dias contados: score e partes nulos', () async {
-      server.score = scoreBody()..['month'] = {...(scoreBody()['month']! as Map<String, Object?>), 'score': null, 'tier': null, 'parts': null};
+      // servidor antigo: sem justifiedDays
+      server.score = scoreBody()..['month'] = ({...(scoreBody()['month']! as Map<String, Object?>), 'score': null, 'tier': null, 'parts': null}..remove('justifiedDays'));
       final s = (await gw.myAttendanceScore(tenant, link))!;
       expect(s.month.score, isNull);
       expect(s.month.parts, isNull);
+      expect(s.month.justifiedDays, 0); // servidor antigo, sem o campo
     });
   });
 
