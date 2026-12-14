@@ -148,6 +148,20 @@ class MainActivity : FlutterActivity() {
                     result.error("UPDATE_ERROR", e.javaClass.simpleName, null)
                 }
             }
+        // Abrir uma página do portal (senha, verificação em duas etapas) no
+        // navegador do celular. Só https; sem navegador → false (o app copia o link).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BROWSER_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                if (call.method != "open") return@setMethodCallHandler result.notImplemented()
+                val uri = Uri.parse(call.argument<String>("url") ?: "")
+                if (uri.scheme != "https" || uri.host.isNullOrEmpty()) return@setMethodCallHandler result.success(false)
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                    result.success(true)
+                } catch (e: android.content.ActivityNotFoundException) {
+                    result.success(false)
+                }
+            }
         // Chegada ao local: permissões de localização, áreas no sistema e a fila
         // de entradas/saídas guardada no aparelho (ver PresenceGeofence).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PRESENCE_CHANNEL)
@@ -215,6 +229,7 @@ class MainActivity : FlutterActivity() {
         const val UPDATE_CHANNEL = "br.com.ponto.colaborador/update"
         const val ALARM_CHANNEL = "br.com.ponto.colaborador/alarm"
         const val PRESENCE_CHANNEL = "br.com.ponto.colaborador/presence"
+        const val BROWSER_CHANNEL = "br.com.ponto.colaborador/browser"
         const val UPDATES_DIR = "updates"
         const val REQUEST_FINE = 7101
         const val REQUEST_BACKGROUND = 7102

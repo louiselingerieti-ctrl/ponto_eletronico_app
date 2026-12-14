@@ -12,10 +12,13 @@ import 'session_models.dart';
 /// abre a página de redefinir senha do PORTAL. O app não tem tela de
 /// redefinir. A resposta é a mesma exista ou não a conta.
 class ForgotPasswordPage extends StatefulWidget {
-  const ForgotPasswordPage({super.key, this.email = ''});
+  const ForgotPasswordPage({super.key, this.email = '', this.backLabel = 'Voltar para entrar'});
 
   /// O que já foi digitado no login.
   final String email;
+
+  /// Texto do botão de voltar (no Perfil: "Voltar ao perfil").
+  final String backLabel;
 
   @override
   State<ForgotPasswordPage> createState() => _ForgotPasswordPageState();
@@ -94,7 +97,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                     liveRegion: true,
                     child: StatusBadge(sentMessage, tone: BadgeTone.ok, icon: Lucide.circleCheck),
                   ),
-                  PrimaryButton('Voltar para entrar', top: l.formButtonTop, onPressed: _back),
+                  PrimaryButton(widget.backLabel, top: l.formButtonTop, onPressed: _back),
                 ] else ...[
                   const FieldLabel('E-mail'),
                   TextFormField(
@@ -119,7 +122,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                     ),
                   PrimaryButton(_busy ? 'Enviando…' : 'Enviar link',
                       top: l.formButtonTop, onPressed: _busy ? null : _submit),
-                  TextAction('Voltar para entrar', onPressed: _busy ? null : _back),
+                  TextAction(widget.backLabel, onPressed: _busy ? null : _back),
                 ],
                 const Note('Seu acesso é pessoal. Ninguém da equipe vai pedir sua senha.'),
               ]),

@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -29,7 +30,7 @@ void main() {
     await noDemoText(t);
   });
 
-  testWidgets('Perfil: nome, e-mail, empresa e estabelecimento do servidor; senha e 2FA pelo portal', (t) async {
+  testWidgets('Perfil: nome, e-mail, empresa e estabelecimento do servidor; senha e 2FA com botão', (t) async {
     await pumpRealApp(t);
     await tapNav(t, 'Perfil');
     expect(find.text('Ana Souza'), findsOneWidget);
@@ -40,25 +41,56 @@ void main() {
     expect(find.text('Alterar senha'), findsOneWidget);
     expect(find.text('Esqueci minha senha'), findsOneWidget);
     expect(find.text('Verificação em duas etapas'), findsOneWidget);
-    expect(find.textContaining('No portal, em Minha conta'), findsNWidgets(2));
-    expect(find.textContaining('Na entrada do portal, em “Esqueci minha senha”'), findsOneWidget);
-    expect(find.text('Copiar link'), findsNothing, reason: 'sem PORTAL_URL no build, só o texto');
+    // Mesmo sem PORTAL_URL no build, os botões aparecem (portal de produção).
+    expect(find.text('Abrir no portal'), findsNWidgets(2));
+    expect(find.text('Receber link por e-mail'), findsOneWidget);
   });
 
-  testWidgets('Perfil com o endereço do portal: mostra e copia os links', (t) async {
+  testWidgets('Perfil: "Abrir no portal" abre Minha conta no navegador', (t) async {
+    final opened = <Uri>[];
+    await pumpRealApp(t, portalUrl: Uri.parse('https://portal.exemplo.test'), openUrl: (u) async {
+      opened.add(u);
+      return true;
+    });
+    await tapNav(t, 'Perfil');
+    await t.ensureVisible(find.descendant(of: find.byKey(const ValueKey('profile-two-factor')), matching: find.text('Abrir no portal')));
+    await t.tap(find.descendant(of: find.byKey(const ValueKey('profile-two-factor')), matching: find.text('Abrir no portal')));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: find.byKey(const ValueKey('profile-change-password')), matching: find.text('Abrir no portal')));
+    await t.pumpAndSettle();
+    expect(opened.map((u) => u.toString()), ['https://portal.exemplo.test/conta', 'https://portal.exemplo.test/conta']);
+    expect(find.textContaining('Link copiado'), findsNothing);
+  });
+
+  testWidgets('Perfil: sem navegador, copia o link de Minha conta e avisa', (t) async {
     String? copied;
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
       return null;
     });
     addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
-    await pumpRealApp(t, portalUrl: Uri.parse('https://portal.exemplo.test'));
+    await pumpRealApp(t, openUrl: (_) async => false);
     await tapNav(t, 'Perfil');
-    expect(find.text('https://portal.exemplo.test/conta'), findsNWidgets(2));
-    expect(find.text('https://portal.exemplo.test/recuperar-acesso'), findsOneWidget);
-    await t.tap(find.text('Copiar link').first);
+    final button = find.descendant(of: find.byKey(const ValueKey('profile-change-password')), matching: find.text('Abrir no portal'));
+    await t.ensureVisible(button);
+    await t.tap(button);
     await t.pumpAndSettle();
-    expect(copied, 'https://portal.exemplo.test/conta');
+    expect(copied, 'https://ponto.margemshop.com.br/conta');
+    expect(find.textContaining('Link copiado'), findsOneWidget);
+  });
+
+  testWidgets('Perfil: "Esqueci minha senha" abre o envio do link já com o e-mail da conta', (t) async {
+    await pumpRealApp(t);
+    await tapNav(t, 'Perfil');
+    await t.ensureVisible(find.text('Receber link por e-mail'));
+    await t.tap(find.text('Receber link por e-mail'));
+    await t.pumpAndSettle();
+    expect(find.text('Recuperar seu acesso'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'ana@casadofuturo.com.br'), findsOneWidget);
+    expect(find.text('Voltar ao perfil'), findsOneWidget);
+    await t.tap(find.text('Voltar ao perfil'));
+    await t.pumpAndSettle();
+    expect(find.text('Meu perfil'), findsOneWidget);
   });
 
   testWidgets('Minhas áreas: abre as configurações do app em vez das permissões simuladas', (t) async {

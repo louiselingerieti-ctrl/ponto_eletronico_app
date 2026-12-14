@@ -11,6 +11,7 @@ import '../delivery/delivery_widgets.dart';
 import '../delivery/sync_page.dart';
 import '../permissions/permissions_page.dart';
 import '../presence/presence_card.dart';
+import '../session/forgot_password_page.dart';
 import 'alarm_settings.dart';
 import 'email_alerts_page.dart';
 
@@ -45,12 +46,11 @@ class ProfilePage extends StatelessWidget {
   }
 
   /// Modo real: só o que o servidor informou. Senha e verificação em duas
-  /// etapas são trocadas no portal (o app não altera a conta).
+  /// etapas são trocadas no portal (o app abre a página no navegador);
+  /// "Esqueci minha senha" manda o link por e-mail pelo próprio app.
   Widget _real(BuildContext context, AppServices s) {
     final link = s.link;
     final establishment = link?.establishmentName;
-    final portal = s.portalUrl;
-    String? at(String path) => portal?.replace(path: path).toString();
     final photo = s.photo;
     return PageBody(onRefresh: s.refresh, children: [
       PageIntro('Meu perfil', s.fullName),
@@ -83,17 +83,27 @@ class ProfilePage extends StatelessWidget {
         action: TextAction('Escolher alertas',
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const EmailAlertsPage()))),
       ),
-      _PortalRow(icon: Lucide.lockKeyhole, title: 'Alterar senha', subtitle: 'No portal, em Minha conta.', url: at('/conta')),
       _PortalRow(
+          key: const ValueKey('profile-change-password'),
           icon: Lucide.lockKeyhole,
-          title: 'Esqueci minha senha',
-          subtitle: 'Na entrada do portal, em “Esqueci minha senha”. O link chega no seu e-mail.',
-          url: at('/recuperar-acesso')),
+          title: 'Alterar senha',
+          subtitle: 'Abre o portal em Minha conta, no navegador do celular.',
+          path: '/conta'),
+      SettingRow(
+        key: const ValueKey('profile-forgot-password'),
+        icon: Lucide.lockKeyhole,
+        title: 'Esqueci minha senha',
+        subtitle: 'Enviamos um link para o seu e-mail para você criar uma senha nova.',
+        action: TextAction('Receber link por e-mail',
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => ForgotPasswordPage(email: s.email ?? '', backLabel: 'Voltar ao perfil')))),
+      ),
       _PortalRow(
+          key: const ValueKey('profile-two-factor'),
           icon: Lucide.shieldCheck,
           title: 'Verificação em duas etapas',
-          subtitle: 'No portal, em Minha conta: ligue ou desligue o código do app autenticador.',
-          url: at('/conta')),
+          subtitle: 'Abre o portal em Minha conta: ligue ou desligue o código do app autenticador.',
+          path: '/conta'),
       SecondaryButton('Sair da conta', onPressed: () => _signOut(context)),
     ]);
   }
@@ -171,31 +181,33 @@ class _StreakSwitchRow extends StatelessWidget {
   }
 }
 
-/// O que se faz pelo portal. Com PORTAL_URL no build, mostra o endereço e
-/// copia (o app não abre navegador).
+/// O que se faz pelo portal: "Abrir no portal" abre a página no navegador do
+/// celular. Se não der para abrir, copia o link e avisa.
 class _PortalRow extends StatelessWidget {
-  const _PortalRow({required this.icon, required this.title, required this.subtitle, required this.url});
+  const _PortalRow({super.key, required this.icon, required this.title, required this.subtitle, required this.path});
   final IconData icon;
   final String title;
   final String subtitle;
-  final String? url;
+  final String path;
+
+  Future<void> _open(BuildContext context) async {
+    final s = AppScope.of(context);
+    if (await s.openPortal(path)) return;
+    final url = s.portalPage(path).toString();
+    await Clipboard.setData(ClipboardData(text: url));
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Não deu para abrir o navegador. Link copiado: $url')));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final u = url;
     return SettingRow(
       icon: icon,
       title: title,
       subtitle: subtitle,
-      action: u == null
-          ? null
-          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Padding(padding: const EdgeInsets.only(top: 6), child: SelectableText(u, style: cdfText(12, weight: 600, color: context.cdf.ink))),
-              TextAction('Copiar link', onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: u));
-                if (context.mounted) ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('Link copiado.')));
-              }),
-            ]),
+      action: TextAction('Abrir no portal', onPressed: () => _open(context)),
     );
   }
 }
