@@ -61,14 +61,14 @@ void main() {
 
   testWidgets('08-perfil', (t) async {
     await pumpApp(t, size: size);
-    await tapNav(t, 'Perfil');
+    await openProfile(t);
     await capture(t, '08-perfil');
   });
 
   testWidgets('09-permissoes', (t) async {
     await pumpApp(t, size: size);
-    await tapNav(t, 'Perfil');
-    await tapText(t, 'Consultar');
+    await openSettings(t);
+    await tapText(t, 'Permissões e privacidade');
     await capture(t, '09-permissoes');
   });
 
@@ -221,5 +221,24 @@ void main() {
     await t.tap(find.byKey(const ValueKey('history-view-bank')));
     await settleSimulated(t);
     await capture(t, '18-banco-de-horas');
+  });
+
+  // Mais, Meu perfil e Configurações no modo real.
+  testWidgets('19-mais', (t) async {
+    await seedDecember(t, size: const Size(400, 940));
+    await tapNav(t, 'Mais');
+    await capture(t, '19-mais');
+  });
+
+  testWidgets('20-meu-perfil', (t) async {
+    await seedDecember(t, size: const Size(400, 1100));
+    await openProfile(t);
+    await capture(t, '20-meu-perfil');
+  });
+
+  testWidgets('21-configuracoes', (t) async {
+    await seedDecember(t, size: const Size(400, 1500));
+    await openSettings(t);
+    await capture(t, '21-configuracoes');
   });
 }

@@ -79,7 +79,7 @@ void main() {
       final app = await pumpRealApp(t, setup: (_, _, records) => records.photo = photoBody());
       await t.pumpAndSettle();
       expect(photoIn(find.byKey(const ValueKey('avatar-header'))), findsOneWidget);
-      await tapNav(t, 'Perfil');
+      await openProfile(t);
       expect(photoIn(find.byKey(const ValueKey('avatar-profile'))), findsOneWidget);
       expect(find.text(hint), findsOneWidget);
       expect(app.services.photo!.bytes, png);
@@ -92,7 +92,7 @@ void main() {
       await t.pumpAndSettle();
       expect(photoIn(find.byKey(const ValueKey('avatar-header'))), findsNothing);
       expect(find.descendant(of: find.byKey(const ValueKey('avatar-header')), matching: find.byType(Text)), findsOneWidget);
-      await tapNav(t, 'Perfil');
+      await openProfile(t);
       expect(find.byType(PersonAvatar), findsNWidgets(2));
       expect(photoIn(find.byKey(const ValueKey('avatar-profile'))), findsNothing);
       expect(find.text(hint), findsNothing);
@@ -102,7 +102,7 @@ void main() {
     testWidgets('servidor sem a rota ou fora do ar: iniciais, sem erro na tela', (t) async {
       await pumpRealApp(t, setup: (_, _, records) => records.photoRouteMissing = true);
       await t.pumpAndSettle();
-      await tapNav(t, 'Perfil');
+      await openProfile(t);
       expect(photoIn(find.byKey(const ValueKey('avatar-profile'))), findsNothing);
       expect(find.text(hint), findsNothing);
     });
@@ -110,7 +110,7 @@ void main() {
     testWidgets('puxar para atualizar no Perfil busca a foto de novo (a ficha mudou)', (t) async {
       final app = await pumpRealApp(t);
       await t.pumpAndSettle();
-      await tapNav(t, 'Perfil');
+      await openProfile(t);
       expect(find.text(hint), findsNothing);
       app.records.photo = photoBody();
       await t.fling(find.text('Meu perfil').hitTestable(), const Offset(0, 400), 1500);

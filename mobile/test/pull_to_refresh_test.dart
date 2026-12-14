@@ -50,7 +50,7 @@ void main() {
 
   testWidgets('puxar no Perfil mostra o nome novo da empresa vindo do servidor', (t) async {
     final fake = await pumpSignedIn(t);
-    await tapNav(t, 'Perfil');
+    await openProfile(t);
     expect(find.text('Casa do Futuro'), findsWidgets);
     fake.memberships.first['tenantName'] = 'Casa do Futuro Centro';
     await pull(t, 'Meu perfil');
@@ -63,7 +63,7 @@ void main() {
       'Início': 'Bom dia, Ana.',
       'Histórico': 'Meu histórico',
       'Solicitações': 'Minhas solicitações',
-      'Perfil': 'Meu perfil',
+      'Mais': 'Perfil, banco de horas, configurações e ajuda',
     };
     for (final MapEntry(key: nav, value: title) in pages.entries) {
       await tapNav(t, nav);

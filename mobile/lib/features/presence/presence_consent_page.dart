@@ -96,7 +96,7 @@ class _PresenceConsentPageState extends State<PresenceConsentPage> {
         PrimaryButton(busy ? 'Ligando…' : 'Permitir', top: 24, onPressed: busy ? null : _allow),
         if (_offerSettings) SecondaryButton('Abrir configurações do celular', top: 8, onPressed: () => widget.controller.device.openSettings()),
         SecondaryButton('Agora não', top: 8, onPressed: busy ? null : () => Navigator.of(context).pop(false)),
-        const Muted('O Android vai pedir "Permitir o tempo todo". Você pode desligar quando quiser no Perfil.', top: 12),
+        const Muted('O Android vai pedir "Permitir o tempo todo". Você pode desligar quando quiser em Mais > Configurações.', top: 12),
       ]),
     );
   }

@@ -59,7 +59,7 @@ void main() {
       for (final scale in [1.0, 1.3]) {
         testWidgets('$name, fonte ×$scale: todas as telas sem corte', (t) async {
           await pumpApp(t, size: size, textScale: scale);
-          for (final nav in ['Histórico', 'Registrar', 'Solicitações', 'Perfil', 'Início']) {
+          for (final nav in ['Histórico', 'Registrar', 'Solicitações', 'Mais', 'Início']) {
             await tapNav(t, nav);
             expect(t.takeException(), isNull, reason: nav);
           }
@@ -79,8 +79,11 @@ void main() {
           await tapNav(t, 'Solicitações');
           await tapText(t, 'Nova solicitação');
           expect(t.takeException(), isNull, reason: 'formulário');
-          await tapNav(t, 'Perfil');
-          await tapText(t, 'Consultar');
+          await openProfile(t);
+          expect(t.takeException(), isNull, reason: 'meu perfil');
+          await openSettings(t);
+          expect(t.takeException(), isNull, reason: 'configurações');
+          await tapText(t, 'Permissões e privacidade');
           expect(t.takeException(), isNull, reason: 'permissões');
         });
       }

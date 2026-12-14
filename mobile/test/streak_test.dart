@@ -133,7 +133,7 @@ void main() {
       expect(sunBox.right, lessThanOrEqualTo(avatarBox.left));
       expect((sunBox.center.dy - avatarBox.center.dy).abs(), lessThan(4));
       expect(sunBox.bottom, lessThanOrEqualTo(t.getRect(find.byType(PageIntro).first).top));
-      for (final area in ['Histórico', 'Solicitações', 'Perfil', 'Início']) {
+      for (final area in ['Histórico', 'Solicitações', 'Mais', 'Início']) {
         await tapNav(t, area);
         expect(sun, findsOneWidget, reason: area);
       }
@@ -179,11 +179,11 @@ void main() {
       expect(find.text(RecordsFailure.server.message), findsNothing);
     });
 
-    testWidgets('desligar no Perfil some com o sol e guarda a escolha da conta; religar traz de volta', (t) async {
+    testWidgets('desligar em Configurações some com o sol e guarda a escolha da conta; religar traz de volta', (t) async {
       final prefs = MemoryPreferences();
       final app = await pumpRealApp(t, preferences: prefs, setup: (_, _, records) => records.score = scoreBody());
       await t.pumpAndSettle();
-      await tapNav(t, 'Perfil');
+      await openSettings(t);
       expect(find.text('Ofensiva e assiduidade'), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('streak-switch')));
       await t.pumpAndSettle();
@@ -191,7 +191,7 @@ void main() {
       expect(app.services.attendanceScore, isNull);
       await tapNav(t, 'Início');
       expect(find.byKey(const ValueKey('sun-chip')), findsNothing);
-      await tapNav(t, 'Perfil');
+      await openSettings(t);
       await t.tap(find.byKey(const ValueKey('streak-switch')));
       await t.pumpAndSettle();
       expect(prefs.values, isEmpty);

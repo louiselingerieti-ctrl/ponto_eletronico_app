@@ -11,7 +11,7 @@ void main() {
   group('menu inferior', () {
     testWidgets('os cinco destinos funcionam em sequência, na ordem certa', (t) async {
       await pumpApp(t);
-      final labels = ['Início', 'Histórico', 'Registrar', 'Solicitações', 'Perfil'];
+      final labels = ['Início', 'Histórico', 'Registrar', 'Solicitações', 'Mais'];
       final xs = [for (final l in labels) t.getCenter(find.text(l).last).dx];
       expect(xs, orderedEquals([...xs]..sort()), reason: 'ordem visual');
 
@@ -19,7 +19,7 @@ void main() {
         'Histórico': 'Meu histórico',
         'Registrar': 'Agora, tire sua foto',
         'Solicitações': 'Minhas solicitações',
-        'Perfil': 'Meu perfil',
+        'Mais': 'Perfil, banco de horas, configurações e ajuda',
         'Início': 'Bom dia, Ana.',
       };
       for (final MapEntry(key: nav, value: title) in titles.entries) {
@@ -46,8 +46,8 @@ void main() {
       expect(t.getSemantics(find.bySemanticsLabel('Solicitações')).flagsCollection.isSelected,
           Tristate.isTrue);
       // A partir do detalhe, os outros destinos continuam funcionando.
-      await tapNav(t, 'Perfil');
-      expect(find.text('Meu perfil').hitTestable(), findsOneWidget);
+      await tapNav(t, 'Mais');
+      expect(find.text('Perfil, banco de horas, configurações e ajuda').hitTestable(), findsOneWidget);
       // Voltar para Solicitações mantém o detalhe aberto (estado preservado).
       await tapNav(t, 'Solicitações');
       expect(find.text('Sua solicitação').hitTestable(), findsOneWidget);
@@ -108,8 +108,9 @@ void main() {
 
     testWidgets('sem permissão nunca anuncia detecção habilitada', (t) async {
       await pumpApp(t);
-      await tapNav(t, 'Perfil');
-      await tapText(t, 'Consultar');
+      await tapNav(t, 'Mais');
+      await tapText(t, 'Configurações');
+      await tapText(t, 'Permissões e privacidade');
       await tapText(t, 'Simular permissão desativada');
       expect(find.text('Permissão pendente'), findsOneWidget);
       await tapText(t, 'Voltar ao início');
@@ -213,7 +214,7 @@ void main() {
       await tapText(t, 'Nova solicitação');
       await t.enterText(find.byType(TextFormField), 'pedido que não pode vazar');
       await tapText(t, 'Enviar solicitação de demonstração');
-      await tapNav(t, 'Perfil');
+      await tapNav(t, 'Mais');
       await tapText(t, 'Sair da conta');
       expect(find.text('Sair da conta?'), findsOneWidget);
       expect(find.textContaining('sem confirmação do servidor'), findsOneWidget);
@@ -237,7 +238,7 @@ void main() {
     for (final (w, scale) in [(320.0, 1.0), (320.0, 1.3), (400.0, 1.6)]) {
       testWidgets('sem overflow em $w px com fonte ×$scale', (t) async {
         await pumpApp(t, size: Size(w, 800), textScale: scale);
-        for (final nav in ['Histórico', 'Registrar', 'Solicitações', 'Perfil', 'Início']) {
+        for (final nav in ['Histórico', 'Registrar', 'Solicitações', 'Mais', 'Início']) {
           await tapNav(t, nav);
           expect(t.takeException(), isNull, reason: nav);
         }
@@ -249,7 +250,7 @@ void main() {
 
     testWidgets('alvos de toque do menu com pelo menos 48', (t) async {
       await pumpApp(t, size: const Size(320, 800));
-      for (final l in ['Início', 'Histórico', 'Registrar', 'Solicitações', 'Perfil']) {
+      for (final l in ['Início', 'Histórico', 'Registrar', 'Solicitações', 'Mais']) {
         final r = t.getRect(find.bySemanticsLabel(l));
         expect(r.width >= 48 && r.height >= 48, isTrue, reason: '$l: $r');
       }

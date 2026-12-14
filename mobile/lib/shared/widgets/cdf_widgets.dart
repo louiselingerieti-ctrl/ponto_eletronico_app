@@ -6,10 +6,14 @@ import '../theme/tokens.dart';
 
 /// Título e subtítulo de página (h1 28/26 + texto 14).
 class PageIntro extends StatelessWidget {
-  const PageIntro(this.title, this.subtitle, {super.key, this.big = false});
+  const PageIntro(this.title, this.subtitle, {super.key, this.big = false, this.spokenTitle});
   final String title;
   final String subtitle;
   final bool big;
+
+  /// O que o leitor de tela fala no lugar do título (ex.: "Mais" repete o
+  /// rótulo do menu; a tela se anuncia como "Tela Mais").
+  final String? spokenTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -20,6 +24,8 @@ class PageIntro extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Semantics(
           header: true,
+          label: spokenTitle,
+          excludeSemantics: spokenTitle != null,
           child: Text(title,
               style: cdfText(big ? l.loginTitle : l.h1,
                   weight: 650, color: c.ink, height: 1.2, spacing: -.8)),

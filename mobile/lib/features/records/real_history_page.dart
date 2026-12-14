@@ -56,9 +56,32 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
 
   AppServices get _s => AppScope.of(context);
 
+  /// "Banco de horas" no Mais: o menu pede e o Histórico abre nessa visão.
+  ValueNotifier<bool>? _bankRequest;
+
+  void _takeBankRequest() {
+    final r = _bankRequest;
+    if (r == null || !r.value || !mounted) return;
+    r.value = false;
+    _setView(HistoryView.bank);
+  }
+
+  @override
+  void dispose() {
+    _bankRequest?.removeListener(_takeBankRequest);
+    super.dispose();
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final request = context.findAncestorStateOfType<AppShellState>()?.bankRequest;
+    if (!identical(request, _bankRequest)) {
+      _bankRequest?.removeListener(_takeBankRequest);
+      _bankRequest = request?..addListener(_takeBankRequest);
+      // Pedido feito antes do Histórico existir (primeira abertura).
+      if (request?.value ?? false) WidgetsBinding.instance.addPostFrameCallback((_) => _takeBankRequest());
+    }
     final link = _s.link;
     final attendance = _s.punch?.attendance;
     final today = attendance?.today;
