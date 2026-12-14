@@ -67,15 +67,18 @@ class ProfilePage extends StatelessWidget {
           Muted(s.email ?? '', top: 3),
         ]),
       ),
-      SettingRow(
-        icon: Lucide.mapPin,
-        title: 'Áreas autorizadas',
-        subtitle: 'Onde você pode registrar o ponto',
-        action: TextAction('Consultar áreas', onPressed: () => AppShell.of(context).openAreas()),
-      ),
-      if (s.presence case final p?) PresenceCard(controller: p, areaNames: link?.areas.map((a) => a.name).toList() ?? const []),
-      _StreakSwitchRow(on: s.streakEnabled, onChanged: s.setStreakEnabled),
-      if (s.punch case final p?) AlarmSettingsCard(controller: p),
+      // O que é de quem bate ponto. Quem só gere (dono, administrador) não vê.
+      if (s.hasPonto) ...[
+        SettingRow(
+          icon: Lucide.mapPin,
+          title: 'Áreas autorizadas',
+          subtitle: 'Onde você pode registrar o ponto',
+          action: TextAction('Consultar áreas', onPressed: () => AppShell.of(context).openAreas()),
+        ),
+        if (s.presence case final p?) PresenceCard(controller: p, areaNames: link?.areas.map((a) => a.name).toList() ?? const []),
+        _StreakSwitchRow(on: s.streakEnabled, onChanged: s.setStreakEnabled),
+        if (s.punch case final p?) AlarmSettingsCard(controller: p),
+      ],
       SettingRow(
         icon: Lucide.inbox,
         title: 'Alertas por e-mail',

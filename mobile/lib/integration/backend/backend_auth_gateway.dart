@@ -15,7 +15,7 @@ import 'session_store.dart';
 ///   não cair na checagem de Origin do backend.
 /// - POST /v1/auth/sign-in/social {provider: google, idToken} → mesmo cookie
 ///   (login com Google pelo app; só conta já cadastrada).
-/// - GET /v1/me → {accountId, email, name, mustChangePassword, sessionExpiresAt}
+/// - GET /v1/me → {accountId, email, name, mustChangePassword, sessionExpiresAt, twoFactorEnabled}
 /// - GET /v1/me/memberships → {items: [...]} (403 password_change_required)
 ///
 /// - POST /v1/auth/change-password e /v1/auth/sign-out (com cookie): o Better
@@ -273,6 +273,8 @@ class BackendAuthGateway implements AuthGateway {
       name: name,
       mustChangePassword: must,
       sessionExpiresAt: DateTime.parse(expires),
+      // Opcional: servidor antigo não envia (vale "desligada").
+      twoFactorEnabled: j['twoFactorEnabled'] == true,
     );
   }
 
