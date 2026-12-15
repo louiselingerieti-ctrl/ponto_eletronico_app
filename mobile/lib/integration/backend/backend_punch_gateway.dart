@@ -158,6 +158,7 @@ class BackendPunchGateway implements PunchGateway {
       breaks: _breaks(raw),
       overnight: raw['overnight'] == true,
       scheduleName: raw['scheduleName'] as String?,
+      notExpected: raw['leave'] != null || raw['holiday'] != null,
     );
   }
 

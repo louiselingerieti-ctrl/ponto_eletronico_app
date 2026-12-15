@@ -51,6 +51,10 @@ class FakePunchServer {
   /// O que a escala prevê para HOJE ('work', 'off' ou 'unassigned').
   String todayKind = 'work';
 
+  /// Afastamento e feriado por data, como o servidor manda (o dia continua 'work').
+  Map<String, String> leaves = {};
+  Map<String, String> holidays = {};
+
   /// Hoje no servidor (as capturas usam outra data).
   String today = '2026-11-11';
   String _plus(int n) => DateTime.parse(today).add(Duration(days: n)).toIso8601String().substring(0, 10);
@@ -66,6 +70,8 @@ class FakePunchServer {
         'breakEndsAt': kind == 'work' ? (breaks.firstOrNull?['endsAt']) : null,
         'overnight': false,
         'scheduleName': kind == 'work' ? 'Comercial 40h' : null,
+        'leave': leaves[date] == null ? null : {'kind': leaves[date]},
+        'holiday': holidays[date] == null ? null : {'name': holidays[date]},
       };
 
   String get nextKind => punches.where((p) => p['status'] == 'confirmed').lastOrNull?['kind'] == 'entry' ? 'exit' : 'entry';
@@ -786,6 +792,15 @@ void main() {
       await t.pumpAndSettle();
       expect(reminders.clears, 1);
       expect(reminders.scheduled, isEmpty);
+    });
+
+    testWidgets('avisos: férias e feriado informados pelo servidor não tocam', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (server, _, _, _) {
+        server.leaves = {'2026-11-12': 'vacation'};
+        server.holidays = {'2026-11-13': 'Feriado municipal'};
+      });
+      await tapText(t, 'Ativar avisos');
+      expect(reminders.scheduled.map((r) => r.date).toSet(), {'2026-11-11', '2026-11-16', '2026-11-17'});
     });
 
     testWidgets('aceite: o cartão explica os avisos; pede a notificação e, em seguida, o alarme na hora certa', (t) async {

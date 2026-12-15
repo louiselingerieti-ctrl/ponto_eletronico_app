@@ -463,7 +463,8 @@ O que foi feito:
   aviso abre o + Registrar. Alarme exato quando a pessoa libera "Alarmes e
   lembretes" (Android 12+); sem isso, modo aproximado. As permissões só são
   pedidas quando a pessoa toca em "Ativar avisos" (notificação e, em
-  seguida, alarme). No máximo 120 avisos agendados. Sair da conta apaga os
+  seguida, alarme). No máximo 120 avisos agendados. Férias, afastamento e
+  feriado não avisam, salvo para quem bateu a entrada naquele dia. Sair da conta apaga os
   avisos (0.6.5).
 - **Servidor:** `GET /v1/me/attendance`, `POST /v1/me/punches` e
   `POST /v1/me/punches/{id}/face` (backend, migração 0010). As escritas

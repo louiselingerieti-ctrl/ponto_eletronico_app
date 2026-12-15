@@ -45,7 +45,7 @@ class BreakPlan {
 
 @immutable
 class DayPlan {
-  const DayPlan({required this.date, required this.kind, this.startsAt, this.endsAt, this.breaks = const [], this.overnight = false, this.scheduleName});
+  const DayPlan({required this.date, required this.kind, this.startsAt, this.endsAt, this.breaks = const [], this.overnight = false, this.scheduleName, this.notExpected = false});
 
   /// Intervalos previstos do dia, em ordem. Vazio quando a escala não traz
   /// o horário do intervalo (só a duração, ou nenhum).
@@ -62,6 +62,10 @@ class DayPlan {
   /// A saída cai no dia seguinte.
   final bool overnight;
   final String? scheduleName;
+
+  /// A pessoa não é esperada neste dia, mesmo com jornada na escala: férias,
+  /// outro afastamento ou feriado. O ponto continua liberado; só os avisos calam.
+  final bool notExpected;
 
   String get summary => switch (kind) {
         DayKind.work => '$startsAt às $endsAt${overnight ? ' (do dia seguinte)' : ''}',
@@ -639,6 +643,8 @@ bool stayIsOver(StayPlan p, Attendance a, DateTime now) {
 /// HOJE já feitas saem pela contagem de pontos CONFIRMADOS de hoje (o
 /// servidor decide o tipo por alternância): com 1 ponto, a entrada já foi
 /// batida; com 2, também a marcação seguinte; e assim por diante.
+/// Férias, afastamento e feriado não avisam, salvo HOJE para quem bateu a
+/// entrada e está trabalhando: aí os avisos que faltam valem até a saída.
 List<PunchReminder> buildReminders(Attendance a, {required String nowDate, required String nowTime, List<StayPlan> stays = const []}) {
   final now = _at(nowDate, nowTime);
   final out = <(DateTime, PunchReminder)>[];
@@ -648,6 +654,7 @@ List<PunchReminder> buildReminders(Attendance a, {required String nowDate, requi
     if (stay != null && stay.until.isAfter(now)) out.add((stay.until, _stayReminder(_stayIds + li * 10, stay)));
     final doneToday = link.punchesToday.where((p) => p.confirmed).length;
     for (final (di, day) in link.days.indexed) {
+      if (day.notExpected && !(day.date == a.today && doneToday.isOdd)) continue;
       for (final (mi, (mark, at)) in plannedMarks(day).indexed) {
         if (day.date == a.today && mi < doneToday) continue;
         final isExit = mark == PunchMark.exit;

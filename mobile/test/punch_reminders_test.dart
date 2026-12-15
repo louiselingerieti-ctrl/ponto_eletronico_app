@@ -153,6 +153,35 @@ void main() {
       expect(buildReminders(att(days: const [DayPlan(date: '2026-11-11', kind: DayKind.off)]), nowDate: '2026-11-11', nowTime: '07:00'), isEmpty);
     });
 
+    group('férias, afastamento e feriado', () {
+      const free = DayPlan(date: '2026-11-11', kind: DayKind.work, startsAt: '08:00', endsAt: '17:00', notExpected: true);
+      const normal = DayPlan(date: '2026-11-12', kind: DayKind.work, startsAt: '08:00', endsAt: '17:00');
+
+      test('o dia não avisa; o dia de trabalho seguinte avisa', () {
+        final r = buildReminders(att(days: const [free, normal]), nowDate: '2026-11-11', nowTime: '07:00');
+        expect(slots(r).first, 'entry/before 2026-11-12 07:55');
+        expect(r, hasLength(7));
+      });
+
+      test('quem entrou para trabalhar mesmo assim é lembrado da saída', () {
+        final r = buildReminders(att(days: const [free], punches: [punch(PunchStatus.confirmed)]), nowDate: '2026-11-11', nowTime: '09:00');
+        expect(slots(r).first, 'exit/before 2026-11-11 16:55');
+      });
+
+      test('quem já saiu (atestado lançado no meio do dia) não é chamado de volta', () {
+        const day = DayPlan(
+          date: '2026-11-11',
+          kind: DayKind.work,
+          startsAt: '08:00',
+          endsAt: '17:00',
+          breaks: [BreakPlan(startsAt: '12:00', endsAt: '13:00')],
+          notExpected: true,
+        );
+        final done = [punch(PunchStatus.confirmed), punch(PunchStatus.confirmed)];
+        expect(buildReminders(att(days: const [day], punches: done), nowDate: '2026-11-11', nowTime: '12:10'), isEmpty);
+      });
+    });
+
     test('teto de avisos agendados: nunca passa de maxReminders, ficam os mais próximos', () {
       final days = [
         for (var i = 0; i < 7; i++)
