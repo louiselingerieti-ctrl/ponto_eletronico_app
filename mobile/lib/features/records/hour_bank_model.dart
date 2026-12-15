@@ -4,8 +4,8 @@ import 'history_model.dart' show addDays;
 
 /// Banco de horas da PRÓPRIA pessoa (GET /v1/me/hour-bank), igual à aba
 /// "Banco de horas" do Meu histórico no portal: o saldo até ontem (só com a
-/// hora a mais aprovada), o que aguarda aprovação, os créditos que vencem logo
-/// e os dias que mexeram no banco. Falta fica FORA do banco (desconto em folha).
+/// hora a mais aprovada), o que aguarda aprovação, os créditos que vencem logo,
+/// as horas pagas em folha e os dias que mexeram no banco. Falta fica FORA do banco (desconto em folha).
 
 /// Situação da hora a mais de um dia (débito e zero = [none]).
 enum OvertimeStatus {
@@ -54,6 +54,23 @@ class BankExpiring {
   final int minutes;
 }
 
+/// Horas do banco pagas em folha (já fora do saldo). O valor em reais não passa pelo app.
+@immutable
+class BankPayment {
+  const BankPayment({required this.paidOn, required this.minutes, required this.expiredMin, required this.bankMin});
+  final String paidOn;
+  final int minutes;
+
+  /// De onde saiu: crédito que já tinha vencido e crédito ainda no banco.
+  final int expiredMin, bankMin;
+
+  /// "3h20 que venceram e 1h40 do banco" (igual ao portal).
+  String get origin => [
+        if (expiredMin > 0) '${formatPaid(expiredMin)} que venceram',
+        if (bankMin > 0) '${formatPaid(bankMin)} do banco',
+      ].join(' e ');
+}
+
 /// O banco de UM vínculo.
 @immutable
 class HourBankLink {
@@ -66,6 +83,7 @@ class HourBankLink {
     required this.pendingMinutes,
     this.days = const [],
     this.expiring = const [],
+    this.payments = const [],
   });
 
   final String employmentLinkId;
@@ -80,9 +98,11 @@ class HourBankLink {
   final int pendingMinutes;
   final List<BankDay> days;
   final List<BankExpiring> expiring;
+  final List<BankPayment> payments;
 
   /// Do mais novo ao mais antigo.
   List<BankDay> get daysNewestFirst => [...days]..sort((a, b) => b.date.compareTo(a.date));
+  List<BankPayment> get paymentsNewestFirst => [...payments]..sort((a, b) => b.paidOn.compareTo(a.paidOn));
   List<BankDay> get absences => [for (final d in days) if (d.absenceMin > 0) d];
   int get absenceTotal => absences.fold(0, (n, d) => n + d.absenceMin);
   int get expiringTotal => expiring.fold(0, (n, e) => n + e.minutes);
@@ -109,6 +129,9 @@ String formatDelta(int minutes) {
   final text = '${abs ~/ 60}h${_two(abs % 60)}';
   return minutes > 0 ? '+$text' : minutes < 0 ? '-$text' : text;
 }
+
+/// 300 → "5h00"; 45 → "0h45": horas pagas, sem sinal (igual ao portal).
+String formatPaid(int minutes) => '${minutes ~/ 60}h${_two(minutes % 60)}';
 
 /// Como o valor do dia aparece.
 enum BankTone { ink, success, danger, muted, struck }
