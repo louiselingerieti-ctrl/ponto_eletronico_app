@@ -528,6 +528,7 @@ class AppServices extends ChangeNotifier {
       final u = await a.signIn(email, password);
       return await _afterAuth(u);
     } on TwoFactorRequired {
+      _twoFactorViaGoogle = false;
       _twoFactor = TwoFactorMode.totp;
       return false;
     } on AuthException catch (e) {
@@ -539,7 +540,11 @@ class AppServices extends ChangeNotifier {
     }
   }
 
-  /// Verificação em duas etapas: a senha conferiu e falta o código. null =
+  /// O primeiro passo foi o Google (muda só o texto da tela do código).
+  bool _twoFactorViaGoogle = false;
+  bool get twoFactorViaGoogle => _twoFactorViaGoogle;
+
+  /// Verificação em duas etapas: a senha ou o Google conferiu e falta o código. null =
   /// passo do e-mail e senha.
   TwoFactorMode? _twoFactor;
   TwoFactorMode? get twoFactorStep => _twoFactor;
@@ -606,6 +611,10 @@ class AppServices extends ChangeNotifier {
       }
       entered = await _afterAuth(await a.signInWithGoogleIdToken(token));
       return entered;
+    } on TwoFactorRequired {
+      _twoFactorViaGoogle = true;
+      _twoFactor = TwoFactorMode.totp;
+      return false;
     } on AuthException catch (e) {
       _failure = e.failure;
       return false;

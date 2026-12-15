@@ -33,6 +33,9 @@ class FakeBackend {
   /// Conta com verificação em duas etapas (Better Auth, plugin twoFactor).
   bool twoFactor = false;
 
+  /// Servidor antigo: recusa o Google em conta com 2FA em vez de pedir o código.
+  bool googleRefusesTwoFactor = false;
+
   /// /v1/me informa a verificação em duas etapas ligada (sem pedir o código
   /// no login, para os testes da Gestão).
   bool reportTwoFactor = false;
@@ -132,8 +135,15 @@ class FakeBackend {
                 return http.Response('{"message":"Invalid token","code":"INVALID_TOKEN"}', 401);
             }
             if (accountStatus != 'active') return http.Response('{"message":"forbidden"}', 403);
+            if (twoFactor && !googleRefusesTwoFactor && r.headers['x-two-factor-challenge'] == '1') {
+              // Mesmo desafio da senha (two-factor-google.ts).
+              return http.Response('{"twoFactorRedirect":true,"twoFactorMethods":["totp"]}', 200, headers: {
+                'set-cookie': '__Secure-ponto.session_token=; Max-Age=0; Path=/; HttpOnly; Secure,'
+                    '$twoFactorCookie; Max-Age=600; Path=/; HttpOnly; Secure; SameSite=Lax',
+              });
+            }
             if (twoFactor) {
-              // Conta com 2FA não ganha sessão pelo Google (better-auth.factory.ts).
+              // Servidor antigo, ou app que não avisa que sabe pedir o código.
               return http.Response(
                   '{"code":"two_factor_use_password","message":"Esta conta usa verificação em duas etapas: entre com e-mail e senha."}', 403,
                   headers: {'content-type': 'application/json; charset=utf-8'});
@@ -496,7 +506,16 @@ void main() {
       expect(await failureOf(gw.verifyTotp('123456')), AuthFailure.twoFactorExpired);
     });
 
-    test('Google recusado em conta com 2FA: pede e-mail e senha', () async {
+    test('Google em conta com 2FA: pede o código, sem sessão guardada, e entra com ele', () async {
+      await expectLater(gw.signInWithGoogleIdToken('id-token-da-ana'), throwsA(isA<TwoFactorRequired>()));
+      expect(store.value, isNull);
+      final u = await gw.verifyTotp('123456');
+      expect(u.twoFactorEnabled, isTrue);
+      expect(store.value, '__Secure-ponto.session_token=tok.sig');
+    });
+
+    test('servidor antigo recusa o Google em conta com 2FA: pede e-mail e senha', () async {
+      fake.googleRefusesTwoFactor = true;
       expect(await failureOf(gw.signInWithGoogleIdToken('id-token-da-ana')), AuthFailure.googleTwoFactor);
       expect(AuthFailure.googleTwoFactor.message, 'Esta conta usa verificação em duas etapas: entre com e-mail e senha.');
     });

@@ -98,8 +98,8 @@ enum AuthFailure {
       'O login com Google não foi concluído. Se você escolheu uma conta e voltou para esta tela, o Google não liberou este aplicativo: entre com e-mail e senha e avise quem administra o sistema.'),
   googleTwoFactor('Esta conta usa verificação em duas etapas: entre com e-mail e senha.'),
   twoFactorInvalidCode('Código inválido. Confira e tente de novo.'),
-  twoFactorTooManyAttempts('Muitas tentativas com código errado. Entre de novo com e-mail e senha.'),
-  twoFactorExpired('O tempo para digitar o código acabou. Entre de novo com e-mail e senha.'),
+  twoFactorTooManyAttempts('Muitas tentativas com código errado. Entre de novo.'),
+  twoFactorExpired('O tempo para digitar o código acabou. Entre de novo.'),
   wrongPassword('Senha incorreta.'),
   twoFactorSetupFailed('Não foi possível ligar a verificação agora. Nada foi alterado.'),
   currentPasswordWrong('A senha temporária não confere.'),
@@ -135,7 +135,7 @@ final class AuthException implements Exception {
 }
 
 
-/// A senha conferiu, mas a conta tem verificação em duas etapas: falta o
+/// A senha ou o Google conferiu, mas a conta tem verificação em duas etapas: falta o
 /// código do app autenticador (ou um código de reserva). Ainda não há sessão.
 final class TwoFactorRequired implements Exception {
   const TwoFactorRequired();

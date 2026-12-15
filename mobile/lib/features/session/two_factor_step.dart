@@ -51,14 +51,15 @@ class _TwoFactorStepState extends State<TwoFactorStep> {
     final busy = s.authenticating;
     final failure = s.lastFailure;
     final c = context.cdf;
+    final checked = s.twoFactorViaGoogle ? 'Conta Google conferida.' : 'Senha conferida.';
     return PageBody(children: [
       Padding(
         padding: EdgeInsets.only(top: CdfLayout.of(context).loginTop),
         child: PageIntro(
           _totp ? 'Digite o código do app' : 'Use um código de reserva',
           _totp
-              ? 'Senha conferida. Abra o app autenticador (ex.: Google Authenticator) e digite o código de 6 dígitos de Ponto.'
-              : 'Senha conferida. Digite um dos códigos de reserva que você guardou. Cada um funciona uma vez.',
+              ? '$checked Abra o app autenticador (ex.: Google Authenticator) e digite o código de 6 dígitos de Ponto.'
+              : '$checked Digite um dos códigos de reserva que você guardou. Cada um funciona uma vez.',
         ),
       ),
       if (failure != null)
