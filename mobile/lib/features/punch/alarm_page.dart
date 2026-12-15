@@ -72,7 +72,8 @@ class _AlarmPageState extends State<AlarmPage> {
             gradient: RadialGradient(center: const Alignment(0, -.5), radius: 1.1, colors: [c.orangeSoft, c.bg]),
           ),
           child: SafeArea(
-            child: Padding(
+            // Celular pequeno ou letra grande: rola em vez de cortar os botões.
+            child: LayoutBuilder(builder: (context, box) => SingleChildScrollView(child: ConstrainedBox(constraints: BoxConstraints(minHeight: box.maxHeight), child: IntrinsicHeight(child: Padding(
               padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text('PONTO CASA DO FUTURO', textAlign: TextAlign.center, style: cdfText(13, weight: 700, color: c.sub, spacing: .4)),
@@ -94,14 +95,38 @@ class _AlarmPageState extends State<AlarmPage> {
                 ),
                 const SizedBox(height: 4),
                 Text(a.subtitle, textAlign: TextAlign.center, style: cdfText(14, color: c.sub)),
+                if (a.reason case final r? when r.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                      decoration: BoxDecoration(color: c.paper, borderRadius: BorderRadius.circular(20)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Lucide.messageSquare, size: 15, color: c.orange),
+                        const SizedBox(width: 8),
+                        Flexible(child: Text('Motivo: $r', maxLines: 2, overflow: TextOverflow.ellipsis, style: cdfText(13, weight: 600, color: c.ink))),
+                      ]),
+                    ),
+                  ),
+                ],
                 const Spacer(),
                 _AlarmButton(
                   key: const ValueKey('alarm-register'),
-                  label: 'Registrar ponto',
+                  label: a.asksToStay ? 'Bater a saída agora' : 'Registrar ponto',
                   background: c.orange,
                   foreground: c.onOrange,
                   onPressed: () => _close(() => widget.controller.alarmRegister(a)),
                 ),
+                if (a.asksToStay) ...[
+                  const SizedBox(height: 12),
+                  _AlarmButton(
+                    key: const ValueKey('alarm-stay'),
+                    label: 'Vou ficar até mais tarde',
+                    background: c.paper,
+                    foreground: c.ink,
+                    onPressed: () => _close(() => widget.controller.alarmStay(a)),
+                  ),
+                ],
                 if (a.canSnooze) ...[
                   const SizedBox(height: 12),
                   _AlarmButton(
@@ -120,7 +145,7 @@ class _AlarmPageState extends State<AlarmPage> {
                   ),
                 ),
               ]),
-            ),
+            ))))),
           ),
         ),
       ),

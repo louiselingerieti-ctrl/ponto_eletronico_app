@@ -16,6 +16,7 @@ AndroidScheduleMode scheduleModeFor({required bool exactAllowed}) =>
 const _actionRegister = 'registrar';
 const _actionSnooze = 'adiar';
 const _actionDismiss = 'dispensar';
+const _actionStay = 'ficar';
 
 /// Botões "Adiar" e "Dispensar" tocados na notificação com o app fechado:
 /// rodam num isolate separado, sem tela.
@@ -40,7 +41,8 @@ Future<void> punchAlarmBackground(NotificationResponse r) async {
 ///  - 5 min antes: lembrete que vibra;
 ///  - na hora e 10 min depois: ALARME, com o som de alarme em repetição,
 ///    tela cheia por cima da tela bloqueada e os botões Registrar ponto,
-///    Adiar 5 min (só o da hora) e Dispensar. Toca por até [alarmRingFor];
+///    Adiar 5 min (só o da hora) e Dispensar. Na saída do expediente, 5 e
+///    10 min depois, também "Vou ficar" (ver stay_later.dart). Toca por até [alarmRingFor];
 ///    depois fica um aviso parado.
 /// O som usa o volume de ALARME: toca mesmo com o celular no silencioso.
 class LocalPunchReminders implements PunchReminders {
@@ -55,6 +57,8 @@ class LocalPunchReminders implements PunchReminders {
   bool _tapPending = false;
   void Function(AlarmScreenData)? _onAlarm;
   AlarmScreenData? _alarmPending;
+  void Function(AlarmScreenData)? _onStay;
+  AlarmScreenData? _stayPending;
 
   /// Canal novo: o Android não deixa mudar vibração nem importância de um
   /// canal já criado. O antigo ('ponto_horario') é apagado no início.
@@ -97,6 +101,7 @@ class LocalPunchReminders implements PunchReminders {
   static NotificationDetails _alarmFor(AlarmScreenData a) => NotificationDetails(
         android: _alarmDetails(actions: [
           const AndroidNotificationAction(_actionRegister, 'Registrar ponto', showsUserInterface: true),
+          if (a.asksToStay) const AndroidNotificationAction(_actionStay, 'Vou ficar', showsUserInterface: true),
           if (a.canSnooze) AndroidNotificationAction(_actionSnooze, 'Adiar ${snoozeFor.inMinutes} min'),
           const AndroidNotificationAction(_actionDismiss, 'Dispensar'),
         ]),
@@ -150,6 +155,9 @@ class LocalPunchReminders implements PunchReminders {
         _snooze(_plugin, a).catchError((_) {});
       case _actionDismiss:
         _cancelFollowUp(a);
+      case _actionStay:
+        final h = _onStay;
+        h == null ? _stayPending = a : h(a);
       default:
         _alarmed(a);
     }
@@ -196,6 +204,17 @@ class LocalPunchReminders implements PunchReminders {
     final a = _alarmPending;
     if (a != null) {
       _alarmPending = null;
+      handler(a);
+    }
+  }
+
+  @override
+  void onStay(void Function(AlarmScreenData alarm) handler) {
+    _init().catchError((_) {});
+    _onStay = handler;
+    final a = _stayPending;
+    if (a != null) {
+      _stayPending = null;
       handler(a);
     }
   }
@@ -310,6 +329,7 @@ class LocalPunchReminders implements PunchReminders {
   /// Serve à tela do app e ao botão da notificação.
   static Future<void> _snooze(FlutterLocalNotificationsPlugin plugin, AlarmScreenData a) async {
     await plugin.cancel(id: a.id);
+    if (a.snoozeOnlyStops) return;
     final s = a.snoozedCopy();
     final when = tz.TZDateTime.now(tz.UTC).add(snoozeFor);
     await _zoned(plugin, s.id, when, _alarmFor(s), s.title, s.subtitle, s.toPayload(), AndroidScheduleMode.exactAllowWhileIdle);
@@ -378,7 +398,17 @@ class LocalPunchReminders implements PunchReminders {
     final now = tz.TZDateTime.now(location);
     for (final r in reminders) {
       if (keep.contains(r.id)) continue;
-      final when = tz.TZDateTime(
+      final when = _whenOf(r, location);
+      if (!when.isAfter(now)) continue;
+      if (r.ringsAlarm) {
+        mode = await _alarm(r, when, mode);
+      } else {
+        mode = await _zoned(_plugin, r.id, when, NotificationDetails(android: _reminderChannel), r.title, r.body, _actionRegister, mode);
+      }
+    }
+  }
+
+  static tz.TZDateTime _whenOf(PunchReminder r, tz.Location location) => tz.TZDateTime(
         location,
         int.parse(r.date.substring(0, 4)),
         int.parse(r.date.substring(5, 7)),
@@ -386,14 +416,22 @@ class LocalPunchReminders implements PunchReminders {
         int.parse(r.time.substring(0, 2)),
         int.parse(r.time.substring(3, 5)),
       );
-      if (!when.isAfter(now)) continue;
-      if (r.ringsAlarm) {
-        final a = AlarmScreenData.fromReminder(r);
-        mode = await _zoned(_plugin, r.id, when, _alarmFor(a), a.title, a.subtitle, a.toPayload(), mode);
-        if (r.followUpId case final f?) mode = await _zoned(_plugin, f, when.add(alarmFollowUpAfter), _stopped, a.title, _stoppedBody, _actionRegister, mode);
-      } else {
-        mode = await _zoned(_plugin, r.id, when, NotificationDetails(android: _reminderChannel), r.title, r.body, _actionRegister, mode);
-      }
+
+  /// Agenda o alarme e, se for o último da marcação, o aviso parado dele.
+  Future<AndroidScheduleMode> _alarm(PunchReminder r, tz.TZDateTime when, AndroidScheduleMode mode) async {
+    final a = AlarmScreenData.fromReminder(r);
+    var used = await _zoned(_plugin, r.id, when, _alarmFor(a), a.title, a.subtitle, a.toPayload(), mode);
+    if (r.followUpId case final f?) used = await _zoned(_plugin, f, when.add(alarmFollowUpAfter), _stopped, a.title, _stoppedBody, _actionRegister, used);
+    return used;
+  }
+
+  @override
+  Future<void> scheduleStay(PunchReminder reminder, {required List<int> replaces, required String timeZone}) async {
+    await _init();
+    final when = _whenOf(reminder, tz.getLocation(timeZone));
+    await _alarm(reminder, when, scheduleModeFor(exactAllowed: await exactEnabled()));
+    for (final id in replaces) {
+      if (id != reminder.id && id != reminder.followUpId) await _plugin.cancel(id: id);
     }
   }
 

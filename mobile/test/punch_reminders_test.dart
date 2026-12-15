@@ -38,7 +38,7 @@ void main() {
   List<String> slots(List<PunchReminder> r) => [for (final x in r) '${x.mark.name}/${x.stage.name} ${x.date} ${x.time}'];
 
   group('buildReminders', () {
-    test('três avisos por marcação: 5 min antes, na hora e 10 min depois', () {
+    test('três avisos por marcação (5 min antes, na hora e 10 min depois); na saída, também a pergunta 5 min depois', () {
       final r = buildReminders(att(), nowDate: '2026-11-11', nowTime: '07:00');
       expect(slots(r), [
         'entry/before 2026-11-11 07:55',
@@ -46,12 +46,14 @@ void main() {
         'entry/late 2026-11-11 08:10',
         'exit/before 2026-11-11 16:55',
         'exit/onTime 2026-11-11 17:00',
+        'exit/ask 2026-11-11 17:05',
         'exit/late 2026-11-11 17:10',
         'entry/before 2026-11-13 21:55',
         'entry/onTime 2026-11-13 22:00',
         'entry/late 2026-11-13 22:10',
         'exit/before 2026-11-14 05:55',
         'exit/onTime 2026-11-14 06:00',
+        'exit/ask 2026-11-14 06:05',
         'exit/late 2026-11-14 06:10',
       ]);
       expect({for (final x in r) x.id}.length, r.length, reason: 'ids únicos');
@@ -59,13 +61,14 @@ void main() {
 
     test('textos de cada aviso', () {
       final r = buildReminders(att(), nowDate: '2026-11-11', nowTime: '07:00');
-      expect([for (final x in r.take(6)) x.title], [
+      expect([for (final x in r.take(7)) x.title], [
         'Faltam 5 min para bater a entrada',
         'Hora de bater a entrada',
         'Você ainda não bateu a entrada',
         'Faltam 5 min para bater a saída',
         'Hora de bater a saída',
-        'Você ainda não bateu a saída',
+        'Vai ficar até mais tarde?',
+        'Vai ficar até mais tarde?',
       ]);
       expect(r.first.body, contains('Empresa Exemplo'));
       expect(r.first.body, contains('registrar'));
@@ -83,6 +86,7 @@ void main() {
       expect(slots(buildReminders(att(), nowDate: '2026-11-13', nowTime: '23:00')), [
         'exit/before 2026-11-14 05:55',
         'exit/onTime 2026-11-14 06:00',
+        'exit/ask 2026-11-14 06:05',
         'exit/late 2026-11-14 06:10',
       ]);
       // Entrada à meia-noite: o "5 min antes" é na véspera.
@@ -97,7 +101,7 @@ void main() {
     test('já bateu: a contagem de pontos CONFIRMADOS de hoje tira as marcações feitas, inclusive o "10 min depois"', () {
       // Um ponto confirmado = a 1ª marcação (entrada) já foi feita, seja qual for o kind.
       final one = buildReminders(att(punches: [punch(PunchStatus.confirmed)]), nowDate: '2026-11-11', nowTime: '07:00');
-      expect(slots(one).where((s) => s.contains('2026-11-11')), ['exit/before 2026-11-11 16:55', 'exit/onTime 2026-11-11 17:00', 'exit/late 2026-11-11 17:10']);
+      expect(slots(one).where((s) => s.contains('2026-11-11')), ['exit/before 2026-11-11 16:55', 'exit/onTime 2026-11-11 17:00', 'exit/ask 2026-11-11 17:05', 'exit/late 2026-11-11 17:10']);
       // Ponto ainda sem foto não conta.
       final pending = buildReminders(att(punches: [punch(PunchStatus.pendingFace)]), nowDate: '2026-11-11', nowTime: '08:05');
       expect(slots(pending).first, 'entry/late 2026-11-11 08:10');

@@ -33,7 +33,7 @@ class AppServices extends ChangeNotifier {
         records = auth != null ? records : null,
         // ignore: prefer_initializing_formals
         _demoSignedIn = signedIn,
-        punch = auth != null && punch != null ? PunchController(punch) : null,
+        punch = auth != null && punch != null ? PunchController(punch, preferences: preferences) : null,
         presence = auth != null && presence != null ? PresenceController(device: presence.device, gateway: presence.gateway) : null,
         management = auth != null && management != null ? ManagementController(management) : null {
     deviceLogin = auth != null && deviceKey != null

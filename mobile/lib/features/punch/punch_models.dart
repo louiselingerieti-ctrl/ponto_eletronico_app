@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show immutable;
 
+import 'stay_later.dart';
+
 /// Ponto REAL pelo app. Na tela (+ Registrar) a ordem é: validar a
 /// localização atual → tirar a foto → confirmar. A pessoa NÃO escolhe Entrada
 /// ou Saída: como no terminal, o servidor decide pela sequência dos pontos e
@@ -334,7 +336,10 @@ enum PunchMark {
 enum ReminderStage {
   before(-5),
   onTime(0),
-  late(10);
+  late(10),
+
+  /// Só na saída do expediente: "Vai ficar até mais tarde?".
+  ask(5);
 
   const ReminderStage(this.offsetMinutes);
   final int offsetMinutes;
@@ -361,8 +366,17 @@ const maxReminders = 120;
 @immutable
 class PunchReminder {
   const PunchReminder(
-      {required this.id, required this.date, required this.time, required this.markTime, required this.mark, required this.stage, required this.companyName});
+      {required this.id, required this.date, required this.time, required this.markTime, required this.mark, required this.stage, required this.companyName, this.exit, this.stay});
   final int id;
+
+  /// A saída prevista (só nos avisos da saída do expediente).
+  final ExitInfo? exit;
+
+  /// Lembrete que a pessoa pediu em "Vou ficar até mais tarde".
+  final StayPlan? stay;
+
+  /// Pergunta se a pessoa vai ficar: 5 e 10 min depois da saída prevista.
+  bool get asksToStay => exit != null && (stage == ReminderStage.ask || stage == ReminderStage.late);
 
   /// HH:MM da marcação na escala (o aviso pode ser antes ou depois dela).
   final String markTime;
@@ -375,9 +389,11 @@ class PunchReminder {
   final String companyName;
 
   String get title => switch (stage) {
+        _ when stay != null => 'Hora de bater a saída',
+        _ when asksToStay => 'Vai ficar até mais tarde?',
         ReminderStage.before => 'Faltam 5 min para bater ${mark.what}',
         ReminderStage.onTime => 'Hora de bater ${mark.what}',
-        ReminderStage.late => 'Você ainda não bateu ${mark.what}',
+        ReminderStage.late || ReminderStage.ask => 'Você ainda não bateu ${mark.what}',
       };
   String get body => 'Toque para registrar o ponto: localização e foto. ($companyName)';
 
@@ -386,13 +402,18 @@ class PunchReminder {
   /// Só o alarme da hora pode ser adiado; o de 10 min depois é o último.
   bool get canSnooze => stage == ReminderStage.onTime;
 
-  /// Id comum aos avisos da mesma marcação (início da faixa de 4 ids dela).
-  int get baseId => id - stage.index;
+  /// Id comum aos avisos da mesma marcação (início da faixa dela: 4 ids; na
+  /// saída, que é a última do dia, 5).
+  int get baseId => stay != null ? id : id - stage.index;
 
   /// Aviso parado quando o ÚLTIMO alarme (10 min depois) para sozinho: a 4ª
   /// posição da faixa da marcação (os três avisos usam as posições 0 a 2).
   /// O alarme da hora não tem: o de 10 min depois ainda vai tocar.
-  int? get followUpId => stage == ReminderStage.late ? baseId + 3 : null;
+  int? get followUpId => stay != null
+      ? id + 1
+      : stage == ReminderStage.late
+          ? baseId + (exit == null ? 3 : 4)
+          : null;
 }
 
 /// O que a tela do alarme mostra; vai no payload da notificação.
@@ -406,6 +427,8 @@ class AlarmScreenData {
     required this.subtitle,
     required this.canSnooze,
     this.snoozed = false,
+    this.exit,
+    this.reason,
   });
 
   factory AlarmScreenData.fromReminder(PunchReminder r) => AlarmScreenData(
@@ -413,8 +436,15 @@ class AlarmScreenData {
         followUpId: r.followUpId,
         baseId: r.baseId,
         title: r.title,
-        subtitle: r.canSnooze ? '${r.companyName} · escala das ${r.markTime}' : 'Era às ${r.markTime} · ${r.companyName}',
+        subtitle: switch (r) {
+          PunchReminder(stay: final s?) => 'Você disse que ficaria até as ${stayClock(s.until)}',
+          PunchReminder(asksToStay: true) => 'Sua saída era às ${r.markTime} e ainda não foi batida',
+          PunchReminder(canSnooze: true) => '${r.companyName} · escala das ${r.markTime}',
+          _ => 'Era às ${r.markTime} · ${r.companyName}',
+        },
         canSnooze: r.canSnooze,
+        exit: r.exit,
+        reason: r.stay?.reasonText,
       );
 
   static const _prefix = 'alarme:';
@@ -432,6 +462,8 @@ class AlarmScreenData {
         subtitle: m['subtitle'] as String,
         canSnooze: m['canSnooze'] as bool,
         snoozed: m['snoozed'] as bool? ?? false,
+        exit: m['exit'] == null ? null : ExitInfo.fromJson(m['exit'] as Map<String, dynamic>),
+        reason: m['reason'] as String?,
       );
     } catch (_) {
       return null;
@@ -448,9 +480,32 @@ class AlarmScreenData {
   /// Alarme que voltou pelo "Adiar".
   final bool snoozed;
 
+  /// A saída do expediente a que este alarme se refere (null nas outras marcações).
+  final ExitInfo? exit;
+
+  /// O motivo que a pessoa deu para ficar (só no lembrete que ela pediu).
+  final String? reason;
+
+  /// Mostra "Vou ficar até mais tarde".
+  bool get asksToStay => exit != null && !canSnooze;
+
+  /// "Adiar" na hora da saída só silencia: 5 min depois já vem a pergunta
+  /// "Vai ficar até mais tarde?" (senão tocariam dois alarmes juntos).
+  bool get snoozeOnlyStops => exit != null && canSnooze;
+
   String toPayload() =>
       _prefix +
-      jsonEncode({'id': id, 'followUpId': followUpId, 'baseId': baseId, 'title': title, 'subtitle': subtitle, 'canSnooze': canSnooze, 'snoozed': snoozed});
+      jsonEncode({
+        'id': id,
+        'followUpId': followUpId,
+        'baseId': baseId,
+        'title': title,
+        'subtitle': subtitle,
+        'canSnooze': canSnooze,
+        'snoozed': snoozed,
+        'exit': ?exit?.toJson(),
+        'reason': ?reason,
+      });
 
   AlarmScreenData snoozedCopy() =>
       AlarmScreenData(id: id, followUpId: followUpId, baseId: baseId, title: title, subtitle: subtitle, canSnooze: canSnooze, snoozed: true);
@@ -503,6 +558,13 @@ abstract interface class PunchReminders {
   /// Para o alarme e agenda de novo para daqui a [snoozeFor].
   Future<void> snoozeAlarm(AlarmScreenData alarm);
 
+  /// [handler] é chamado quando a pessoa toca em "Vou ficar" na notificação.
+  void onStay(void Function(AlarmScreenData alarm) handler);
+
+  /// Agenda o lembrete que a pessoa pediu e apaga os avisos [replaces] (os da
+  /// saída prevista). Lança se não der para agendar.
+  Future<void> scheduleStay(PunchReminder reminder, {required List<int> replaces, required String timeZone});
+
   /// Pede para desbloquear o celular (a tela do alarme abre por cima da
   /// tela bloqueada). true = desbloqueado (ou já estava).
   Future<bool> unlock();
@@ -538,21 +600,61 @@ List<(PunchMark, DateTime)> plannedMarks(DayPlan d) {
   ];
 }
 
+/// Ids dos lembretes "Vou ficar até mais tarde": faixa própria, 10 por vínculo.
+const _stayIds = 900000;
+
+/// O lembrete pedido em [plan], a partir do alarme em que a pessoa respondeu
+/// (dele sai a posição do vínculo, sem depender da jornada já carregada).
+PunchReminder stayReminderFrom(AlarmScreenData a, StayPlan plan) =>
+    _stayReminder(a.baseId >= _stayIds ? a.baseId : _stayIds + (a.baseId - 1000) ~/ 10000 * 10, plan);
+
+PunchReminder _stayReminder(int id, StayPlan p) => PunchReminder(
+      id: id,
+      date: _dateOf(p.until),
+      time: _timeOf(p.until),
+      markTime: _timeOf(p.exit.at),
+      mark: PunchMark.exit,
+      stage: ReminderStage.late,
+      companyName: '',
+      exit: p.exit,
+      stay: p,
+    );
+
+/// O lembrete não vale mais: a pessoa bateu o ponto depois de avisar (ou já
+/// tinha fechado o dia), o vínculo saiu, ou faz tempo demais.
+bool stayIsOver(StayPlan p, Attendance a, DateTime now) {
+  final link = a.links.where((l) => l.employmentLinkId == p.exit.linkId && l.canPunch).firstOrNull;
+  if (link == null || now.difference(p.until) > stayForgottenAfter) return true;
+  final done = link.punchesToday.where((x) => x.confirmed).toList();
+  if (done.any((x) => x.recordedAt.isAfter(p.createdAt))) return true;
+  final day = link.days.where((d) => d.date == p.exit.workDate).firstOrNull;
+  final marks = day == null ? 0 : plannedMarks(day).length;
+  return p.exit.workDate == a.today && marks > 0 && done.length >= marks;
+}
+
 /// Avisos dos próximos dias: para cada marcação prevista, 5 min antes, na
-/// hora e 10 min depois. O que já passou não é agendado. As marcações de
+/// hora e 10 min depois; na saída do expediente, também 5 min depois
+/// (pergunta se vai ficar). Quem já disse até que horas fica ([stays]) recebe
+/// só o lembrete que pediu no lugar dos avisos daquela saída. O que já passou não é agendado. As marcações de
 /// HOJE já feitas saem pela contagem de pontos CONFIRMADOS de hoje (o
 /// servidor decide o tipo por alternância): com 1 ponto, a entrada já foi
 /// batida; com 2, também a marcação seguinte; e assim por diante.
-List<PunchReminder> buildReminders(Attendance a, {required String nowDate, required String nowTime}) {
+List<PunchReminder> buildReminders(Attendance a, {required String nowDate, required String nowTime, List<StayPlan> stays = const []}) {
   final now = _at(nowDate, nowTime);
   final out = <(DateTime, PunchReminder)>[];
   for (final (li, link) in a.links.indexed) {
     if (!link.canPunch) continue;
+    final stay = stays.where((p) => p.exit.linkId == link.employmentLinkId).firstOrNull;
+    if (stay != null && stay.until.isAfter(now)) out.add((stay.until, _stayReminder(_stayIds + li * 10, stay)));
     final doneToday = link.punchesToday.where((p) => p.confirmed).length;
     for (final (di, day) in link.days.indexed) {
       for (final (mi, (mark, at)) in plannedMarks(day).indexed) {
         if (day.date == a.today && mi < doneToday) continue;
+        final isExit = mark == PunchMark.exit;
+        if (isExit && stay?.exit.workDate == day.date) continue;
+        final exit = isExit ? ExitInfo(linkId: link.employmentLinkId, workDate: day.date, at: at, timeZone: a.timeZone) : null;
         for (final stage in ReminderStage.values) {
+          if (stage == ReminderStage.ask && !isExit) continue;
           final when = at.add(Duration(minutes: stage.offsetMinutes));
           if (!when.isAfter(now)) continue;
           out.add((
@@ -565,6 +667,7 @@ List<PunchReminder> buildReminders(Attendance a, {required String nowDate, requi
               mark: mark,
               stage: stage,
               companyName: link.companyName,
+              exit: exit,
             ),
           ));
         }

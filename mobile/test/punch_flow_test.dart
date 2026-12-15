@@ -278,6 +278,22 @@ class FakeReminders implements PunchReminders {
     this.timeZone = timeZone;
   }
 
+  void Function(AlarmScreenData)? onStayHandler;
+  @override
+  void onStay(void Function(AlarmScreenData) handler) => onStayHandler = handler;
+
+  /// Lembrete pedido em "Vou ficar até mais tarde" e os avisos que ele apagou.
+  PunchReminder? stay;
+  List<int> replaced = const [];
+  bool failStay = false;
+  @override
+  Future<void> scheduleStay(PunchReminder reminder, {required List<int> replaces, required String timeZone}) async {
+    if (failStay) throw Exception('sem agenda');
+    stay = reminder;
+    replaced = replaces;
+    scheduled = [...scheduled.where((r) => !replaces.contains(r.id)), reminder];
+  }
+
   @override
   Future<void> clear() async {
     clears++;
@@ -892,10 +908,145 @@ void main() {
       final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.on = true);
       reminders.ring(alarmOf(reminders, ReminderStage.late));
       await t.pumpAndSettle();
-      expect(find.text('Você ainda não bateu a saída'), findsOneWidget);
-      expect(find.text('Era às 17:00 · Casa do Futuro'), findsOneWidget);
+      expect(find.text('Vai ficar até mais tarde?'), findsOneWidget);
+      expect(find.text('Sua saída era às 17:00 e ainda não foi batida'), findsOneWidget);
       expect(find.text('Adiar 5 min'), findsNothing);
       expect(find.text('Dispensar'), findsOneWidget);
+    });
+
+    /// 17:05, com a entrada batida às 08:00 e a saída (17:00) pendente.
+    void fiveAfter(FakePunchServer s, FakeLocation _, FakeCamera _, FakeReminders r) {
+      r.on = true;
+      s.now = DateTime.utc(2026, 11, 11, 20, 4);
+      s.punches.add({'id': 'p1', 'kind': 'entry', 'recordedAt': '2026-11-11T11:00:00Z', 'status': 'confirmed', 'locationStatus': 'inside', 'areaName': 'Loja Centro', 'distanceM': 1, 'mockLocation': false, 'faceDeadline': null});
+    }
+
+    Future<void> answer(WidgetTester t, {String time = '18:00', String reason = 'Fechamento'}) async {
+      await t.tap(find.byKey(const ValueKey('alarm-stay')));
+      await t.pumpAndSettle();
+      await t.tap(find.text(time));
+      await t.tap(find.text(reason));
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('Vou ficar até mais tarde: escolhe a hora e o motivo, confirma e o lembrete troca os avisos da saída', (t) async {
+      final (_, server, _, _, reminders) = await pumpReal(t, setup: fiveAfter);
+      final ask = alarmOf(reminders, ReminderStage.ask);
+      reminders.ring(ask);
+      await t.pumpAndSettle();
+      await capture(t, 'ficar-1-pergunta');
+      await t.tap(find.byKey(const ValueKey('alarm-stay')));
+      await t.pumpAndSettle();
+      expect([reminders.stopped, reminders.unlocks], [[ask.id], 1]);
+      expect(find.text('Vai ficar até que horas?'), findsOneWidget);
+      expect([for (final h in ['17:30', '18:00', '18:30', '19:00']) find.text(h).evaluate().length], [1, 1, 1, 1]);
+      expect(find.text('Escolha o horário'), findsOneWidget);
+      await t.tap(find.text('18:00'));
+      await t.pumpAndSettle();
+      expect(find.text('Diga o motivo'), findsOneWidget);
+      await t.tap(find.text('Fechamento'));
+      await t.pumpAndSettle();
+      await capture(t, 'ficar-2-escolha');
+      await tapText(t, 'Me avise às 18:00');
+      expect(find.text('Combinado! Avisamos às'), findsOneWidget);
+      await capture(t, 'ficar-3-confirmacao');
+      expect([reminders.stay!.date, reminders.stay!.time], ['2026-11-11', '18:00']);
+      expect(reminders.replaced, containsAll([ask.baseId + 1, ask.baseId + 2, ask.baseId + 3, ask.baseId + 4]));
+      expect(reminders.scheduled.where((r) => r.date == '2026-11-11'), [reminders.stay]);
+      expect(writes(server).where((r) => r.url.path.contains('punches')), isEmpty, reason: 'só lembrete: nada vai ao servidor');
+      await tapText(t, 'Entendi');
+      expect(find.text('Combinado! Avisamos às'), findsNothing);
+
+      // 18:00: o lembrete volta com o horário e o motivo, e pergunta de novo.
+      server.now = DateTime.utc(2026, 11, 11, 21);
+      reminders.ring(AlarmScreenData.fromReminder(reminders.stay!));
+      await t.pumpAndSettle();
+      expect(find.text('Hora de bater a saída'), findsOneWidget);
+      expect(find.text('Você disse que ficaria até as 18:00'), findsOneWidget);
+      expect(find.text('Motivo: Fechamento'), findsOneWidget);
+      await capture(t, 'ficar-4-lembrete');
+      await t.tap(find.byKey(const ValueKey('alarm-stay')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('18:30'));
+      await t.pumpAndSettle();
+      expect(find.text('Me avise às 18:30'), findsOneWidget, reason: 'o motivo já vem escolhido');
+      await tapText(t, 'Me avise às 18:30');
+      expect(reminders.stay!.time, '18:30');
+    });
+
+    testWidgets('Vou ficar: "Outro motivo" pede o texto, e ele aparece no lembrete', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: fiveAfter);
+      reminders.ring(alarmOf(reminders, ReminderStage.ask));
+      await t.pumpAndSettle();
+      await answer(t, reason: 'Outro motivo');
+      expect(find.text('Diga o motivo'), findsOneWidget);
+      await t.enterText(find.byType(TextField).last, '  Inventário ');
+      await t.pumpAndSettle();
+      await tapText(t, 'Me avise às 18:00');
+      expect(AlarmScreenData.fromReminder(reminders.stay!).reason, 'Inventário');
+    });
+
+    testWidgets('Vou ficar sem desbloquear: nada abre por cima da tela bloqueada', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (s, l, c, r) {
+        fiveAfter(s, l, c, r);
+        r.unlockResult = false;
+      });
+      reminders.ring(alarmOf(reminders, ReminderStage.ask));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('alarm-stay')));
+      await t.pumpAndSettle();
+      expect(find.text('Vai ficar até que horas?'), findsNothing);
+      expect([reminders.leaves, reminders.stay], [1, null]);
+    });
+
+    testWidgets('Vou ficar: falha ao agendar avisa e mantém os avisos normais', (t) async {
+      final (s, _, _, _, reminders) = await pumpReal(t, setup: (s, l, c, r) {
+        fiveAfter(s, l, c, r);
+        r.failStay = true;
+      });
+      final late = alarmOf(reminders, ReminderStage.late);
+      reminders.ring(alarmOf(reminders, ReminderStage.ask));
+      await t.pumpAndSettle();
+      await answer(t);
+      await tapText(t, 'Me avise às 18:00');
+      expect(find.text('Não deu para criar o lembrete. Tente de novo.'), findsOneWidget);
+      await s.punch!.refresh();
+      expect(reminders.scheduled.map((r) => r.id), contains(late.id));
+    });
+
+    testWidgets('bater o ponto antes da hora escolhida cancela o lembrete, mesmo sem rede logo depois', (t) async {
+      for (final offline in [false, true]) {
+        final (_, server, _, _, reminders) = await pumpReal(t, setup: fiveAfter);
+        reminders.ring(alarmOf(reminders, ReminderStage.ask));
+        await t.pumpAndSettle();
+        await answer(t);
+        await tapText(t, 'Me avise às 18:00');
+        await tapText(t, 'Entendi');
+        expect(reminders.scheduled.any((r) => r.stay != null), isTrue);
+        server.now = DateTime.utc(2026, 11, 11, 20, 20);
+        await toConfirm(t);
+        if (offline) server.attendanceStatus = 500;
+        await press(t, 'Registrar ponto');
+        expect(server.punches.last['status'], 'confirmed');
+        expect(reminders.scheduled.any((r) => r.stay != null), isFalse, reason: 'sem rede: $offline');
+        await t.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('tela do alarme e da escolha cabem em celular pequeno com letra grande', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: fiveAfter);
+      t.view.physicalSize = const Size(320, 568);
+      t.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      reminders.ring(alarmOf(reminders, ReminderStage.ask));
+      await t.pumpAndSettle();
+      final stay = find.byKey(const ValueKey('alarm-stay'));
+      await t.ensureVisible(stay);
+      await t.pumpAndSettle();
+      await t.tap(stay);
+      await t.pumpAndSettle();
+      expect(find.text('Vai ficar até que horas?'), findsOneWidget);
+      expect(t.takeException(), isNull);
     });
 
     testWidgets('o som parou sozinho: a tela do alarme fecha junto', (t) async {
