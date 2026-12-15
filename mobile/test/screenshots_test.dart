@@ -204,6 +204,9 @@ void main() {
             'expiring': [
               {'expiresOn': '2026-12-28', 'minutes': 50}
             ],
+            'payments': [
+              {'paidOn': '2026-12-14', 'minutes': 300, 'expiredMin': 200, 'bankMin': 100}
+            ],
           }
         ],
       };
@@ -217,7 +220,7 @@ void main() {
   });
 
   testWidgets('18-banco-de-horas', (t) async {
-    await seedDecember(t, size: const Size(400, 1440));
+    await seedDecember(t, size: const Size(400, 1640));
     await t.tap(find.byKey(const ValueKey('history-view-bank')));
     await settleSimulated(t);
     await capture(t, '18-banco-de-horas');
