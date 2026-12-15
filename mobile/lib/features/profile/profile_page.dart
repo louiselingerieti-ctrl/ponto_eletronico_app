@@ -8,12 +8,10 @@ import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
 import '../../shared/widgets/person_avatar.dart';
 import '../delivery/delivery_widgets.dart';
-import '../more/menu_widgets.dart';
 import '../punch/punch_models.dart';
 import '../records/history_model.dart';
-import 'settings_page.dart';
 
-/// "Sair da conta" (Mais e o Perfil da Gestão): pede confirmação e sai.
+/// "Sair da conta" (Mais, do ponto e da Gestão): pede confirmação e sai.
 Future<void> confirmSignOut(BuildContext context) async {
   final services = AppScope.of(context);
   // Na demonstração, os dados fictícios são descartados e nada passa para
@@ -50,12 +48,8 @@ Future<void> openPortalPage(BuildContext context, String path) async {
 
 /// Meu perfil: só quem a pessoa é (foto, empresa, e-mail, áreas e escala).
 /// O que muda o funcionamento do app fica em Configurações.
-///
-/// [standalone]: o Perfil da Gestão, que não tem a tela Mais. Nele ficam
-/// também o atalho para Configurações e o "Sair da conta".
 class ProfilePage extends StatelessWidget {
-  const ProfilePage({super.key, this.standalone = false});
-  final bool standalone;
+  const ProfilePage({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -93,7 +87,6 @@ class ProfilePage extends StatelessWidget {
         ),
         if (days.isNotEmpty) _ScheduleCard(days: days),
       ],
-      if (standalone) ..._standaloneTail(context),
     ]);
   }
 
@@ -113,24 +106,10 @@ class ProfilePage extends StatelessWidget {
         subtitle: 'Locais de detecção do seu vínculo',
         action: TextAction('Consultar áreas', onPressed: () => AppShell.of(context).openAreas()),
       ),
-      if (standalone) ..._standaloneTail(context),
       const Note('App do colaborador • demonstração visual'),
     ]);
   }
 
-  List<Widget> _standaloneTail(BuildContext context) => [
-        const SizedBox(height: 20),
-        MenuGroup(children: [
-          MenuRow(
-            key: const ValueKey('profile-settings'),
-            icon: Lucide.settings,
-            title: 'Configurações',
-            subtitle: 'Senha, avisos e permissões',
-            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SettingsPage())),
-          ),
-        ]),
-        SecondaryButton('Sair da conta', top: 0, onPressed: () => confirmSignOut(context)),
-      ];
 }
 
 /// Minha escala: hoje e os próximos 6 dias, como o servidor mandou.

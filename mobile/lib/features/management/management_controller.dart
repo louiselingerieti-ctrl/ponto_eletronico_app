@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+import '../records/records_models.dart' show AdjustmentItemInput;
+import 'correction_model.dart';
 import 'management_models.dart';
+import 'overtime_models.dart';
 
 /// Estado da Gestão: as empresas visíveis e a fila de pedidos de ajuste
 /// pendentes. Carrega quando a pessoa entra com um acesso de gestão; a
@@ -17,6 +20,9 @@ class ManagementController extends ChangeNotifier {
   bool _loading = false;
   bool _loaded = false;
   ManagementFailure? _error;
+  List<OvertimeItem> _overtime = const [];
+  bool _overtimeLoaded = false;
+  ManagementFailure? _overtimeError;
   int _generation = 0;
 
   List<ManagedCompany> get companies => _companies;
@@ -24,6 +30,18 @@ class ManagementController extends ChangeNotifier {
 
   /// Total pendente no servidor (pode passar do que a lista mostra).
   int get pendingCount => _pendingCount;
+  /// Dias com hora a mais pendente, do mais recente ao mais antigo.
+  List<OvertimeItem> get overtime => _overtime;
+
+  /// Quantos desses dias esta pessoa pode decidir (o dela mesma não conta).
+  int get overtimeCount => _overtime.where((o) => o.canDecide).length;
+  int get overtimeMinutes => _overtime.where((o) => o.canDecide).fold(0, (sum, o) => sum + o.pendingMin);
+  bool get overtimeLoaded => _overtimeLoaded;
+  ManagementFailure? get overtimeError => _overtimeError;
+
+  /// Tudo o que espera decisão: o número do topo e do menu.
+  int get totalCount => _pendingCount + overtimeCount;
+
   bool get loading => _loading;
   bool get loaded => _loaded;
   ManagementFailure? get error => _error;
@@ -49,6 +67,7 @@ class ManagementController extends ChangeNotifier {
     if (!force && _tenantId == tenantId && (_loaded || _loading)) return;
     _tenantId = tenantId;
     _loaded = false;
+    _overtimeLoaded = false;
     await load();
   }
 
@@ -58,6 +77,7 @@ class ManagementController extends ChangeNotifier {
     final gen = ++_generation;
     _loading = true;
     _error = null;
+    _overtimeError = null;
     notifyListeners();
     try {
       final companies = await _gateway.companies(t);
@@ -78,6 +98,8 @@ class ManagementController extends ChangeNotifier {
       _pending = items;
       _pendingCount = count;
       _loaded = true;
+      notifyListeners();
+      await _loadOvertime(t, gen);
     } on ManagementException catch (e) {
       if (gen != _generation) return;
       _error = e.failure;
@@ -87,6 +109,62 @@ class ManagementController extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  /// Hora a mais à parte: se falhar, os pedidos de ajuste continuam na tela.
+  Future<void> _loadOvertime(String t, int gen) async {
+    try {
+      final queues = await Future.wait([for (final c in _companies) _gateway.overtime(t, c.id)]);
+      if (gen != _generation) return;
+      _overtime = [for (final q in queues) ...q.items]
+        ..sort((a, b) {
+          final d = b.date.compareTo(a.date);
+          return d != 0 ? d : a.personName.compareTo(b.personName);
+        });
+      _overtimeLoaded = true;
+    } on ManagementException catch (e) {
+      if (gen == _generation) _overtimeError = e.failure;
+    }
+  }
+
+  /// As batidas que valem hoje no dia do pedido, para o RH corrigir.
+  Future<CorrectionDraft> correction(ManagedAdjustment a) async {
+    final punches = await _gateway.dayPunches(a.tenantId, a);
+    final effects = await _gateway.effects(a.tenantId, a);
+    return CorrectionDraft.from(a, punches, effects);
+  }
+
+  /// Recusa o pedido e aplica a correção. Lança [ManagementException].
+  Future<void> rejectAndCorrect(ManagedAdjustment a, {required String note, required List<AdjustmentItemInput> items}) async {
+    final text = note.trim();
+    if (text.length < 5) throw const ManagementException(ManagementFailure.noteRequired);
+    await _closing(a, () => _gateway.rejectAndCorrect(a.tenantId, a.id, note: text, items: items));
+  }
+
+  /// Aprova ou recusa a hora a mais de um dia; o dia sai da fila.
+  Future<void> decideOvertime(OvertimeItem o, {required bool approve, int? minutes, String? reason}) async {
+    final t = _tenantId;
+    if (t == null) return;
+    final text = reason?.trim();
+    try {
+      await _gateway.decideOvertime(t, o, approve: approve, minutes: minutes, reason: (text == null || text.isEmpty) ? null : text);
+    } on ManagementException catch (e) {
+      if (e.failure == ManagementFailure.overtimeChanged || e.failure == ManagementFailure.notFound) await load();
+      rethrow;
+    }
+    _overtime = [
+      for (final x in _overtime)
+        if (x.key != o.key) x,
+    ];
+    notifyListeners();
+  }
+
+  /// Desfaz a decisão que acabou de ser tomada e busca a fila de novo.
+  Future<void> undoOvertime(OvertimeItem o) async {
+    final t = _tenantId;
+    if (t == null) return;
+    await _gateway.undoOvertime(t, o);
+    await load();
   }
 
   /// Batidas do dia e chegada ao local do pedido.
@@ -109,8 +187,13 @@ class ManagementController extends ChangeNotifier {
     if (!approve && (text == null || text.length < 5)) {
       throw const ManagementException(ManagementFailure.noteRequired);
     }
+    await _closing(a, () => _gateway.decide(a.tenantId, a.id, approve: approve, note: (text == null || text.isEmpty) ? null : text));
+  }
+
+  /// Fecha o pedido no servidor e o tira da fila.
+  Future<void> _closing(ManagedAdjustment a, Future<void> Function() send) async {
     try {
-      await _gateway.decide(a.tenantId, a.id, approve: approve, note: (text == null || text.isEmpty) ? null : text);
+      await send();
     } on ManagementException catch (e) {
       if (e.failure == ManagementFailure.stale || e.failure == ManagementFailure.notFound) await load();
       rethrow;
@@ -130,6 +213,9 @@ class ManagementController extends ChangeNotifier {
     _companies = const [];
     _pending = const [];
     _pendingCount = 0;
+    _overtime = const [];
+    _overtimeLoaded = false;
+    _overtimeError = null;
     _loading = false;
     _loaded = false;
     _error = null;

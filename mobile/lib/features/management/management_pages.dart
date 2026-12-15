@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../../app/app_services.dart';
 import '../../shared/icons/lucide.dart';
 import '../../shared/layout/cdf_layout.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
+import '../profile/profile_page.dart' show openPortalPage;
 import '../records/history_model.dart' show clockSp;
+import '../session/two_factor_setup_page.dart';
+import 'correction_page.dart';
 import 'management_models.dart';
+import 'management_more_page.dart';
+import 'management_widgets.dart';
+import 'overtime_models.dart' show minutesText;
+import 'overtime_pages.dart';
 
 /// Chave do topo para quem gere e também bate ponto: "Meu ponto | Gestão".
-/// O número é o total de pedidos esperando decisão.
+/// O número é tudo o que espera decisão (ajustes e hora a mais).
 class ModeSwitch extends StatelessWidget {
   const ModeSwitch({super.key});
 
@@ -18,7 +24,7 @@ class ModeSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final c = context.cdf;
-    final count = s.managementLocked ? 0 : (s.management?.pendingCount ?? 0);
+    final count = s.managementLocked ? 0 : (s.management?.totalCount ?? 0);
     Widget option(AppMode m, String label) {
       final on = s.mode == m;
       return Expanded(
@@ -76,20 +82,9 @@ class ModeSwitch extends StatelessWidget {
   }
 }
 
-String _weekdayDate(String workDate) {
-  const days = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
-  final d = DateTime.parse('${workDate}T12:00:00Z');
-  return '${days[d.weekday - 1]} · ${workDate.substring(8, 10)}/${workDate.substring(5, 7)}';
-}
-
-String _longDate(String workDate) {
-  const days = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
-  final d = DateTime.parse('${workDate}T12:00:00Z');
-  return '${days[d.weekday - 1]}, ${workDate.substring(8, 10)}/${workDate.substring(5, 7)}';
-}
-
 /// Sem verificação em duas etapas: a Gestão fica bloqueada (dá para aprovar
-/// ajustes pelo celular). "Meu ponto" continua funcionando.
+/// ajustes pelo celular). Dá para ligar aqui mesmo. "Meu ponto" continua
+/// funcionando.
 class TwoFactorGate extends StatelessWidget {
   const TwoFactorGate({super.key});
 
@@ -100,39 +95,34 @@ class TwoFactorGate extends StatelessWidget {
     return PageBody(
       onRefresh: s.refresh,
       children: [
-        Container(
-          width: 48,
-          height: 48,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(color: c.orangeSoft, borderRadius: BorderRadius.circular(15)),
-          child: Icon(Lucide.shieldCheck, color: c.orangeStrong, size: 24),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Container(
+            width: 48,
+            height: 48,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: c.orangeSoft, borderRadius: BorderRadius.circular(15)),
+            child: Icon(Lucide.shieldCheck, color: c.orangeStrong, size: 24),
+          ),
         ),
         const SizedBox(height: 14),
         const PageIntro(
           'Ative a verificação em duas etapas',
-          'Pelo celular dá para aprovar ajustes. Para isso, sua conta precisa do código do app autenticador ao entrar.',
+          'Pelo celular dá para aprovar ajustes e hora a mais. Para isso, sua conta precisa do código do app autenticador ao entrar.',
         ),
-        const BodyText('Ative no portal, em Minha conta. Depois volte aqui e puxe a tela para baixo para atualizar.'),
-        PrimaryButton('Abrir no portal', onPressed: () => _openOrCopy(context, s, '/conta')),
+        const BodyText('Leva uns dois minutos. Você vai precisar da sua senha e de um app autenticador, como o Google Authenticator.'),
+        PrimaryButton('Ativar agora', onPressed: () => TwoFactorSetupPage.open(context)),
+        TextAction('Prefiro ativar no portal', onPressed: () => openPortalPage(context, '/conta')),
         if (s.hasPonto) const Muted('Seu ponto continua funcionando normalmente em “Meu ponto”.', top: 12),
       ],
     );
   }
 }
 
-Future<void> _openOrCopy(BuildContext context, AppServices s, String path) async {
-  if (await s.openPortal(path)) return;
-  final url = s.portalPage(path).toString();
-  await Clipboard.setData(ClipboardData(text: url));
-  if (context.mounted) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Não deu para abrir o navegador. Link copiado: $url')));
-  }
-}
-
 /// Painel: o que está esperando decisão.
 class ManagementDashboard extends StatelessWidget {
   const ManagementDashboard({super.key, required this.onOpenRequests});
-  final VoidCallback onOpenRequests;
+  final ValueChanged<RequestsTab> onOpenRequests;
 
   @override
   Widget build(BuildContext context) {
@@ -148,9 +138,9 @@ class ManagementDashboard extends StatelessWidget {
       children: [
         PageIntro('Para decidir', [if (!s.hasPonto) 'Olá, ${s.firstName}', if (scope.isNotEmpty) scope].join(' · ')),
         if (m.error != null && !m.loaded)
-          _Problem(message: m.error!.message, onRetry: m.load)
+          ManagementProblem(message: m.error!.message, onRetry: m.load)
         else if (!m.loaded)
-          const _Loading('Buscando os pedidos.')
+          const ManagementLoading('Buscando os pedidos.')
         else ...[
           _CountTile(
             key: const ValueKey('tile-adjustments'),
@@ -160,10 +150,22 @@ class ManagementDashboard extends StatelessWidget {
                 ? 'Nenhum pedido esperando decisão.'
                 : oldest == null
                 ? 'Esperando decisão'
-                : 'O mais antigo é de ${_longDate(oldest.workDate).toLowerCase()}',
-            onTap: onOpenRequests,
+                : 'O mais antigo é de ${longDate(oldest.workDate).toLowerCase()}',
+            onTap: () => onOpenRequests(RequestsTab.adjustments),
           ),
-          const Muted('Cadastros, escalas, relatórios e AFD continuam no portal.', top: 4),
+          if (m.overtimeError case final e? when !m.overtimeLoaded)
+            ManagementProblem(message: 'Hora a mais: ${e.message}', onRetry: m.load)
+          else if (m.overtimeLoaded)
+            _CountTile(
+              key: const ValueKey('tile-overtime'),
+              count: m.overtimeCount,
+              title: 'Hora a mais',
+              subtitle: m.overtimeCount == 0
+                  ? (m.overtime.isEmpty ? 'Nada esperando aprovação.' : 'Nada para você decidir. Toque para consultar.')
+                  : '${minutesText(m.overtimeMinutes)} esperando aprovação',
+              onTap: () => onOpenRequests(RequestsTab.overtime),
+            ),
+          const Muted('Cadastros, escalas e relatórios ficam em Mais, com atalhos para o portal.', top: 4),
         ],
       ],
     );
@@ -217,80 +219,121 @@ class _CountTile extends StatelessWidget {
   }
 }
 
-class _Loading extends StatelessWidget {
-  const _Loading(this.text);
-  final String text;
+enum RequestsTab { adjustments, overtime }
+
+/// Pedidos: "Ajustes" e "Hora a mais". A aba vem de fora para o Painel abrir
+/// direto na certa.
+class ManagementRequestsPage extends StatelessWidget {
+  const ManagementRequestsPage({super.key, required this.tab});
+  final ValueNotifier<RequestsTab> tab;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 28),
-    child: Column(
-      children: [
-        SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.5, color: context.cdf.orange)),
-        Muted(text, top: 12),
-      ],
-    ),
-  );
-}
-
-class _Problem extends StatelessWidget {
-  const _Problem({required this.message, required this.onRetry});
-  final String message;
-  final Future<void> Function() onRetry;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Semantics(
-        liveRegion: true,
-        child: StatusBadge(message, tone: BadgeTone.pending, icon: Lucide.circleAlert),
+  Widget build(BuildContext context) {
+    final m = AppScope.of(context).management!;
+    return ValueListenableBuilder<RequestsTab>(
+      valueListenable: tab,
+      builder: (context, current, _) => PageBody(
+        onRefresh: () async {
+          await m.load();
+          return (m.error ?? m.overtimeError)?.message;
+        },
+        children: [
+          const PageIntro('Pedidos', 'Esperando decisão'),
+          _RequestsTabs(
+            current: current,
+            adjustments: m.loaded ? m.pendingCount : null,
+            overtime: m.overtimeLoaded ? m.overtimeCount : null,
+            onChanged: (t) => tab.value = t,
+          ),
+          switch (current) {
+            RequestsTab.adjustments => const _AdjustmentQueue(),
+            RequestsTab.overtime => const OvertimeQueueView(),
+          },
+        ],
       ),
-      SecondaryButton('Tentar de novo', onPressed: onRetry),
-    ],
-  );
+    );
+  }
 }
 
-/// Fila de pedidos pendentes.
-class AdjustmentQueuePage extends StatelessWidget {
-  const AdjustmentQueuePage({super.key});
+class _RequestsTabs extends StatelessWidget {
+  const _RequestsTabs({required this.current, required this.adjustments, required this.overtime, required this.onChanged});
+  final RequestsTab current;
+  final int? adjustments;
+  final int? overtime;
+  final ValueChanged<RequestsTab> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cdf;
+    Widget tab(RequestsTab value, String label, int? count) {
+      final on = current == value;
+      final text = count == null ? label : '$label ($count)';
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: on,
+          label: text,
+          excludeSemantics: true,
+          child: Material(
+            color: on ? c.orangeSoft : Colors.transparent,
+            borderRadius: BorderRadius.circular(11),
+            child: InkWell(
+              key: ValueKey('requests-${value.name}'),
+              borderRadius: BorderRadius.circular(11),
+              onTap: on ? null : () => onChanged(value),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: CdfSize.minTouch),
+                child: Center(
+                  child: Text(
+                    text,
+                    textAlign: TextAlign.center,
+                    style: cdfText(14, weight: on ? 800 : 700, color: on ? c.orangeStrong : c.sub),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: c.paper,
+        border: Border.all(color: c.line),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(children: [tab(RequestsTab.adjustments, 'Ajustes', adjustments), tab(RequestsTab.overtime, 'Hora a mais', overtime)]),
+    );
+  }
+}
+
+/// Pedidos de ajuste pendentes.
+class _AdjustmentQueue extends StatelessWidget {
+  const _AdjustmentQueue();
 
   @override
   Widget build(BuildContext context) {
     final m = AppScope.of(context).management!;
     final c = context.cdf;
-    return PageBody(
-      onRefresh: () async {
-        await m.load();
-        return m.error?.message;
-      },
+    if (!m.loaded) {
+      final e = m.error;
+      return e != null ? ManagementProblem(message: e.message, onRetry: m.load) : const ManagementLoading('Buscando os pedidos.');
+    }
+    if (m.pending.isEmpty) return const NothingToDecide('Quando alguém pedir ajuste do ponto, o pedido aparece aqui.');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PageIntro('Pedidos de ajuste', m.loaded ? '${m.pendingCount} esperando decisão' : 'Esperando decisão'),
-        if (m.error != null && !m.loaded)
-          _Problem(message: m.error!.message, onRetry: m.load)
-        else if (!m.loaded)
-          const _Loading('Buscando os pedidos.')
-        else if (m.pending.isEmpty)
-          Surface(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Lucide.circleCheck, color: c.success),
-                const SizedBox(height: 8),
-                const H2('Nada para decidir'),
-                const Muted('Quando alguém pedir ajuste do ponto, o pedido aparece aqui.', top: 4),
-              ],
-            ),
-          )
-        else
-          Surface(
-            child: Column(
-              children: [
-                for (final (i, a) in m.pending.indexed) ...[if (i > 0) Divider(height: 1, color: c.line), _QueueItem(adjustment: a)],
-              ],
-            ),
+        Surface(
+          child: Column(
+            children: [
+              for (final (i, a) in m.pending.indexed) ...[if (i > 0) Divider(height: 1, color: c.line), _QueueItem(adjustment: a)],
+            ],
           ),
-        if (m.loaded && m.pendingCount > m.pending.length)
+        ),
+        if (m.pendingCount > m.pending.length)
           Muted('Mostrando ${m.pending.length} de ${m.pendingCount}. Os demais estão no portal, em Solicitações.'),
       ],
     );
@@ -321,7 +364,7 @@ class _QueueItem extends StatelessWidget {
                       Expanded(
                         child: Text(a.personName, style: cdfText(14, weight: 700, color: c.ink)),
                       ),
-                      Text(_weekdayDate(a.workDate), style: cdfText(12, color: c.sub)),
+                      Text(weekdayDate(a.workDate), style: cdfText(12, color: c.sub)),
                     ],
                   ),
                   const SizedBox(height: 3),
@@ -383,14 +426,26 @@ class _AdjustmentDetailPageState extends State<AdjustmentDetailPage> {
   }
 
   Future<void> _reject() async {
-    final note = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.cdf.paper,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (_) => RejectSheet(personName: a.personName),
-    );
-    if (note != null) await _decide(approve: false, note: note);
+    final note = await DecisionSheet.show<String>(context, RejectSheet(personName: a.personName));
+    if (note != null && mounted) await _decide(approve: false, note: note);
+  }
+
+  /// Recusar e corrigir: o RH acerta o horário no próprio app.
+  Future<void> _correct() async {
+    final future = _day;
+    AdjustmentDay? day;
+    try {
+      day = await future;
+    } on ManagementException {
+      // Sem a chegada ao local, a correção abre do mesmo jeito.
+    }
+    if (!mounted) return;
+    final arrival = day?.presence?.events.where((e) => e.move == PresenceMove.enter).firstOrNull;
+    final done = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => CorrectionPage(adjustment: a, arrival: arrival)));
+    if (done != true || !mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    Navigator.of(context).pop();
+    messenger?.showSnackBar(SnackBar(content: Text('Pedido de ${a.personName} recusado e horário corrigido.')));
   }
 
   @override
@@ -407,7 +462,7 @@ class _AdjustmentDetailPageState extends State<AdjustmentDetailPage> {
                 TextAction('Voltar aos pedidos', onPressed: () => Navigator.of(context).maybePop()),
                 PageIntro(
                   a.personName,
-                  [_longDate(a.workDate), if (a.registrationCode != null) 'Matrícula ${a.registrationCode}'].join(' · '),
+                  [longDate(a.workDate), if (a.registrationCode != null) 'Matrícula ${a.registrationCode}'].join(' · '),
                 ),
                 Surface(
                   margin: const EdgeInsets.only(bottom: 12),
@@ -424,10 +479,10 @@ class _AdjustmentDetailPageState extends State<AdjustmentDetailPage> {
                 FutureBuilder<AdjustmentDay>(
                   future: _day,
                   builder: (context, snap) {
-                    if (snap.connectionState != ConnectionState.done) return const _Loading('Buscando as batidas do dia.');
+                    if (snap.connectionState != ConnectionState.done) return const ManagementLoading('Buscando as batidas do dia.');
                     if (snap.hasError) {
                       final e = snap.error;
-                      return _Problem(
+                      return ManagementProblem(
                         message: e is ManagementException ? e.failure.message : ManagementFailure.server.message,
                         onRetry: () async => setState(() => _day = s.management!.day(a)),
                       );
@@ -435,24 +490,14 @@ class _AdjustmentDetailPageState extends State<AdjustmentDetailPage> {
                     return _DayDetails(adjustment: a, day: snap.data!);
                   },
                 ),
-                if (_problem != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: StatusBadge(_problem!, tone: BadgeTone.pending, icon: Lucide.circleAlert),
-                    ),
-                  ),
+                if (_problem case final p?) ProblemNotice(p),
                 if (!a.canDecide)
                   const Muted(
                     'Você pode consultar este pedido, mas a decisão é de outra pessoa (por exemplo, quem abriu o pedido não decide).',
                     top: 8,
                   )
                 else
-                  TextAction(
-                    'Recusar e corrigir: abrir no portal',
-                    onPressed: _busy ? null : () => _openOrCopy(context, s, '/solicitacoes?pedido=${a.id}'),
-                  ),
+                  SecondaryButton('Recusar e corrigir o horário', key: const ValueKey('adjustment-correct'), top: 8, onPressed: _busy ? null : _correct),
               ],
             ),
           ),
@@ -467,32 +512,15 @@ class _AdjustmentDetailPageState extends State<AdjustmentDetailPage> {
                     child: Row(
                       children: [
                         Expanded(
-                          child: FilledButton(
-                            key: const ValueKey('adjustment-reject'),
-                            onPressed: _busy ? null : _reject,
-                            style: FilledButton.styleFrom(
-                              backgroundColor: c.danger,
-                              foregroundColor: c.paper,
-                              minimumSize: const Size.fromHeight(CdfSize.minTouch),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(CdfSize.radiusButton)),
-                              textStyle: cdfText(14, weight: 650),
-                            ),
-                            child: const Text('Recusar'),
-                          ),
+                          child: DecisionButton('Recusar', key: const ValueKey('adjustment-reject'), tone: DecisionTone.reject, onPressed: _busy ? null : _reject),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: FilledButton(
+                          child: DecisionButton(
+                            _busy ? 'Enviando…' : 'Aprovar',
                             key: const ValueKey('adjustment-approve'),
+                            tone: DecisionTone.approve,
                             onPressed: _busy ? null : () => _decide(approve: true),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: c.orange,
-                              foregroundColor: c.onOrange,
-                              minimumSize: const Size.fromHeight(CdfSize.minTouch),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(CdfSize.radiusButton)),
-                              textStyle: cdfText(14, weight: 650),
-                            ),
-                            child: Text(_busy ? 'Enviando…' : 'Aprovar'),
                           ),
                         ),
                       ],
@@ -683,77 +711,45 @@ class _RejectSheetState extends State<RejectSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.cdf;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return DecisionSheet(
+      title: 'Recusar o pedido',
+      subtitle: 'Explique a ${widget.personName} por que o pedido foi recusado.',
+      children: [
+        TextField(
+          key: const ValueKey('reject-note'),
+          controller: _note,
+          minLines: 3,
+          maxLines: 5,
+          maxLength: 1000,
+          autofocus: true,
+          style: cdfText(16, color: context.cdf.ink),
+          decoration: cdfInput(context, hint: 'Motivo da recusa').copyWith(errorText: _error),
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
+        ),
+        const SizedBox(height: 8),
+        Row(
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(color: c.line, borderRadius: BorderRadius.circular(4)),
-              ),
+            Expanded(
+              child: DecisionButton('Voltar', tone: DecisionTone.plain, onPressed: () => Navigator.of(context).pop()),
             ),
-            const SizedBox(height: 12),
-            const H2('Recusar o pedido', size: 18),
-            Muted('Explique a ${widget.personName} por que o pedido foi recusado.', top: 4),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('reject-note'),
-              controller: _note,
-              minLines: 3,
-              maxLines: 5,
-              maxLength: 1000,
-              autofocus: true,
-              style: cdfText(16, color: c.ink),
-              decoration: cdfInput(context, hint: 'Motivo da recusa').copyWith(errorText: _error),
-              onChanged: (_) {
-                if (_error != null) setState(() => _error = null);
-              },
-            ),
-            Row(
-              children: [
-                Expanded(child: SecondaryButton('Voltar', top: 8, onPressed: () => Navigator.of(context).pop())),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: FilledButton(
-                      key: const ValueKey('reject-confirm'),
-                      onPressed: _submit,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: c.danger,
-                        foregroundColor: c.paper,
-                        minimumSize: const Size.fromHeight(CdfSize.minTouch),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(CdfSize.radiusButton)),
-                        textStyle: cdfText(14, weight: 650),
-                      ),
-                      child: const Text('Recusar'),
-                    ),
-                  ),
-                ),
-              ],
+            const SizedBox(width: 10),
+            Expanded(
+              child: DecisionButton('Recusar', key: const ValueKey('reject-confirm'), tone: DecisionTone.reject, onPressed: _submit),
             ),
           ],
         ),
-      ),
+      ],
     );
   }
 }
 
-/// Área da Gestão: Painel, Pedidos e Perfil, cada um com a sua navegação.
-enum ManagementTab { dashboard, requests, profile }
+/// Área da Gestão: Painel, Pedidos e Mais, cada um com a sua navegação.
+enum ManagementTab { dashboard, requests, more }
 
 class ManagementArea extends StatefulWidget {
-  const ManagementArea({super.key, required this.profile, required this.navBuilder});
-
-  /// A tela de Perfil do app (a mesma de "Meu ponto").
-  final Widget profile;
+  const ManagementArea({super.key, required this.navBuilder});
 
   /// Menu inferior (desenhado pelo shell, com o mesmo estilo do app).
   final Widget Function(ManagementTab current, ValueChanged<ManagementTab> onSelect) navBuilder;
@@ -766,6 +762,21 @@ class ManagementAreaState extends State<ManagementArea> {
   ManagementTab _tab = ManagementTab.dashboard;
   final _keys = {for (final t in ManagementTab.values) t: GlobalKey<NavigatorState>()};
   bool _nestedCanPop = false;
+
+  /// Aba aberta em Pedidos.
+  final _requests = ValueNotifier(RequestsTab.adjustments);
+
+  @override
+  void dispose() {
+    _requests.dispose();
+    super.dispose();
+  }
+
+  void _openRequests(RequestsTab t) {
+    _requests.value = t;
+    _keys[ManagementTab.requests]!.currentState?.popUntil((r) => r.isFirst);
+    go(ManagementTab.requests);
+  }
 
   void go(ManagementTab t) {
     final nav = _keys[t]!.currentState;
@@ -786,9 +797,9 @@ class ManagementAreaState extends State<ManagementArea> {
   }
 
   Widget _root(ManagementTab t) => switch (t) {
-    ManagementTab.dashboard => ManagementDashboard(onOpenRequests: () => go(ManagementTab.requests)),
-    ManagementTab.requests => const AdjustmentQueuePage(),
-    ManagementTab.profile => widget.profile,
+    ManagementTab.dashboard => ManagementDashboard(onOpenRequests: _openRequests),
+    ManagementTab.requests => ManagementRequestsPage(tab: _requests),
+    ManagementTab.more => const ManagementMorePage(),
   };
 
   @override
@@ -811,7 +822,7 @@ class ManagementAreaState extends State<ManagementArea> {
                       key: _keys[t],
                       observers: [_Observer(_stackChanged)],
                       onGenerateRoute: (_) =>
-                          MaterialPageRoute<void>(builder: (_) => t == ManagementTab.profile ? _root(t) : _Gated(child: _root(t))),
+                          MaterialPageRoute<void>(builder: (_) => t == ManagementTab.more ? _root(t) : _Gated(child: _root(t))),
                     ),
                   ),
               ],
@@ -836,7 +847,7 @@ class _Observer extends NavigatorObserver {
 }
 
 /// Sem verificação em duas etapas, Painel e Pedidos mostram o aviso; ao
-/// atualizar (a pessoa ativou no portal), a tela certa aparece sozinha.
+/// atualizar (a pessoa ativou a verificação), a tela certa aparece sozinha.
 class _Gated extends StatelessWidget {
   const _Gated({required this.child});
   final Widget child;

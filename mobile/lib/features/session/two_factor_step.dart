@@ -10,7 +10,8 @@ import 'session_models.dart';
 
 /// Segundo passo do login de conta com verificação em duas etapas: o código
 /// de 6 dígitos do app autenticador ou um código de reserva. Mesmos textos do
-/// portal (LoginPage.vue). Ligar ou desligar a verificação é só no portal.
+/// portal (LoginPage.vue). Ligar é em Configurações
+/// (TwoFactorSetupPage); desligar, só no portal.
 class TwoFactorStep extends StatefulWidget {
   const TwoFactorStep({super.key, required this.mode});
   final TwoFactorMode mode;
@@ -90,7 +91,7 @@ class _TwoFactorStepState extends State<TwoFactorStep> {
       TextAction(_totp ? 'Usar um código de reserva' : 'Usar o código do app',
             onPressed: busy ? null : () => s.useBackupCode(_totp)),
       TextAction('Voltar e entrar com outra conta', onPressed: busy ? null : s.cancelTwoFactor),
-      const Note('Ligar ou desligar a verificação em duas etapas é pelo portal, em Minha conta.'),
+      const Note('Para desligar a verificação em duas etapas, use o portal, em Minha conta.'),
     ]);
   }
 }
