@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:casa_futuro_colaborador/features/management/management_models.dart';
 import 'package:casa_futuro_colaborador/features/management/overtime_models.dart';
+import 'package:casa_futuro_colaborador/features/management/team_models.dart';
 import 'package:casa_futuro_colaborador/features/records/records_models.dart' show AdjustmentItemInput, AttendanceEffects;
 import 'package:casa_futuro_colaborador/integration/backend/backend_management_gateway.dart';
 import 'package:casa_futuro_colaborador/integration/backend/session_store.dart';
@@ -63,6 +64,18 @@ class FakeManagement implements ManagementGateway {
   int listCalls = 0;
 
   List<OvertimeItem> overtimeItems = [];
+  List<TeamPerson> people = [];
+  ManagementFailure? teamFails;
+  int teamCalls = 0;
+
+  @override
+  Future<TeamToday> teamToday(String tenantId, String companyId) async {
+    teamCalls++;
+    final f = teamFails;
+    if (f != null) throw ManagementException(f);
+    return TeamToday(date: '2026-11-10', asOf: DateTime.parse('2026-11-10T15:20:00Z'), people: people);
+  }
+
   ManagementFailure? overtimeFails;
   ManagementFailure? overtimeDecideFails;
   final overtimeDecisions = <(String, bool, int?, String?)>[];

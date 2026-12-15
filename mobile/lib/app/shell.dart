@@ -311,7 +311,7 @@ class AppShellState extends State<AppShell> {
   }
 }
 
-/// Menu da Gestão: Painel, Pedidos e Mais (mesmo estilo do menu do app).
+/// Menu da Gestão: Painel, Equipe, Pedidos e Mais (mesmo estilo do menu do app).
 class ManagementNav extends StatelessWidget {
   const ManagementNav({super.key, required this.current, required this.onSelect});
   final ManagementTab current;
@@ -337,6 +337,7 @@ class ManagementNav extends StatelessWidget {
             height: itemHeight,
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               item(ManagementTab.dashboard, Lucide.house, 'Painel'),
+              item(ManagementTab.team, Lucide.clock, 'Equipe'),
               item(ManagementTab.requests, Lucide.inbox, 'Pedidos', count: waiting),
               item(ManagementTab.more, Lucide.ellipsis, 'Mais'),
             ]),
