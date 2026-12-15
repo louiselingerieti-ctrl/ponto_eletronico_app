@@ -187,6 +187,10 @@ class PunchController extends ChangeNotifier {
     return r;
   }
 
+  /// Termina quando o Android já gravou tudo o que estava na fila.
+  @visibleForTesting
+  Future<void> get remindersSettled => _queue;
+
   /// "Adiar 5 min": para agora e toca de novo depois.
   Future<void> alarmSnooze(AlarmScreenData a) async {
     await _d.reminders.snoozeAlarm(a);
@@ -260,25 +264,56 @@ class PunchController extends ChangeNotifier {
   /// Agora, pelo mesmo relógio (validade da localização e da foto).
   DateTime now() => _d.now();
 
-  /// Carrega (ou recarrega) a jornada do vínculo e reagenda os avisos.
+  /// Carrega (ou recarrega) a jornada do vínculo. Os avisos são reagendados
+  /// em seguida, sem segurar quem espera por esta carga.
   Future<void> load(String tenantId) async {
     _tenantId = tenantId;
     _loading = true;
     _error = null;
     notifyListeners();
+    // As permissões do aparelho são lidas enquanto o servidor responde.
+    final flags = _readReminderFlags();
     try {
-      _attendance = await _d.gateway.attendance(tenantId);
+      final a = await _d.gateway.attendance(tenantId);
+      await flags;
+      _attendance = a;
       _loadedAt = _d.now();
-      _remindersOn = await _d.reminders.enabled();
-      _onTime = _remindersOn && await _d.reminders.exactEnabled();
-      _fullScreen = _remindersOn && await _d.reminders.fullScreenEnabled();
-      await _reschedule();
+      unawaited(_rescheduleLater());
     } on PunchException catch (e) {
       _error = e.failure;
     } finally {
       _loading = false;
       notifyListeners();
     }
+  }
+
+  Future<void> _readReminderFlags() async {
+    try {
+      _remindersOn = await _d.reminders.enabled();
+      _onTime = _remindersOn && await _d.reminders.exactEnabled();
+      _fullScreen = _remindersOn && await _d.reminders.fullScreenEnabled();
+    } catch (_) {
+      // Sem resposta do aparelho: fica o que já se sabia.
+    }
+  }
+
+  /// Reagenda SEM segurar a tela: gravar os alarmes um a um no Android leva
+  /// cerca de um segundo. Ninguém espera por esta chamada, então um erro para aqui.
+  Future<void> _rescheduleLater() async {
+    try {
+      await _reschedule();
+    } catch (_) {
+      _scheduled = 0;
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   Future<void> refresh() async {
@@ -315,12 +350,14 @@ class PunchController extends ChangeNotifier {
     // Compara com o relógio do SERVIDOR, no fuso da operação: "hoje" vem dele.
     final t = a.serverTime;
     final saved = await _stays();
+    // Chegou outra jornada (ou a pessoa saiu): quem trocou já pôs o seu na fila.
+    if (!identical(a, _attendance)) return;
     final stays = [for (final p in saved) if (!stayIsOver(p, a, civilNow())) p];
     final reminders = buildReminders(a, nowDate: a.today, nowTime: _localTimeOf(t, a), stays: stays);
+    _scheduled = reminders.length; // a tela já mostra o total enquanto o Android grava
     try {
       if (stays.length != saved.length) await _saveStays(stays);
       await _d.reminders.schedule(reminders, timeZone: a.timeZone);
-      _scheduled = reminders.length;
     } catch (_) {
       _scheduled = 0;
     }

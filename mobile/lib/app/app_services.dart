@@ -754,9 +754,8 @@ class AppServices extends ChangeNotifier {
       if (canManage && !managementLocked) await management?.attach(same.tenantId, force: true);
       if (!same.isEmployee) return management?.error?.message;
       await punch?.refresh();
-      await _loadPhoto(force: true);
-      await _loadScore(force: true);
-      await presence?.refresh();
+      // Não dependem um do outro: juntos, levam o tempo do mais demorado.
+      await Future.wait([_loadPhoto(force: true), _loadScore(force: true), if (presence case final p?) p.refresh()]);
       final e = punch?.error;
       return e?.message;
     } on AuthException catch (e) {
