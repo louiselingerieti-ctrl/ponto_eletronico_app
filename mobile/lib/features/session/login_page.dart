@@ -6,7 +6,9 @@ import '../../shared/icons/lucide.dart';
 import '../../shared/layout/cdf_layout.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
+import 'device_login_widgets.dart';
 import 'forgot_password_page.dart';
+import 'session_models.dart';
 import 'two_factor_step.dart';
 
 /// Login. No modo real autentica no backend (senha ou Google, este só quando
@@ -26,6 +28,9 @@ class _LoginPageState extends State<LoginPage> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _tried = false;
+
+  /// Quem entra com a digital preferiu digitar a senha (ou trocar de conta).
+  bool _useForm = false;
 
   @override
   void dispose() {
@@ -59,6 +64,20 @@ class _LoginPageState extends State<LoginPage> {
     // A senha não fica guardada em memória de widget nem em lugar nenhum.
     _password.clear();
     await services.signIn(email: email, password: password);
+  }
+
+  void _showForm({String email = ''}) => setState(() {
+        _useForm = true;
+        _tried = false;
+        _email.text = email;
+      });
+
+  /// Entra com a digital. Se ela não vale mais neste celular, a tela volta à
+  /// senha com o e-mail já preenchido.
+  Future<void> _submitDigital(AppServices services) async {
+    final email = services.deviceLogin?.saved?.email ?? '';
+    await services.signInWithDeviceKey();
+    if (mounted && services.deviceLogin?.saved == null) _showForm(email: email);
   }
 
   /// "Esqueci minha senha": tela própria, com o e-mail já digitado.
@@ -98,6 +117,29 @@ class _LoginPageState extends State<LoginPage> {
         ),
       );
     }
+    final saved = services.deviceLogin?.saved;
+    if (saved != null && !_useForm) {
+      return Scaffold(
+        body: SafeArea(
+          bottom: false,
+          child: Column(children: [
+            const BrandHeader(),
+            Expanded(
+              child: DeviceLoginView(
+                saved: saved,
+                busy: busy,
+                failure: failure,
+                onDigital: () => _submitDigital(services),
+                onPassword: () => _showForm(email: saved.email),
+                onOtherAccount: _showForm,
+              ),
+            ),
+          ]),
+        ),
+      );
+    }
+    // A digital deixou de valer neste celular: o motivo vem antes dos campos.
+    final digitalEnded = failure == AuthFailure.biometricChanged || failure == AuthFailure.deviceKeyInvalid;
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -113,6 +155,7 @@ class _LoginPageState extends State<LoginPage> {
                   child: const PageIntro('Seu dia.\nSeu espaço.',
                       'Acompanhe sua presença na Casa do Futuro.', big: true),
                 ),
+                if (failure != null && digitalEnded) DigitalEndedNotice(failure.message),
                 const FieldLabel('E-mail'),
                 TextFormField(
                   controller: _email,
@@ -141,7 +184,7 @@ class _LoginPageState extends State<LoginPage> {
                   enabled: !busy,
                   onFieldSubmitted: (_) => _submit(),
                 ),
-                if (failure != null)
+                if (failure != null && !digitalEnded)
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: Semantics(
@@ -164,6 +207,8 @@ class _LoginPageState extends State<LoginPage> {
                               _startGoogle(services);
                             }),
                 ],
+                if (saved != null)
+                  TextAction('Entrar com a digital', onPressed: busy ? null : () => setState(() => _useForm = false)),
                 Note(real
                     ? (services.googleAvailable
                         ? 'Use a conta criada pelo RH da sua empresa. O Google só funciona para o e-mail já cadastrado. A senha não fica guardada no aparelho.'

@@ -9,6 +9,8 @@ import '../delivery/sync_page.dart';
 import '../more/menu_widgets.dart';
 import '../permissions/permissions_page.dart';
 import '../presence/presence_card.dart';
+import '../session/device_login.dart';
+import '../session/device_login_widgets.dart';
 import '../session/forgot_password_page.dart';
 import 'alarm_settings.dart';
 import 'email_alerts_page.dart';
@@ -34,6 +36,8 @@ class SettingsPage extends StatelessWidget {
       const PageIntro('Configurações', 'Como o app funciona para você'),
       const MenuLabel('Conta e segurança'),
       MenuGroup(children: [
+        if (s.deviceLogin case final d? when d.status != BiometricStatus.unsupported || d.enabledFor(s.user))
+          const DeviceLoginRow(),
         MenuRow(
           key: const ValueKey('profile-change-password'),
           icon: Lucide.lockKeyhole,

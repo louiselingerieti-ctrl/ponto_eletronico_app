@@ -60,6 +60,12 @@ class FakeBackend {
     });
   }
 
+  /// Entrar com a digital (rotas device-key do backend).
+  static const deviceKeyId = '00000000-0000-4000-8000-0000000000d1';
+  (int, String)? deviceKeyError;
+  bool deviceKeyNeedsPassword = false;
+  int _challenges = 0;
+
   /// "Esqueci minha senha": status e corpo que o servidor falso devolve.
   int resetStatus = 200;
   String resetBody = '{"status":true}';
@@ -125,6 +131,26 @@ class FakeBackend {
             return _twoFactorVerify(r, totpOk);
           case 'POST /v1/auth/two-factor/verify-backup-code':
             return _twoFactorVerify(r, backupOk);
+          case 'POST /v1/auth/device-key/register':
+            if (!authed) return http.Response('{"code":"UNAUTHORIZED"}', 401);
+            if (!_originOk) return http.Response('{"code":"MISSING_OR_NULL_ORIGIN"}', 403);
+            final typed = (jsonDecode(r.body) as Map)['password'];
+            if (deviceKeyNeedsPassword && typed != password) {
+              return http.Response('{"code":"${typed == null ? 'device_key_password_required' : 'device_key_wrong_password'}"}', 403);
+            }
+            return http.Response('{"deviceKeyId":"$deviceKeyId"}', 200);
+          case 'POST /v1/auth/device-key/revoke':
+            if (!authed || !_originOk) return http.Response('{"code":"UNAUTHORIZED"}', 401);
+            return http.Response('{"success":true}', 200);
+          case 'POST /v1/auth/device-key/challenge':
+            return http.Response('{"challenge":"desafio-${++_challenges}"}', 200);
+          case 'POST /v1/auth/sign-in/device-key':
+            final e = deviceKeyError;
+            if (e != null) return http.Response('{"code":"${e.$2}"}', e.$1);
+            validToken = 'digital.sig';
+            return http.Response('{"success":true}', 200, headers: {
+              'set-cookie': '__Secure-ponto.session_token=$validToken; Max-Age=43200; Path=/; HttpOnly; Secure; SameSite=Lax',
+            });
           case 'GET /v1/me':
             if (!authed) return http.Response('{"error":{"code":"unauthenticated"}}', 401);
             if (accountStatus != 'active') {

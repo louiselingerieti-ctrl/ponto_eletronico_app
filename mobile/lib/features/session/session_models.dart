@@ -107,6 +107,17 @@ enum AuthFailure {
   resetRateLimited('Muitas tentativas. Aguarde alguns minutos.'),
   resetUnavailable('O envio de e-mail não está disponível agora. Fale com o RH.'),
   resetFailed('Não foi possível enviar agora. Tente novamente em instantes.'),
+  deviceKeyInvalid(
+      'A entrada com a digital foi desligada neste celular. Entre com a senha. Depois você pode ativar a digital de novo.'),
+  deviceKeyChallengeExpired('O pedido da digital venceu. Tente de novo.'),
+  deviceKeyPasswordRequired('Confirme a senha para ativar a digital.'),
+  deviceKeyWrongPassword('Senha incorreta.'),
+  deviceKeyUnavailable('A entrada com a digital não está disponível agora. Use a senha.'),
+  biometricChanged(
+      'As digitais deste celular mudaram. Por segurança, entre com a senha. Depois você pode ativar a digital de novo.'),
+  biometricLockout(
+      'O Android travou o leitor depois de muitas tentativas. Use a senha ou tente de novo mais tarde.'),
+  biometricFailed('Não foi possível usar a digital agora. Use a senha ou tente de novo.'),
   network('Sem conexão com o servidor. Verifique a internet e tente de novo.'),
   server('O servidor não respondeu como esperado. Tente de novo em instantes.');
 

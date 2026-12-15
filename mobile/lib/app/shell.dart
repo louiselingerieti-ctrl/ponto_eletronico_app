@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../features/areas/areas_page.dart';
@@ -11,6 +13,7 @@ import '../features/registration/register_page.dart';
 import '../features/records/new_adjustment_page.dart';
 import '../features/requests/new_request_page.dart';
 import '../features/requests/requests_page.dart';
+import '../features/session/device_login_widgets.dart';
 import '../features/streak/streak_page.dart';
 import '../shared/icons/lucide.dart';
 import '../shared/layout/cdf_layout.dart';
@@ -53,7 +56,13 @@ class AppShellState extends State<AppShell> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final p = AppScope.of(context).punch;
+    final s = AppScope.of(context);
+    if (s.takeDeviceInvite()) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(showDeviceLoginInvite(context));
+      });
+    }
+    final p = s.punch;
     if (identical(p, _punch)) return;
     _punch?.removeListener(_openRegisterIfAsked);
     _punch = p?..addListener(_openRegisterIfAsked);

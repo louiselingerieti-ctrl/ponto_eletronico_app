@@ -162,6 +162,9 @@ class MainActivity : FlutterActivity() {
                     result.success(false)
                 }
             }
+        // Entrar com a digital: chave no Android Keystore (ver DeviceKey).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DEVICE_KEY_CHANNEL)
+            .setMethodCallHandler { call, result -> DeviceKey.handle(this, call, result) }
         // Chegada ao local: permissões de localização, áreas no sistema e a fila
         // de entradas/saídas guardada no aparelho (ver PresenceGeofence).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PRESENCE_CHANNEL)
@@ -230,6 +233,7 @@ class MainActivity : FlutterActivity() {
         const val ALARM_CHANNEL = "br.com.ponto.colaborador/alarm"
         const val PRESENCE_CHANNEL = "br.com.ponto.colaborador/presence"
         const val BROWSER_CHANNEL = "br.com.ponto.colaborador/browser"
+        const val DEVICE_KEY_CHANNEL = "br.com.ponto.colaborador/device-key"
         const val UPDATES_DIR = "updates"
         const val REQUEST_FINE = 7101
         const val REQUEST_BACKGROUND = 7102

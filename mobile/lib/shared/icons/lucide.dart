@@ -52,5 +52,6 @@ abstract final class Lucide {
   static const mail = IconData(0xe113, fontFamily: _f);
   static const smartphone = IconData(0xe167, fontFamily: _f);
   static const calendarClock = IconData(0xe304, fontFamily: _f);
+  static const fingerprint = IconData(0xe2cb, fontFamily: _f);
   static const externalLink = IconData(0xe0bd, fontFamily: _f);
 }

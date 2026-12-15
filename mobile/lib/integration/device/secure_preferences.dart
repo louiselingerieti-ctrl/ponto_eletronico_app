@@ -3,7 +3,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../app/local_preferences.dart';
 
 /// Preferências do aparelho no armazenamento seguro do SO (o mesmo do
-/// cookie de sessão). Só escolhas de tela, nunca dado pessoal.
+/// cookie de sessão): escolhas de tela e quem entra com a digital neste
+/// celular (nome e e-mail, para a tela de login). Nunca senha.
 class SecurePreferences implements LocalPreferences {
   SecurePreferences([FlutterSecureStorage? storage]) : _s = storage ?? const FlutterSecureStorage();
 

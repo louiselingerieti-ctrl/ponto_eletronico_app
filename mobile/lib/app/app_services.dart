@@ -13,6 +13,7 @@ import '../features/punch/punch_models.dart' show LinkAttendance, PunchFailure;
 import '../features/records/records_models.dart';
 import '../features/punch/punch_registration.dart';
 import '../features/registration/registration_controller.dart';
+import '../features/session/device_login.dart';
 import '../features/session/session_models.dart';
 import '../features/streak/streak_models.dart';
 import 'local_preferences.dart';
@@ -26,7 +27,7 @@ enum AppMode { ponto, management }
 /// Em ambos, detecções, áreas e solicitações continuam SIMULADAS (o backend
 /// ainda não tem essas rotas) e a tela avisa isso no modo real.
 class AppServices extends ChangeNotifier {
-  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl, this.openUrl, LocalPreferences? preferences, ({GeofenceDevice device, PresenceGateway gateway})? presence, ManagementGateway? management})
+  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl, this.openUrl, LocalPreferences? preferences, ({GeofenceDevice device, PresenceGateway gateway})? presence, ManagementGateway? management, ({BiometricKey key, DeviceKeyGateway gateway})? deviceKey})
       : _now = now,
         _prefs = preferences ?? MemoryPreferences(),
         records = auth != null ? records : null,
@@ -35,6 +36,10 @@ class AppServices extends ChangeNotifier {
         punch = auth != null && punch != null ? PunchController(punch) : null,
         presence = auth != null && presence != null ? PresenceController(device: presence.device, gateway: presence.gateway) : null,
         management = auth != null && management != null ? ManagementController(management) : null {
+    deviceLogin = auth != null && deviceKey != null
+        ? DeviceLoginController(key: deviceKey.key, gateway: deviceKey.gateway, preferences: _prefs)
+        : null;
+    deviceLogin?.addListener(notifyListeners);
     _backend = DemoBackend(now: now)..addListener(notifyListeners);
     this.punch?.addListener(_watchPunch);
     this.presence?.addListener(notifyListeners);
@@ -406,6 +411,71 @@ class AppServices extends ChangeNotifier {
   String get companyName => realMode ? (_membership?.tenantName ?? '') : _backend.profile.company;
   String? get email => _user?.email;
 
+  // ---- Entrar com a digital (Android, modo real) ----
+
+  /// Quem entra com a digital neste celular. null = demonstração ou build sem
+  /// o adaptador.
+  late final DeviceLoginController? deviceLogin;
+
+  bool _deviceInvite = false;
+
+  /// Convite para ativar a digital: uma vez por conta, logo depois de entrar
+  /// de outro jeito. true = quem chamou mostra o convite agora.
+  bool takeDeviceInvite() {
+    final u = _user;
+    if (!_deviceInvite || u == null) return false;
+    _deviceInvite = false;
+    unawaited(deviceLogin?.markInvited(u));
+    return true;
+  }
+
+  static AuthFailure? _biometricFailure(BiometricException e) => switch (e.failure) {
+        BiometricFailure.cancelled => null,
+        BiometricFailure.changed => AuthFailure.biometricChanged,
+        BiometricFailure.lockout => AuthFailure.biometricLockout,
+        BiometricFailure.failed => AuthFailure.biometricFailed,
+      };
+
+  /// Entra com a digital. Cancelar não mostra aviso.
+  Future<bool> signInWithDeviceKey() async {
+    final d = deviceLogin;
+    if (d == null || _busy) return false;
+    _busy = true;
+    _failure = null;
+    notifyListeners();
+    try {
+      return await _afterAuth(await d.signIn(), invite: false);
+    } on BiometricException catch (e) {
+      _failure = _biometricFailure(e);
+      return false;
+    } on AuthException catch (e) {
+      _failure = e.failure;
+      return false;
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Ativa a digital para a conta logada. Devolve o aviso a mostrar (null =
+  /// ativou ou a pessoa desistiu).
+  Future<String?> activateDeviceLogin(AskPassword askPassword) async {
+    final d = deviceLogin;
+    final u = _user;
+    if (d == null || u == null) return null;
+    try {
+      await d.activate(u, askPassword: askPassword);
+      return null;
+    } on BiometricException catch (e) {
+      return _biometricFailure(e)?.message;
+    } on AuthException catch (e) {
+      if (e.failure == AuthFailure.sessionExpired || e.failure == AuthFailure.accountInactive) {
+        await _endSession(e.failure);
+      }
+      return e.failure.message;
+    }
+  }
+
   // ---- Ciclo da sessão ----
 
   /// Retoma a sessão guardada (modo real). Falha de rede não apaga a sessão.
@@ -415,8 +485,9 @@ class AppServices extends ChangeNotifier {
     _restoring = true;
     notifyListeners();
     try {
+      await deviceLogin?.load();
       final u = await a.restore();
-      if (u != null) await _afterAuth(u);
+      if (u != null) await _afterAuth(u, invite: false);
     } on AuthException catch (e) {
       _failure = e.failure;
     } finally {
@@ -576,7 +647,7 @@ class AppServices extends ChangeNotifier {
   static List<String> _suspendedNames(List<Membership> all) =>
       [for (final m in all.where((m) => m.membershipActive && m.tenantSuspended)) m.tenantName];
 
-  Future<bool> _afterAuth(SessionUser u) async {
+  Future<bool> _afterAuth(SessionUser u, {bool invite = true}) async {
     final a = auth!;
     if (u.mustChangePassword) {
       _passwordChangeFor = u;
@@ -590,6 +661,7 @@ class AppServices extends ChangeNotifier {
       _failure = e.failure;
       return false;
     }
+    final inviteToDigital = invite && (await deviceLogin?.shouldInvite(u) ?? false);
     final active = all.where((m) => m.usable).toList();
     final suspendedNow = _suspendedNames(all);
     if (active.isEmpty && suspendedNow.isNotEmpty) {
@@ -617,6 +689,7 @@ class AppServices extends ChangeNotifier {
     if (chosen != null && chosen.isEmployee) unawaited(punch?.load(chosen.tenantId));
     _attachManagement();
     _streakReady = _loadStreakPreference();
+    _deviceInvite = inviteToDigital;
     return true;
   }
 
@@ -719,6 +792,7 @@ class AppServices extends ChangeNotifier {
     _streakOn = true;
     _streakReady = Future<void>.value();
     _twoFactor = null;
+    _deviceInvite = false;
     generation++;
     notifyListeners();
   }
@@ -729,6 +803,7 @@ class AppServices extends ChangeNotifier {
     punch?.dispose();
     management?.dispose();
     presence?.dispose();
+    deviceLogin?.dispose();
     _backend.dispose();
     super.dispose();
   }
