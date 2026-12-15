@@ -146,7 +146,7 @@ object DeviceKey {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(auth: BiometricPrompt.AuthenticationResult) = finish {
                     try {
-                        val s = auth.cryptoObject.signature
+                        val s = auth.cryptoObject!!.signature!!
                         s.update(message.toByteArray(Charsets.UTF_8))
                         result.success(Base64.encodeToString(s.sign(), Base64.NO_WRAP))
                     } catch (e: Exception) {
