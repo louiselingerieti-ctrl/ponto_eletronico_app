@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
@@ -14,6 +16,7 @@ import 'management_more_page.dart';
 import 'management_widgets.dart';
 import 'overtime_models.dart' show minutesText;
 import 'overtime_pages.dart';
+import 'team_page.dart';
 
 /// Chave do topo para quem gere e também bate ponto: "Meu ponto | Gestão".
 /// O número é tudo o que espera decisão (ajustes e hora a mais).
@@ -119,9 +122,10 @@ class TwoFactorGate extends StatelessWidget {
   }
 }
 
-/// Painel: o que está esperando decisão.
+/// Painel: o que está esperando decisão e como a equipe está agora.
 class ManagementDashboard extends StatelessWidget {
-  const ManagementDashboard({super.key, required this.onOpenRequests});
+  const ManagementDashboard({super.key, required this.onOpenRequests, required this.onOpenTeam});
+  final VoidCallback onOpenTeam;
   final ValueChanged<RequestsTab> onOpenRequests;
 
   @override
@@ -136,7 +140,9 @@ class ManagementDashboard extends StatelessWidget {
         return m.error?.message;
       },
       children: [
-        PageIntro('Para decidir', [if (!s.hasPonto) 'Olá, ${s.firstName}', if (scope.isNotEmpty) scope].join(' · ')),
+        PageIntro('Hoje', [if (m.team case final t?) longDate(t.date) else if (!s.hasPonto) 'Olá, ${s.firstName}', if (scope.isNotEmpty) scope].join(' · ')),
+        const H2('Para decidir'),
+        const SizedBox(height: 10),
         if (m.error != null && !m.loaded)
           ManagementProblem(message: m.error!.message, onRetry: m.load)
         else if (!m.loaded)
@@ -165,7 +171,10 @@ class ManagementDashboard extends StatelessWidget {
                   : '${minutesText(m.overtimeMinutes)} esperando aprovação',
               onTap: () => onOpenRequests(RequestsTab.overtime),
             ),
-          const Muted('Cadastros, escalas e relatórios ficam em Mais, com atalhos para o portal.', top: 4),
+          const SizedBox(height: 10),
+          const H2('Equipe agora'),
+          const SizedBox(height: 10),
+          TeamSummary(onOpen: onOpenTeam),
         ],
       ],
     );
@@ -745,8 +754,9 @@ class _RejectSheetState extends State<RejectSheet> {
   }
 }
 
-/// Área da Gestão: Painel, Pedidos e Mais, cada um com a sua navegação.
-enum ManagementTab { dashboard, requests, more }
+/// Área da Gestão: Painel, Equipe, Pedidos e Mais, cada um com a sua
+/// navegação.
+enum ManagementTab { dashboard, team, requests, more }
 
 class ManagementArea extends StatefulWidget {
   const ManagementArea({super.key, required this.navBuilder});
@@ -779,6 +789,8 @@ class ManagementAreaState extends State<ManagementArea> {
   }
 
   void go(ManagementTab t) {
+    final s = AppScope.of(context);
+    if (t == ManagementTab.team && !s.managementLocked) unawaited(s.management?.refreshTeam());
     final nav = _keys[t]!.currentState;
     if (t == _tab && nav != null && nav.canPop()) nav.popUntil((r) => r.isFirst);
     setState(() {
@@ -797,7 +809,8 @@ class ManagementAreaState extends State<ManagementArea> {
   }
 
   Widget _root(ManagementTab t) => switch (t) {
-    ManagementTab.dashboard => ManagementDashboard(onOpenRequests: _openRequests),
+    ManagementTab.dashboard => ManagementDashboard(onOpenRequests: _openRequests, onOpenTeam: () => go(ManagementTab.team)),
+    ManagementTab.team => const TeamPage(),
     ManagementTab.requests => ManagementRequestsPage(tab: _requests),
     ManagementTab.more => const ManagementMorePage(),
   };
