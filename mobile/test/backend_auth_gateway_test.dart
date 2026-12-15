@@ -42,7 +42,22 @@ class FakeBackend {
   static const backupOk = 'ABCDE-12345';
   static const twoFactorCookie = '__Secure-ponto.two_factor=2fa-abc.sig%3D';
 
-  http.Response _twoFactorVerify(http.Request r, String expected) {
+  /// Ligar a verificação com a sessão aberta (plugin twoFactor, enable).
+  bool _enabling = false;
+  bool otherSessionsRevoked = false;
+
+  http.Response _twoFactorVerify(http.Request r, String expected, {bool authed = false}) {
+    if (authed && _enabling && expected == totpOk) {
+      if (!_originOk) return http.Response('{"code":"MISSING_OR_NULL_ORIGIN"}', 403);
+      if ((jsonDecode(r.body) as Map)['code'] != expected) return http.Response('{"code":"INVALID_CODE"}', 401);
+      // O servidor apaga as sessões abertas e cria uma nova.
+      reportTwoFactor = true;
+      _enabling = false;
+      validToken = 'apos-2fa.sig';
+      return http.Response('{"token":"tok","user":{}}', 200, headers: {
+        'set-cookie': '__Secure-ponto.session_token=$validToken; Max-Age=43200; Path=/; HttpOnly; Secure',
+      });
+    }
     if (r.headers['cookie'] != twoFactorCookie || twoFactorChallengeExpired) {
       return http.Response('{"code":"INVALID_TWO_FACTOR_COOKIE","message":"Invalid two factor cookie"}', 401);
     }
@@ -128,7 +143,24 @@ class FakeBackend {
                   'HttpOnly; Secure; SameSite=Lax,__Secure-ponto.session_data=abc; Path=/; HttpOnly',
             });
           case 'POST /v1/auth/two-factor/verify-totp':
-            return _twoFactorVerify(r, totpOk);
+            return _twoFactorVerify(r, totpOk, authed: authed);
+          case 'POST /v1/auth/two-factor/enable':
+            if (!authed) return http.Response('{"code":"UNAUTHORIZED"}', 401);
+            if (!_originOk) return http.Response('{"code":"MISSING_OR_NULL_ORIGIN"}', 403);
+            if ((jsonDecode(r.body) as Map)['password'] != password) {
+              return http.Response('{"code":"INVALID_PASSWORD","message":"Invalid password"}', 400);
+            }
+            _enabling = true;
+            return http.Response(
+                jsonEncode({
+                  'totpURI': 'otpauth://totp/Ponto:ana%40casadofuturo.com.br?secret=ABCDEFGH2345&issuer=Ponto&digits=6&period=30',
+                  'backupCodes': ['aaaaa-11111', 'bbbbb-22222'],
+                }),
+                200);
+          case 'POST /v1/auth/revoke-other-sessions':
+            if (!authed || !_originOk) return http.Response('{"code":"UNAUTHORIZED"}', 401);
+            otherSessionsRevoked = true;
+            return http.Response('{"status":true}', 200);
           case 'POST /v1/auth/two-factor/verify-backup-code':
             return _twoFactorVerify(r, backupOk);
           case 'POST /v1/auth/device-key/register':

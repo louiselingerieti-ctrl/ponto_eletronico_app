@@ -28,7 +28,7 @@ import 'session_store.dart';
 ///   A solução definitiva é token para o app (D-AUTH-1).
 ///
 /// Nunca registra (log) senha, cookie ou corpo de resposta.
-class BackendAuthGateway implements AuthGateway, DeviceKeyGateway {
+class BackendAuthGateway implements AuthGateway, DeviceKeyGateway, TwoFactorGateway {
   BackendAuthGateway({
     required Uri baseUrl,
     required SessionStore store,
@@ -231,6 +231,74 @@ class BackendAuthGateway implements AuthGateway, DeviceKeyGateway {
         throw const AuthException(AuthFailure.googleUnavailable);
       default:
         throw const AuthException(AuthFailure.server);
+    }
+  }
+
+  // ---- Ligar a verificação em duas etapas ----
+
+  Future<http.Response> _postTwoFactor(String path, Map<String, Object?> body) async {
+    final cookie = await _store.read();
+    if (cookie == null) throw const AuthException(AuthFailure.sessionExpired);
+    try {
+      return await _client
+          .post(
+            _u('/v1/auth/$path'),
+            headers: {'content-type': 'application/json', 'accept': 'application/json', 'cookie': cookie, 'origin': _origin},
+            body: jsonEncode(body),
+          )
+          .timeout(timeout);
+    } on TimeoutException {
+      throw const AuthException(AuthFailure.network);
+    } on http.ClientException {
+      throw const AuthException(AuthFailure.network);
+    }
+  }
+
+  /// POST /v1/auth/two-factor/enable {password} → {totpURI, backupCodes}.
+  @override
+  Future<TwoFactorSetup> enableTwoFactor(String password) async {
+    final r = await _postTwoFactor('two-factor/enable', {'password': password});
+    if (r.statusCode == 200) {
+      final j = _json(r);
+      final uri = j['totpURI'] is String ? Uri.tryParse(j['totpURI'] as String) : null;
+      final codes = j['backupCodes'];
+      if (uri == null || uri.scheme != 'otpauth' || (uri.queryParameters['secret'] ?? '').isEmpty || codes is! List || codes.any((c) => c is! String)) {
+        throw const AuthException(AuthFailure.server);
+      }
+      return TwoFactorSetup(totpUri: uri, backupCodes: List.unmodifiable(codes.cast<String>()));
+    }
+    if ((_errorCode(r) ?? '').toUpperCase() == 'INVALID_PASSWORD') throw const AuthException(AuthFailure.wrongPassword);
+    throw AuthException(switch (r.statusCode) {
+      401 => AuthFailure.sessionExpired,
+      429 => AuthFailure.rateLimited,
+      _ => AuthFailure.twoFactorSetupFailed,
+    });
+  }
+
+  /// POST /v1/auth/two-factor/verify-totp com o cookie da SESSÃO: liga a
+  /// verificação. O servidor apaga as sessões abertas e manda uma nova, que
+  /// precisa ser guardada (a antiga deixa de valer).
+  @override
+  Future<void> confirmTwoFactor(String code) async {
+    final r = await _postTwoFactor('two-factor/verify-totp', {'code': code.trim()});
+    if (r.statusCode != 200) {
+      final errorCode = (_errorCode(r) ?? '').toUpperCase();
+      throw AuthException(switch ((r.statusCode, errorCode)) {
+        (_, 'INVALID_CODE') => AuthFailure.twoFactorInvalidCode,
+        (_, 'TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE') || (429, _) => AuthFailure.rateLimited,
+        (401, _) => AuthFailure.sessionExpired,
+        _ => AuthFailure.twoFactorSetupFailed,
+      });
+    }
+    // A verificação já está ligada: daqui em diante nada pode esconder os
+    // códigos de reserva da pessoa, então nenhuma falha é lançada.
+    final renewed = _extractSessionCookie(r.headers['set-cookie']);
+    if (renewed == null) return;
+    await _store.write(renewed);
+    try {
+      await _postTwoFactor('revoke-other-sessions', const {});
+    } on AuthException {
+      // Melhor esforço, como no portal: o servidor já apagou as anteriores.
     }
   }
 

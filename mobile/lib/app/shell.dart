@@ -219,7 +219,7 @@ class AppShellState extends State<AppShell> {
         AppTab.more => const MorePage(),
       };
 
-  /// Gestão (quem gere pessoas): Painel, Pedidos e Perfil.
+  /// Gestão (quem gere pessoas): Painel, Pedidos e Mais.
   final _management = GlobalKey<ManagementAreaState>();
 
   @override
@@ -231,7 +231,6 @@ class AppShellState extends State<AppShell> {
     final management = s.canManage
         ? ManagementArea(
             key: _management,
-            profile: const ProfilePage(standalone: true),
             navBuilder: (current, onSelect) => ManagementNav(current: current, onSelect: onSelect),
           )
         : null;
@@ -250,7 +249,7 @@ class AppShellState extends State<AppShell> {
           bottom: false,
           child: Column(children: [
             BrandHeader(
-              onAvatar: managing ? () => _management.currentState?.go(ManagementTab.profile) : openProfile,
+              onAvatar: managing ? () => _management.currentState?.go(ManagementTab.more) : openProfile,
               // O sol em todas as áreas, na tela principal delas (não sobre um
               // detalhe nem sobre a própria Minha ofensiva, que abre no Início).
               onSun: managing || _nestedCanPop ? null : openStreak,
@@ -312,7 +311,7 @@ class AppShellState extends State<AppShell> {
   }
 }
 
-/// Menu da Gestão: Painel, Pedidos e Perfil (mesmo estilo do menu do app).
+/// Menu da Gestão: Painel, Pedidos e Mais (mesmo estilo do menu do app).
 class ManagementNav extends StatelessWidget {
   const ManagementNav({super.key, required this.current, required this.onSelect});
   final ManagementTab current;
@@ -323,8 +322,10 @@ class ManagementNav extends StatelessWidget {
     final c = context.cdf;
     final labelLine = MediaQuery.textScalerOf(context).scale(16);
     final itemHeight = (8 + CdfSize.icon + 5 + labelLine + 1).clamp(50.0, double.infinity);
-    Widget item(ManagementTab t, IconData icon, String label) => Expanded(
-          child: _NavItem(icon: icon, label: label, selected: current == t, center: false, onTap: () => onSelect(t)),
+    final s = AppScope.of(context);
+    final waiting = s.managementLocked ? 0 : (s.management?.totalCount ?? 0);
+    Widget item(ManagementTab t, IconData icon, String label, {int count = 0}) => Expanded(
+          child: _NavItem(icon: icon, label: label, selected: current == t, center: false, count: count, onTap: () => onSelect(t)),
         );
     return Column(mainAxisSize: MainAxisSize.min, children: [
       Container(
@@ -336,8 +337,8 @@ class ManagementNav extends StatelessWidget {
             height: itemHeight,
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               item(ManagementTab.dashboard, Lucide.house, 'Painel'),
-              item(ManagementTab.requests, Lucide.inbox, 'Pedidos'),
-              item(ManagementTab.profile, Lucide.userRound, 'Perfil'),
+              item(ManagementTab.requests, Lucide.inbox, 'Pedidos', count: waiting),
+              item(ManagementTab.more, Lucide.ellipsis, 'Mais'),
             ]),
           ),
         ),
@@ -533,11 +534,15 @@ class _NavItem extends StatelessWidget {
     required this.selected,
     required this.center,
     required this.onTap,
+    this.count = 0,
   });
   final IconData icon;
   final String label;
   final bool selected;
   final bool center;
+
+  /// Número sobre o ícone (0 = sem número).
+  final int count;
   final VoidCallback onTap;
 
   @override
@@ -563,7 +568,23 @@ class _NavItem extends StatelessWidget {
       content = Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
-          Icon(icon, size: CdfSize.icon, color: selected ? c.orange : c.sub),
+          Stack(clipBehavior: Clip.none, children: [
+            Icon(icon, size: CdfSize.icon, color: selected ? c.orange : c.sub),
+            if (count > 0)
+              Positioned(
+                left: 13,
+                top: -6,
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 16),
+                  height: 16,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: c.orange, borderRadius: BorderRadius.circular(8)),
+                  child: Text(count > 99 ? '99+' : '$count',
+                      textScaler: TextScaler.noScaling, style: cdfText(10, weight: 700, color: c.onOrange)),
+                ),
+              ),
+          ]),
           const SizedBox(height: 5),
           text,
         ]),
@@ -573,7 +594,7 @@ class _NavItem extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: label,
+      label: count > 0 ? '$label, $count pendentes' : label,
       excludeSemantics: true,
       child: InkResponse(
         onTap: onTap,

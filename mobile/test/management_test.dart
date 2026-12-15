@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:casa_futuro_colaborador/features/management/management_models.dart';
+import 'package:casa_futuro_colaborador/features/management/overtime_models.dart';
+import 'package:casa_futuro_colaborador/features/records/records_models.dart' show AdjustmentItemInput, AttendanceEffects;
 import 'package:casa_futuro_colaborador/integration/backend/backend_management_gateway.dart';
 import 'package:casa_futuro_colaborador/integration/backend/session_store.dart';
 import 'package:flutter/material.dart';
@@ -32,6 +34,20 @@ ManagedAdjustment _adj(String id, String name, String date, String includeUtc, {
       canDecide: canDecide,
     );
 
+OvertimeItem overtimeItem(String link, String name, String date, int pending, {bool canDecide = true, bool viewer = true, bool before = false}) => OvertimeItem(
+      companyId: _company,
+      employmentLinkId: link,
+      personName: name,
+      date: date,
+      plannedMin: 480,
+      workedMin: 480 + pending,
+      pendingMin: pending,
+      canDecide: canDecide,
+      viewerCanDecide: viewer,
+      decidedBefore: before,
+      asOf: '2026-11-10',
+    );
+
 /// Servidor da Gestão em memória.
 class FakeManagement implements ManagementGateway {
   List<ManagedAdjustment> pending = [
@@ -45,6 +61,42 @@ class FakeManagement implements ManagementGateway {
   ManagementFailure? decideFails;
   final decisions = <(String, bool, String?)>[];
   int listCalls = 0;
+
+  List<OvertimeItem> overtimeItems = [];
+  ManagementFailure? overtimeFails;
+  ManagementFailure? overtimeDecideFails;
+  final overtimeDecisions = <(String, bool, int?, String?)>[];
+  final undone = <String>[];
+  ManagementFailure? correctFails;
+  final corrections = <(String, String, List<Map<String, Object?>>)>[];
+
+  @override
+  Future<OvertimeQueue> overtime(String tenantId, String companyId) async {
+    final f = overtimeFails;
+    if (f != null) throw ManagementException(f);
+    return OvertimeQueue(asOf: '2026-11-10', items: List.of(overtimeItems));
+  }
+
+  @override
+  Future<void> decideOvertime(String tenantId, OvertimeItem item, {required bool approve, int? minutes, String? reason}) async {
+    final f = overtimeDecideFails;
+    if (f != null) throw ManagementException(f);
+    overtimeDecisions.add((item.key, approve, minutes, reason));
+  }
+
+  @override
+  Future<void> undoOvertime(String tenantId, OvertimeItem item) async => undone.add(item.key);
+
+  @override
+  Future<AttendanceEffects> effects(String tenantId, ManagedAdjustment a) async => const AttendanceEffects();
+
+  @override
+  Future<void> rejectAndCorrect(String tenantId, String adjustmentId, {required String note, required List<AdjustmentItemInput> items}) async {
+    final f = correctFails;
+    if (f != null) throw ManagementException(f);
+    corrections.add((adjustmentId, note, [for (final i in items) i.toJson()]));
+    pending = [for (final p in pending) if (p.id != adjustmentId) p];
+  }
 
   @override
   Future<List<ManagedCompany>> companies(String tenantId) async => const [ManagedCompany(id: _company, name: 'Casa do Futuro')];
@@ -72,7 +124,7 @@ class FakeManagement implements ManagementGateway {
   }
 }
 
-void Function(FakeBackend, FakePunchServer, FakeRecordsServer) _roles(List<String> roles, {bool twoFactor = true}) => (auth, _, _) {
+void Function(FakeBackend, FakePunchServer, FakeRecordsServer) rolesSetup(List<String> roles, {bool twoFactor = true}) => (auth, _, _) {
       auth.memberships = [
         {...auth.memberships.single, 'roles': roles}
       ];
@@ -85,7 +137,7 @@ void main() {
   group('quem vê a Gestão', () {
     testWidgets('funcionário comum: o app fica igual, sem a chave e sem buscar a fila', (t) async {
       final m = FakeManagement();
-      await pumpRealApp(t, management: m, setup: _roles(['employee']));
+      await pumpRealApp(t, management: m, setup: rolesSetup(['employee']));
       await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('mode-switch')), findsNothing);
       expect(find.text('Registrar'), findsWidgets);
@@ -94,7 +146,7 @@ void main() {
 
     testWidgets('RH que também bate ponto: chave "Meu ponto | Gestão" com o número de pendências', (t) async {
       final m = FakeManagement();
-      await pumpRealApp(t, management: m, setup: _roles(['employee', 'hr']));
+      await pumpRealApp(t, management: m, setup: rolesSetup(['employee', 'hr']));
       await t.pumpAndSettle();
       expect(find.byKey(const ValueKey('mode-switch')), findsOneWidget);
       expect(find.text('Meu ponto'), findsOneWidget);
@@ -112,24 +164,29 @@ void main() {
 
     testWidgets('só gestão (administrador): entra direto no painel, sem a chave e sem o ponto', (t) async {
       final m = FakeManagement();
-      await pumpRealApp(t, management: m, setup: _roles(['tenant_admin']));
+      await pumpRealApp(t, management: m, setup: rolesSetup(['tenant_admin']));
       await t.pumpAndSettle();
       expect(find.text('Para decidir'), findsOneWidget);
       expect(find.byKey(const ValueKey('mode-switch')), findsNothing);
       expect(find.text('Registrar'), findsNothing);
-      // Perfil sem o que é de quem bate ponto.
-      await tapText(t, 'Perfil');
-      expect(find.text('Áreas autorizadas'), findsNothing);
+      // Mais da Gestão: a pessoa, atalhos do portal e a conta.
+      await tapText(t, 'Mais');
       expect(find.text('Sair da conta'), findsOneWidget);
+      expect(find.text('Funcionários'), findsOneWidget);
+      // Meu perfil sem o que é de quem bate ponto.
+      await tapText(t, 'Ver meu perfil');
+      expect(find.text('Meu perfil'), findsOneWidget);
+      expect(find.text('Áreas autorizadas'), findsNothing);
     });
 
     testWidgets('sem verificação em duas etapas: Gestão bloqueada e a fila nem é buscada', (t) async {
       final m = FakeManagement();
-      await pumpRealApp(t, management: m, setup: _roles(['employee', 'hr'], twoFactor: false));
+      await pumpRealApp(t, management: m, setup: rolesSetup(['employee', 'hr'], twoFactor: false));
       await t.pumpAndSettle();
       await tapText(t, 'Gestão');
       expect(find.text('Ative a verificação em duas etapas'), findsOneWidget);
-      expect(find.text('Abrir no portal'), findsOneWidget);
+      expect(find.text('Ativar agora'), findsOneWidget);
+      expect(find.text('Prefiro ativar no portal'), findsOneWidget);
       expect(m.listCalls, 0);
     });
   });
@@ -137,7 +194,7 @@ void main() {
   group('decidir pedido', () {
     Future<FakeManagement> openFirst(WidgetTester t) async {
       final m = FakeManagement();
-      await pumpRealApp(t, management: m, setup: _roles(['tenant_admin']));
+      await pumpRealApp(t, management: m, setup: rolesSetup(['tenant_admin']));
       await t.pumpAndSettle();
       await tapText(t, 'Pedidos');
       expect(find.text('Bruno Lima'), findsOneWidget);
@@ -194,7 +251,7 @@ void main() {
 
     testWidgets('gestor sem acesso à chegada ao local: o bloco do celular não aparece', (t) async {
       final m = FakeManagement()..presenceResult = null;
-      await pumpRealApp(t, management: m, setup: _roles(['manager']));
+      await pumpRealApp(t, management: m, setup: rolesSetup(['manager']));
       await t.pumpAndSettle();
       await tapText(t, 'Pedidos');
       await t.tap(find.byKey(const ValueKey('adjustment-a1')));
@@ -206,7 +263,7 @@ void main() {
 
     testWidgets('quem não pode decidir só consulta: sem botões', (t) async {
       final m = FakeManagement()..pending = [_adj('a9', 'Diego Alves', '2026-11-05', '2026-11-05T11:00:00Z', canDecide: false)];
-      await pumpRealApp(t, management: m, setup: _roles(['hr']));
+      await pumpRealApp(t, management: m, setup: rolesSetup(['hr']));
       await t.pumpAndSettle();
       await tapText(t, 'Pedidos');
       await t.tap(find.byKey(const ValueKey('adjustment-a9')));

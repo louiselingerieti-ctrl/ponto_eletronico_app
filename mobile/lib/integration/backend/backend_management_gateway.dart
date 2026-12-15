@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../features/management/management_models.dart';
+import '../../features/management/overtime_models.dart';
 import '../../features/records/history_model.dart' show civilSp;
+import '../../features/records/records_models.dart' show AdjustmentItemInput, AttendanceEffects, DisregardedEffect, IncludedEffect;
 import 'session_store.dart';
 
 /// Gestão no backend REAL, com a mesma sessão por cookie do login. Só rotas
@@ -13,7 +15,12 @@ import 'session_store.dart';
 /// - GET  /v1/companies/{id}/attendance-adjustments?status=pending
 /// - GET  /v1/companies/{id}/punches?employmentLinkId&from&to → batidas do dia
 /// - GET  /v1/employment-links/{id}/presence-events?from&to   → chegada ao local (RH; gestor 403)
+/// - GET  /v1/employment-links/{id}/attendance-effects?from&to → ajustes já aprovados
 /// - POST /v1/attendance-adjustments/{id}/decision             → aprovar/recusar
+/// - POST /v1/attendance-adjustments/{id}/reject-and-correct   → recusar e corrigir
+/// - GET  /v1/companies/{id}/hour-bank/overtime                → hora a mais pendente
+/// - POST /v1/companies/{id}/hour-bank/overtime/decisions      → aprovar/recusar
+/// - DELETE .../overtime/decisions/{vínculo}/{dia}             → desfazer
 /// Nunca registra (log) cookie ou corpo de resposta.
 class BackendManagementGateway implements ManagementGateway {
   BackendManagementGateway({required Uri baseUrl, required SessionStore store, http.Client? client, this.timeout = const Duration(seconds: 20)})
@@ -70,11 +77,15 @@ class BackendManagementGateway implements ManagementGateway {
       (_, 'adjustment_already_closed') => ManagementFailure.stale,
       (409, 'adjustment_punch_already_disregarded') => ManagementFailure.stale,
       (_, 'adjustment_self_decision') => ManagementFailure.selfDecision,
-      (_, 'adjustment_own_punch') => ManagementFailure.ownPunch,
+      (_, 'adjustment_own_punch' || 'own_overtime') => ManagementFailure.ownPunch,
+      (_, 'overtime_decision_conflict' || 'no_overtime' || 'overtime_decision_not_found' || 'overtime_day_not_closed' || 'hour_bank_not_configured') => ManagementFailure.overtimeChanged,
+      (_, 'invalid_approved_minutes') => ManagementFailure.overtimeMinutes,
+      (_, 'company_inactive') => ManagementFailure.companyInactive,
       (_, 'decision_note_required') => ManagementFailure.noteRequired,
       (401, _) => ManagementFailure.sessionExpired,
       (403, _) => ManagementFailure.forbidden,
       (404, _) => ManagementFailure.notFound,
+      (422, final c?) when c.startsWith('adjustment_') || c.contains('work_date') || c == 'invalid_clock_time' => ManagementFailure.timesRejected,
       _ => ManagementFailure.server,
     });
   }
@@ -191,7 +202,7 @@ class BackendManagementGateway implements ManagementGateway {
       final j = _json(r);
       for (final raw in _list(j['items'])) {
         if (raw is! Map) _bad();
-        final p = ManagedPunch(id: _str(raw['id']), recordedAt: _time(raw['recordedAt']), workDate: _str(raw['workDate']), confirmed: raw['status'] == 'confirmed');
+        final p = ManagedPunch(id: _str(raw['id']), recordedAt: _time(raw['recordedAt']), workDate: _str(raw['workDate']), confirmed: raw['status'] == 'confirmed', notThePerson: raw['review'] is Map && (raw['review'] as Map)['status'] == 'not_the_person');
         if (p.workDate == a.workDate || cited.contains(p.id)) out.add(p);
       }
       cursor = _next(j);
@@ -241,5 +252,101 @@ class BackendManagementGateway implements ManagementGateway {
     final body = jsonEncode({'decision': approve ? 'approved' : 'rejected', 'note': note});
     final r = await _send(() => _client.post(_u('/v1/attendance-adjustments/$adjustmentId/decision'), headers: h, body: body));
     if (r.statusCode != 200) throw _error(r);
+  }
+
+  @override
+  Future<AttendanceEffects> effects(String tenantId, ManagedAdjustment a) async {
+    final h = await _headers(tenantId);
+    final r = await _send(() => _client.get(
+        _u('/v1/employment-links/${a.employmentLinkId}/attendance-effects', {'from': a.workDate, 'to': _nextDay(a.workDate)}),
+        headers: h));
+    if (r.statusCode != 200) throw _error(r);
+    final j = _json(r);
+    Map<Object?, Object?> map(Object? v) => v is Map ? v : _bad();
+    return AttendanceEffects(
+      included: [
+        for (final raw in _list(j['included']).map(map))
+          IncludedEffect(
+            itemId: _strOrNull(raw['itemId']),
+            adjustmentId: _str(raw['adjustmentId']),
+            workDate: _str(raw['workDate']),
+            at: _time(raw['at']),
+            reason: _str(raw['reason']),
+            decidedByName: _str(raw['decidedByName']),
+          ),
+      ],
+      disregarded: [
+        for (final raw in _list(j['disregarded']).map(map))
+          DisregardedEffect(punchId: _str(raw['punchId']), workDate: _str(raw['workDate']), reason: _str(raw['reason']), decidedByName: _str(raw['decidedByName'])),
+      ],
+    );
+  }
+
+  @override
+  Future<void> rejectAndCorrect(String tenantId, String adjustmentId, {required String note, required List<AdjustmentItemInput> items}) async {
+    final h = await _headers(tenantId, write: true);
+    final body = jsonEncode({'note': note, 'items': [for (final i in items) i.toJson()]});
+    final r = await _send(() => _client.post(_u('/v1/attendance-adjustments/$adjustmentId/reject-and-correct'), headers: h, body: body));
+    if (r.statusCode != 200) throw _error(r);
+  }
+
+  static int _int(Object? v) => v is int ? v : _bad();
+
+  @override
+  Future<OvertimeQueue> overtime(String tenantId, String companyId) async {
+    final h = await _headers(tenantId);
+    final r = await _send(() => _client.get(_u('/v1/companies/$companyId/hour-bank/overtime'), headers: h));
+    if (r.statusCode != 200) throw _error(r);
+    final j = _json(r);
+    final canDecide = j['canDecide'] == true;
+    return OvertimeQueue(asOf: _str(j['asOf']), items: [
+      for (final raw in _list(j['items']))
+        if (raw is Map)
+          OvertimeItem(
+            companyId: companyId,
+            employmentLinkId: _str(raw['employmentLinkId']),
+            personName: _str(raw['personName']),
+            date: _str(raw['date']),
+            plannedMin: _int(raw['plannedMin']),
+            workedMin: _int(raw['workedMin']),
+            pendingMin: _int(raw['pendingMin']),
+            approvedMin: _int(raw['approvedMin']),
+            rejectedMin: _int(raw['rejectedMin']),
+            decidedBefore: raw['decision'] != null,
+            canDecide: canDecide && raw['canDecide'] == true,
+            viewerCanDecide: canDecide,
+            expiresOn: _strOrNull(raw['expiresOn']),
+            asOf: _str(j['asOf']),
+          )
+        else
+          _bad(),
+    ]);
+  }
+
+  @override
+  Future<void> decideOvertime(String tenantId, OvertimeItem item, {required bool approve, int? minutes, String? reason}) async {
+    final h = await _headers(tenantId, write: true);
+    final body = jsonEncode({
+      'items': [
+        {
+          'employmentLinkId': item.employmentLinkId,
+          'date': item.date,
+          'decision': approve ? 'approved' : 'rejected',
+          if (approve) 'approvedMinutes': ?minutes,
+          'reason': ?reason,
+        }
+      ],
+    });
+    final r = await _send(() => _client.post(_u('/v1/companies/${item.companyId}/hour-bank/overtime/decisions'), headers: h, body: body));
+    if (r.statusCode != 200) throw _error(r);
+  }
+
+  @override
+  Future<void> undoOvertime(String tenantId, OvertimeItem item) async {
+    final h = await _headers(tenantId, write: true);
+    final r = await _send(() => _client.delete(
+        _u('/v1/companies/${item.companyId}/hour-bank/overtime/decisions/${item.employmentLinkId}/${item.date}'),
+        headers: h));
+    if (r.statusCode != 204 && r.statusCode != 200) throw _error(r);
   }
 }

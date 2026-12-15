@@ -27,7 +27,7 @@ enum AppMode { ponto, management }
 /// Em ambos, detecções, áreas e solicitações continuam SIMULADAS (o backend
 /// ainda não tem essas rotas) e a tela avisa isso no modo real.
 class AppServices extends ChangeNotifier {
-  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl, this.openUrl, LocalPreferences? preferences, ({GeofenceDevice device, PresenceGateway gateway})? presence, ManagementGateway? management, ({BiometricKey key, DeviceKeyGateway gateway})? deviceKey})
+  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl, this.openUrl, this.openAuthenticator, LocalPreferences? preferences, ({GeofenceDevice device, PresenceGateway gateway})? presence, ManagementGateway? management, ({BiometricKey key, DeviceKeyGateway gateway})? deviceKey})
       : _now = now,
         _prefs = preferences ?? MemoryPreferences(),
         records = auth != null ? records : null,
@@ -57,7 +57,20 @@ class AppServices extends ChangeNotifier {
   bool get canManage => realMode && management != null && (_membership?.canManage ?? false);
 
   /// A Gestão exige verificação em duas etapas na conta.
-  bool get managementLocked => !(_user?.twoFactorEnabled ?? false);
+  bool get managementLocked => !twoFactorOn;
+
+  /// Verificação em duas etapas ligada na conta.
+  bool get twoFactorOn => _user?.twoFactorEnabled ?? false;
+
+  /// Liga a verificação pelo app; null na demonstração.
+  TwoFactorGateway? get twoFactorSetup => switch (auth) {
+        final TwoFactorGateway g => g,
+        _ => null,
+      };
+
+  /// Abre a chave (otpauth://) no app autenticador do celular. Sem um app
+  /// autenticador (ou sem o canal nativo) devolve false.
+  final Future<bool> Function(Uri uri)? openAuthenticator;
 
   AppMode _mode = AppMode.ponto;
 
@@ -90,7 +103,10 @@ class AppServices extends ChangeNotifier {
   Uri get portal => portalUrl ?? defaultPortalUrl;
 
   /// Endereço de uma página do portal.
-  Uri portalPage(String path) => portal.replace(path: '${portal.path}$path');
+  Uri portalPage(String path) {
+    final p = Uri.parse(path);
+    return portal.replace(path: '${portal.path}${p.path}', query: p.hasQuery ? p.query : null);
+  }
 
   /// Abre uma página do portal; false quando não deu (a tela copia o link).
   Future<bool> openPortal(String path) async {

@@ -1,4 +1,6 @@
 import '../records/history_model.dart' show clockSp, civilSp;
+import '../records/records_models.dart' show AdjustmentItemInput, AttendanceEffects;
+import 'overtime_models.dart';
 
 /// Gestão no app (dono, administrador, RH e gestor): decidir pedidos de ajuste
 /// pelo celular. O que cada pessoa pode fazer vem do SERVIDOR (`canDecide`);
@@ -88,11 +90,15 @@ class ManagedAdjustment {
 
 /// Batida original do dia (só leitura).
 class ManagedPunch {
-  const ManagedPunch({required this.id, required this.recordedAt, required this.workDate, required this.confirmed});
+  const ManagedPunch({required this.id, required this.recordedAt, required this.workDate, required this.confirmed, this.notThePerson = false});
   final String id;
   final DateTime recordedAt;
   final String workDate;
   final bool confirmed;
+
+  /// O RH conferiu e disse que não é a pessoa: não conta.
+  final bool notThePerson;
+  bool get counts => confirmed && !notThePerson;
 }
 
 enum PresenceMove { enter, exit }
@@ -182,6 +188,10 @@ enum ManagementFailure {
   selfDecision('Quem abriu a solicitação não pode decidir. Peça para outra pessoa do RH ou da gestão.'),
   ownPunch('Você não pode decidir sobre o seu próprio ponto.'),
   noteRequired('Informe o motivo da recusa (pelo menos 5 caracteres).'),
+  companyInactive('Esta empresa está inativa: não dá para corrigir o ponto dela.'),
+  timesRejected('O servidor não aceitou estes horários. Confira as batidas do dia e tente de novo.'),
+  overtimeChanged('Esta hora a mais mudou ou já foi decidida por outra pessoa. A lista foi atualizada.'),
+  overtimeMinutes('O tempo informado não vale para este dia. Confira e tente de novo.'),
   server('Não foi possível concluir agora. Tente de novo em instantes.');
 
   const ManagementFailure(this.message);
@@ -212,4 +222,19 @@ abstract interface class ManagementGateway {
   /// null = sem permissão para a chegada ao local (gestor) ou indisponível.
   Future<PresenceOfDay?> presence(String tenantId, ManagedAdjustment a);
   Future<void> decide(String tenantId, String adjustmentId, {required bool approve, String? note});
+
+  /// O que os ajustes já aprovados mudaram nas batidas de [a] neste dia.
+  Future<AttendanceEffects> effects(String tenantId, ManagedAdjustment a);
+
+  /// Recusa o pedido e aplica a correção certa, numa operação só.
+  Future<void> rejectAndCorrect(String tenantId, String adjustmentId, {required String note, required List<AdjustmentItemInput> items});
+
+  /// Hora a mais esperando decisão na empresa.
+  Future<OvertimeQueue> overtime(String tenantId, String companyId);
+
+  /// Aprova (tudo, ou [minutes] do que está pendente) ou recusa um dia.
+  Future<void> decideOvertime(String tenantId, OvertimeItem item, {required bool approve, int? minutes, String? reason});
+
+  /// Desfaz a decisão do dia: ele volta à fila.
+  Future<void> undoOvertime(String tenantId, OvertimeItem item);
 }

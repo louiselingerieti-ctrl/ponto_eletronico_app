@@ -152,11 +152,21 @@ class MainActivity : FlutterActivity() {
         // navegador do celular. Só https; sem navegador → false (o app copia o link).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BROWSER_CHANNEL)
             .setMethodCallHandler { call, result ->
-                if (call.method != "open") return@setMethodCallHandler result.notImplemented()
                 val uri = Uri.parse(call.argument<String>("url") ?: "")
-                if (uri.scheme != "https" || uri.host.isNullOrEmpty()) return@setMethodCallHandler result.success(false)
+                val intent = when (call.method) {
+                    "open" -> {
+                        if (uri.scheme != "https" || uri.host.isNullOrEmpty()) return@setMethodCallHandler result.success(false)
+                        Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+                    }
+                    // Chave da verificação em duas etapas, no app autenticador.
+                    "openAuthenticator" -> {
+                        if (uri.scheme != "otpauth" || uri.host != "totp") return@setMethodCallHandler result.success(false)
+                        Intent(Intent.ACTION_VIEW, uri)
+                    }
+                    else -> return@setMethodCallHandler result.notImplemented()
+                }
                 try {
-                    startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                    startActivity(intent)
                     result.success(true)
                 } catch (e: android.content.ActivityNotFoundException) {
                     result.success(false)

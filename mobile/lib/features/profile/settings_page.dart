@@ -12,6 +12,7 @@ import '../presence/presence_card.dart';
 import '../session/device_login.dart';
 import '../session/device_login_widgets.dart';
 import '../session/forgot_password_page.dart';
+import '../session/two_factor_setup_page.dart';
 import 'alarm_settings.dart';
 import 'email_alerts_page.dart';
 import 'profile_page.dart';
@@ -27,8 +28,8 @@ class SettingsPage extends StatelessWidget {
     return s.realMode ? _real(context, s) : _demo(context, s);
   }
 
-  /// Senha e verificação em duas etapas são trocadas no portal (o app abre
-  /// a página no navegador); "Esqueci minha senha" manda o link por e-mail
+  /// A senha é trocada no portal (o app abre a página no navegador); a
+  /// verificação em duas etapas liga aqui e desliga no portal; "Esqueci minha senha" manda o link por e-mail
   /// pelo próprio app.
   Widget _real(BuildContext context, AppServices s) {
     void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
@@ -57,9 +58,11 @@ class SettingsPage extends StatelessWidget {
           key: const ValueKey('profile-two-factor'),
           icon: Lucide.shieldCheck,
           title: 'Verificação em duas etapas',
-          subtitle: 'Abre o portal em Minha conta: ligue ou desligue o código do app autenticador',
-          external: true,
-          onTap: () => openPortalPage(context, '/conta'),
+          subtitle: s.twoFactorOn
+              ? 'Ligada. Para desligar, abre o portal em Minha conta'
+              : 'Desligada. Ligue aqui o código do app autenticador',
+          external: s.twoFactorOn,
+          onTap: () => s.twoFactorOn ? openPortalPage(context, '/conta') : TwoFactorSetupPage.open(context),
         ),
       ]),
       const MenuLabel('Avisos'),

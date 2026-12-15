@@ -14,8 +14,18 @@ class PortalBrowser {
 
   static Future<bool> _open(Uri url) async {
     if (url.scheme != 'https' || url.host.isEmpty) return false;
+    return _invoke('open', url);
+  }
+
+  /// Chave da verificação em duas etapas no app autenticador do celular.
+  static Future<bool> openAuthenticator(Uri uri) async {
+    if (uri.scheme != 'otpauth' || uri.host != 'totp') return false;
+    return _invoke('openAuthenticator', uri);
+  }
+
+  static Future<bool> _invoke(String method, Uri url) async {
     try {
-      return await _channel.invokeMethod<bool>('open', {'url': url.toString()}) ?? false;
+      return await _channel.invokeMethod<bool>(method, {'url': url.toString()}) ?? false;
     } on MissingPluginException {
       return false;
     } on PlatformException {
