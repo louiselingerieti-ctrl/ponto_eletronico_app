@@ -46,6 +46,21 @@ class _Gateway implements PunchGateway {
 void main() {
   final at1805 = DateTime.utc(2026, 11, 11, 21, 5);
 
+  late _Gateway gateway;
+  late FakeReminders reminders;
+  late MemoryPreferences prefs;
+  late DateTime now;
+  PunchController build() => PunchController(
+        PunchDeps(gateway: gateway, location: FakeLocation(), camera: FakeCamera(), reminders: reminders, now: () => now),
+        preferences: prefs,
+      );
+  setUp(() {
+    gateway = _Gateway()..next = _att(at1805.subtract(const Duration(minutes: 1)));
+    reminders = FakeReminders()..on = true;
+    prefs = MemoryPreferences();
+    now = at1805.subtract(const Duration(minutes: 1));
+  });
+
   group('horários', () {
     test('as quatro próximas meias horas, com folga de 10 min', () {
       List<String> at(int h, int m) => [for (final o in stayOptions(DateTime.utc(2026, 11, 11, h, m))) stayClock(o)];
@@ -65,20 +80,6 @@ void main() {
   });
 
   group('lembrete', () {
-    late _Gateway gateway;
-    late FakeReminders reminders;
-    late MemoryPreferences prefs;
-    late DateTime now;
-    PunchController build() => PunchController(
-          PunchDeps(gateway: gateway, location: FakeLocation(), camera: FakeCamera(), reminders: reminders, now: () => now),
-          preferences: prefs,
-        );
-    setUp(() {
-      gateway = _Gateway()..next = _att(at1805.subtract(const Duration(minutes: 1)));
-      reminders = FakeReminders()..on = true;
-      prefs = MemoryPreferences();
-      now = at1805.subtract(const Duration(minutes: 1));
-    });
     AlarmScreenData ask() => AlarmScreenData.fromReminder(reminders.scheduled.firstWhere((r) => r.stage == ReminderStage.ask));
     List<String> today() => [for (final r in reminders.scheduled.where((r) => r.date == '2026-11-11')) '${r.stay == null ? r.stage.name : 'fica'} ${r.time}'];
 
@@ -200,6 +201,80 @@ void main() {
       await c.load('t');
       await c.remindersSettled;
       expect(today(), ['ask 18:05', 'late 18:10']);
+    });
+  });
+
+  group('mensagem do início (segunda chance do alarme)', () {
+    DateTime civil(int h, int m) => DateTime.utc(2026, 11, 11, h, m);
+    DateTime utc(int h, int m) => DateTime.utc(2026, 11, 11, h + 3, m);
+    List<PendingExit> at(DateTime now, {List<PunchRecord>? punches, List<DayPlan>? days, List<StayPlan> stays = const [], bool canPunch = true}) =>
+        pendingExits(_att(now, punches: punches, days: days, canPunch: canPunch), stays, now);
+
+    test('aparece 5 min depois da saída prevista e some 12 h depois', () {
+      expect(at(civil(18, 4)), isEmpty);
+      final e = at(civil(18, 5)).single;
+      expect([e.alarm.title, e.alarm.subtitle], ['Vai ficar até mais tarde?', 'Sua saída era às 18:00 e ainda não foi batida']);
+      expect([e.stay, e.waiting], [null, false]);
+      expect(at(civil(18, 5).add(const Duration(hours: 12))), isEmpty);
+    });
+
+    test('usa o mesmo aviso do alarme: responder por ela cancela os alarmes da saída', () {
+      final alarm = AlarmScreenData.fromReminder(buildReminders(_att(civil(18, 4)), nowDate: '2026-11-11', nowTime: '18:04').firstWhere((r) => r.stage == ReminderStage.ask));
+      final card = at(civil(18, 6)).single.alarm;
+      expect([card.id, card.baseId, card.exit!.at], [alarm.id, alarm.baseId, alarm.exit!.at]);
+    });
+
+    test('não pergunta a quem não bateu hoje, já bateu a saída ou não pode bater', () {
+      expect(at(civil(18, 10), punches: const []), isEmpty);
+      expect(at(civil(18, 10), punches: [_p('a', utc(8, 0)), _p('b', utc(18, 2), PunchKind.exit)]), isEmpty);
+      expect(at(civil(18, 10), canPunch: false), isEmpty);
+    });
+
+    test('férias, afastamento e feriado: só pergunta a quem está trabalhando', () {
+      const days = [DayPlan(date: '2026-11-11', kind: DayKind.work, startsAt: '08:00', endsAt: '18:00', notExpected: true)];
+      expect(at(civil(18, 10), punches: const [], days: days), isEmpty);
+      expect(at(civil(18, 10), days: days), hasLength(1));
+      expect(at(civil(18, 10), days: days, punches: [_p('a', utc(8, 0)), _p('b', utc(12, 0), PunchKind.exit)]), isEmpty);
+    });
+
+    test('escala sem horário de almoço: bateu almoço e volta, a saída continua pendente (mensagem e alarme)', () {
+      final punches = [_p('a', utc(8, 0)), _p('b', utc(12, 0), PunchKind.exit), _p('c', utc(13, 0))];
+      expect(at(civil(18, 10), punches: punches), hasLength(1));
+      final r = buildReminders(_att(civil(13, 1), punches: punches), nowDate: '2026-11-11', nowTime: '13:01');
+      expect([for (final x in r.where((x) => x.date == '2026-11-11')) '${x.mark.name}/${x.stage.name}'], ['exit/before', 'exit/onTime', 'exit/ask', 'exit/late']);
+    });
+
+    test('com avisos desligados: a resposta vale, espera a hora e volta a perguntar', () async {
+      reminders.on = false;
+      reminders.failStay = true;
+      now = at1805;
+      gateway.next = _att(now);
+      final c = build();
+      await c.load('t');
+      await c.remindersSettled;
+      expect(reminders.scheduled, isEmpty);
+      expect(await c.stayUntil(c.openExits.single.alarm, until: civil(19, 0), reason: StayReason.closing), isTrue);
+      expect([c.openExits.single.waiting, c.openExits.single.stay!.reasonText], [true, 'Fechamento']);
+      now = at1805.add(const Duration(hours: 1));
+      expect(c.openExits.single.waiting, isFalse);
+
+      // Reabriu o app: a resposta guardada já vem com a jornada.
+      gateway.next = _att(now);
+      final reopened = build();
+      await reopened.load('t');
+      expect(reopened.openExits.single.stay!.until, civil(19, 0));
+    });
+
+    test('voltou para o app: confere se a saída já foi batida no tablet', () async {
+      now = at1805;
+      gateway.next = _att(now);
+      final c = build();
+      await c.load('t');
+      expect(c.openExits, hasLength(1));
+      now = now.add(const Duration(minutes: 3));
+      gateway.next = _att(now, punches: [_p('a', utc(8, 0)), _p('b', utc(18, 6), PunchKind.exit)]);
+      await c.recheckExits();
+      expect(c.openExits, isEmpty);
     });
   });
 

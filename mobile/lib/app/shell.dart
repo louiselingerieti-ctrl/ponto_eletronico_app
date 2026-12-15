@@ -72,6 +72,10 @@ class AppShellState extends State<AppShell> {
 
   void _openRegisterIfAsked() {
     if (!mounted) return;
+    if (_punch?.takeOpenHome() == true) {
+      _keys[AppTab.home]!.currentState?.popUntil((r) => r.isFirst);
+      _go(AppTab.home, tapped: true);
+    }
     if (_punch?.takeOpenRegister() != true) return;
     _keys[AppTab.register]!.currentState?.popUntil((r) => r.isFirst);
     _go(AppTab.register, tapped: true);

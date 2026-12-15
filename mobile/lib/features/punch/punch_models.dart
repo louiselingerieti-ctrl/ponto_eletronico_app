@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show immutable;
 
+import 'punch_roles.dart';
 import 'stay_later.dart';
 
 /// Ponto REAL pelo app. Na tela (+ Registrar) a ordem é: validar a
@@ -562,6 +563,10 @@ abstract interface class PunchReminders {
   /// Para o alarme e agenda de novo para daqui a [snoozeFor].
   Future<void> snoozeAlarm(AlarmScreenData alarm);
 
+  /// [handler] é chamado quando a pessoa toca no aviso parado da saída: o
+  /// app abre no início, onde a mensagem espera a resposta.
+  void onOpenHome(void Function() handler);
+
   /// [handler] é chamado quando a pessoa toca em "Vou ficar" na notificação.
   void onStay(void Function(AlarmScreenData alarm) handler);
 
@@ -632,9 +637,79 @@ bool stayIsOver(StayPlan p, Attendance a, DateTime now) {
   final done = link.punchesToday.where((x) => x.confirmed).toList();
   if (done.any((x) => x.recordedAt.isAfter(p.createdAt))) return true;
   final day = link.days.where((d) => d.date == p.exit.workDate).firstOrNull;
-  final marks = day == null ? 0 : plannedMarks(day).length;
-  return p.exit.workDate == a.today && marks > 0 && done.length >= marks;
+  return p.exit.workDate == a.today && day != null && !exitOpen(link, day);
 }
+
+/// A saída do expediente de HOJE ainda falta? Olha a ÚLTIMA batida, e não só
+/// a quantidade: na escala sem horário de almoço, quem bateu entrada, almoço
+/// e volta já tem mais batidas que marcações previstas e segue trabalhando.
+bool exitOpen(LinkAttendance link, DayPlan today) {
+  final done = link.punchesToday.where((p) => p.confirmed).toList()..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
+  if (done.isEmpty || done.last.kind == PunchKind.entry) return true;
+  return dayRoles([for (final p in done) (at: p.recordedAt, kind: p.kind)], plan: today).last.isBreakOut;
+}
+
+/// Depois de quanto tempo da saída prevista a mensagem do início pergunta.
+const _askAfter = Duration(minutes: 5);
+
+/// Saída pendente, para a mensagem do início do app. Não depende de o alarme
+/// ter tocado nem de permissão nenhuma.
+@immutable
+class PendingExit {
+  const PendingExit({required this.alarm, required this.companyName, required this.stay, required this.waiting});
+
+  /// O mesmo conteúdo do alarme da pergunta (abre a tela da escolha).
+  final AlarmScreenData alarm;
+  final String companyName;
+
+  /// O que a pessoa já respondeu, se respondeu.
+  final StayPlan? stay;
+
+  /// Ainda não chegou a hora que a pessoa escolheu: só informa.
+  final bool waiting;
+}
+
+/// As saídas pendentes agora ([now] na hora civil da operação): passou 5 min
+/// da saída prevista sem bater, ou a pessoa disse que ficaria. Quem não bateu
+/// nenhum ponto hoje não é perguntado.
+List<PendingExit> pendingExits(Attendance a, List<StayPlan> stays, DateTime now) {
+  final out = <PendingExit>[];
+  for (final (li, link) in a.links.indexed) {
+    if (!link.canPunch) continue;
+    final stay = stays.where((p) => p.exit.linkId == link.employmentLinkId && !stayIsOver(p, a, now)).firstOrNull;
+    if (stay != null) {
+      final alarm = AlarmScreenData.fromReminder(_stayReminder(_stayIds + li * 10, stay));
+      out.add(PendingExit(alarm: alarm, companyName: link.companyName, stay: stay, waiting: stay.until.isAfter(now)));
+      continue;
+    }
+    final done = link.punchesToday.where((p) => p.confirmed).length;
+    if (done == 0) continue;
+    for (final (di, day) in link.days.indexed) {
+      if (day.date != a.today || !exitOpen(link, day)) continue;
+      // Férias, afastamento e feriado: só pergunta a quem está trabalhando.
+      if (day.notExpected && done.isEven) continue;
+      final marks = plannedMarks(day);
+      if (marks.isEmpty) continue;
+      final at = marks.last.$2;
+      if (now.isBefore(at.add(_askAfter)) || now.difference(at) > stayForgottenAfter) continue;
+      final ask = PunchReminder(
+        id: _markBaseId(li, di, marks.length - 1) + ReminderStage.ask.index,
+        date: _dateOf(now),
+        time: _timeOf(now),
+        markTime: _timeOf(at),
+        mark: PunchMark.exit,
+        stage: ReminderStage.ask,
+        companyName: link.companyName,
+        exit: ExitInfo(linkId: link.employmentLinkId, workDate: day.date, at: at, timeZone: a.timeZone),
+      );
+      out.add(PendingExit(alarm: AlarmScreenData.fromReminder(ask), companyName: link.companyName, stay: null, waiting: false));
+    }
+  }
+  return out;
+}
+
+/// Começo da faixa de ids dos avisos de uma marcação.
+int _markBaseId(int link, int day, int mark) => 1000 + link * 10000 + day * 100 + mark * 4;
 
 /// Avisos dos próximos dias: para cada marcação prevista, 5 min antes, na
 /// hora e 10 min depois; na saída do expediente, também 5 min depois
@@ -656,8 +731,8 @@ List<PunchReminder> buildReminders(Attendance a, {required String nowDate, requi
     for (final (di, day) in link.days.indexed) {
       if (day.notExpected && !(day.date == a.today && doneToday.isOdd)) continue;
       for (final (mi, (mark, at)) in plannedMarks(day).indexed) {
-        if (day.date == a.today && mi < doneToday) continue;
         final isExit = mark == PunchMark.exit;
+        if (day.date == a.today && (isExit ? !exitOpen(link, day) : mi < doneToday)) continue;
         if (isExit && stay?.exit.workDate == day.date) continue;
         final exit = isExit ? ExitInfo(linkId: link.employmentLinkId, workDate: day.date, at: at, timeZone: a.timeZone) : null;
         for (final stage in ReminderStage.values) {
@@ -667,7 +742,7 @@ List<PunchReminder> buildReminders(Attendance a, {required String nowDate, requi
           out.add((
             when,
             PunchReminder(
-              id: 1000 + li * 10000 + di * 100 + mi * 4 + stage.index,
+              id: _markBaseId(li, di, mi) + stage.index,
               date: _dateOf(when),
               time: _timeOf(when),
               markTime: _timeOf(at),

@@ -32,6 +32,10 @@ class PunchController extends ChangeNotifier {
     _d.reminders.onTap(_reminderTapped);
     _d.reminders.onAlarm(_alarmRang);
     _d.reminders.onStay((a) => unawaited(alarmStay(a)));
+    _d.reminders.onOpenHome(() {
+      _openHome = true;
+      notifyListeners();
+    });
   }
   final PunchDeps _d;
   final LocalPreferences _prefs;
@@ -111,6 +115,38 @@ class PunchController extends ChangeNotifier {
   // ------------------------------------------------ "Vou ficar até mais tarde"
 
   static const _stayKey = 'cdf.stayLater';
+
+  bool _openHome = false;
+
+  /// Consome o pedido de abrir o início (toque no aviso parado da saída).
+  bool takeOpenHome() {
+    final v = _openHome;
+    _openHome = false;
+    return v;
+  }
+
+  /// O que está guardado no aparelho, já lido (para as telas).
+  List<StayPlan> _stayPlans = const [];
+
+  /// Saídas pendentes agora: a mensagem do início, que não depende do alarme.
+  List<PendingExit> get openExits {
+    final a = _attendance;
+    return a == null ? const [] : pendingExits(a, _stayPlans, civilNow());
+  }
+
+  /// A pessoa respondeu pela mensagem do início: abre a tela da escolha.
+  void askStay(PendingExit e) {
+    _stay = e.alarm;
+    notifyListeners();
+  }
+
+  /// O app voltou para a frente com uma saída pendente: confere se ela não
+  /// foi batida no tablet enquanto isso.
+  Future<void> recheckExits() async {
+    final at = _loadedAt;
+    if (openExits.isEmpty || (at != null && _d.now().difference(at) < const Duration(minutes: 1))) return;
+    await refresh();
+  }
   AlarmScreenData? _stay;
 
   /// "Vou ficar até mais tarde": para de tocar, pede para desbloquear e abre a
@@ -151,7 +187,10 @@ class PunchController extends ChangeNotifier {
     }
   }
 
-  Future<void> _saveStays(List<StayPlan> l) => _prefs.write(_stayKey, l.isEmpty ? null : StayPlan.encodeAll(l));
+  Future<void> _saveStays(List<StayPlan> l) async {
+    await _prefs.write(_stayKey, l.isEmpty ? null : StayPlan.encodeAll(l));
+    _stayPlans = l;
+  }
 
   /// O que a pessoa já tinha respondido para esta saída (para mudar).
   Future<StayPlan?> stayFor(ExitInfo exit) async =>
@@ -167,7 +206,13 @@ class PunchController extends ChangeNotifier {
       final plan = StayPlan(exit: exit, until: until, reason: reason, note: note.trim(), createdAt: _serverNow());
       try {
         await _saveStays([...before.where((p) => p.exit.linkId != exit.linkId), plan]);
-        await _d.reminders.scheduleStay(stayReminderFrom(a, plan), replaces: [for (var i = 0; i < 5; i++) a.baseId + i], timeZone: exit.timeZone);
+        try {
+          await _d.reminders.scheduleStay(stayReminderFrom(a, plan), replaces: [for (var i = 0; i < 5; i++) a.baseId + i], timeZone: exit.timeZone);
+        } catch (_) {
+          // Com os avisos desligados, o lembrete é a mensagem do início.
+          if (!remindersKnownOff) rethrow;
+        }
+        notifyListeners();
         return true;
       } catch (_) {
         try {
@@ -177,6 +222,9 @@ class PunchController extends ChangeNotifier {
       }
     });
   }
+
+  /// A pessoa está com os avisos desligados neste celular (já conferido).
+  bool get remindersKnownOff => _attendance != null && !_remindersOn;
 
   /// Um de cada vez: a jornada que termina de carregar enquanto a pessoa
   /// escolhe não pode apagar o lembrete recém-criado.
@@ -273,9 +321,11 @@ class PunchController extends ChangeNotifier {
     notifyListeners();
     // As permissões do aparelho são lidas enquanto o servidor responde.
     final flags = _readReminderFlags();
+    final stays = _readStays();
     try {
       final a = await _d.gateway.attendance(tenantId);
       await flags;
+      await stays;
       _attendance = a;
       _loadedAt = _d.now();
       unawaited(_rescheduleLater());
@@ -284,6 +334,16 @@ class PunchController extends ChangeNotifier {
     } finally {
       _loading = false;
       notifyListeners();
+    }
+  }
+
+  /// A resposta guardada ("fico até 19:00") entra junto com a jornada: a
+  /// mensagem do início não pergunta de novo enquanto os avisos são gravados.
+  Future<void> _readStays() async {
+    try {
+      _stayPlans = await _stays();
+    } catch (_) {
+      // Sem leitura: fica o que já se sabia.
     }
   }
 
@@ -343,16 +403,20 @@ class PunchController extends ChangeNotifier {
 
   Future<void> _rescheduleNow() async {
     final a = _attendance;
-    if (a == null || !_remindersOn) {
+    if (a == null) {
+      _scheduled = 0;
+      return;
+    }
+    final saved = await _stays();
+    // Chegou outra jornada (ou a pessoa saiu): quem trocou já pôs o seu na fila.
+    if (!identical(a, _attendance)) return;
+    final stays = _stayPlans = [for (final p in saved) if (!stayIsOver(p, a, civilNow())) p];
+    if (!_remindersOn) {
       _scheduled = 0;
       return;
     }
     // Compara com o relógio do SERVIDOR, no fuso da operação: "hoje" vem dele.
     final t = a.serverTime;
-    final saved = await _stays();
-    // Chegou outra jornada (ou a pessoa saiu): quem trocou já pôs o seu na fila.
-    if (!identical(a, _attendance)) return;
-    final stays = [for (final p in saved) if (!stayIsOver(p, a, civilNow())) p];
     final reminders = buildReminders(a, nowDate: a.today, nowTime: _localTimeOf(t, a), stays: stays);
     _scheduled = reminders.length; // a tela já mostra o total enquanto o Android grava
     try {
@@ -550,6 +614,8 @@ class PunchController extends ChangeNotifier {
     _scheduled = 0;
     _openRegister = false;
     _stay = null;
+    _stayPlans = const [];
+    _openHome = false;
     _loadedAt = null;
     notifyListeners();
     await _inOrder(() async {

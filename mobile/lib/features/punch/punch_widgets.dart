@@ -152,6 +152,10 @@ class _RemindersRow extends StatelessWidget {
           const Note('Sem a permissão de alarmes, o aviso pode atrasar alguns minutos.'),
           TextAction('Permitir alarmes na hora certa', onPressed: controller.enableOnTime),
         ],
+        if (!controller.alarmFullScreen) ...[
+          const Note('Sem a permissão de tela cheia, o alarme aparece só como uma faixa no alto da tela.'),
+          TextAction('Permitir alarme em tela cheia', onPressed: controller.enableFullScreen),
+        ],
       ]);
     }
     return Surface(

@@ -206,6 +206,11 @@ class _StayPageState extends State<StayPage> {
               _Fact(Lucide.messageSquare, 'Motivo', reason),
             ]),
           ),
+          if (widget.controller.remindersKnownOff)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: StatusBadge('Os avisos estão desativados neste celular: o lembrete aparece só dentro do app, no início.', tone: BadgeTone.pending, icon: Lucide.circleAlert),
+            ),
           Text('Até lá, este alarme não toca. Se sair antes, é só bater o ponto normalmente e o lembrete é cancelado.', style: cdfText(14, color: c.sub, height: 1.5)),
         ]),
       ),
