@@ -92,7 +92,7 @@ class _TwoFactorStepState extends State<TwoFactorStep> {
       TextAction(_totp ? 'Usar um código de reserva' : 'Usar o código do app',
             onPressed: busy ? null : () => s.useBackupCode(_totp)),
       TextAction('Voltar e entrar com outra conta', onPressed: busy ? null : s.cancelTwoFactor),
-      const Note('Para desligar a verificação em duas etapas, use o portal, em Minha conta.'),
+      const Note('Perdeu o celular e os códigos de reserva? Procure o RH para liberar o seu acesso.'),
     ]);
   }
 }
