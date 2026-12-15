@@ -12,6 +12,7 @@ import 'integration/backend/backend_punch_gateway.dart';
 import 'integration/backend/backend_presence_gateway.dart';
 import 'integration/backend/backend_records_gateway.dart';
 import 'integration/backend/session_store.dart';
+import 'integration/device/android_biometric_key.dart';
 import 'integration/device/android_geofence_device.dart';
 import 'integration/device/portal_browser.dart';
 import 'integration/device/camera_selfie.dart';
@@ -39,8 +40,11 @@ void main() {
   final base = BackendConfig.baseUrl;
   final googleClientId = BackendConfig.googleServerClientId;
   final store = SecureSessionStore();
+  final auth = base == null ? null : BackendAuthGateway(baseUrl: base, store: store);
   final services = AppServices(
-    auth: base == null ? null : BackendAuthGateway(baseUrl: base, store: store),
+    auth: auth,
+    // Entrar com a digital: a chave fica no Android Keystore.
+    deviceKey: auth == null ? null : (key: const AndroidBiometricKey(), gateway: auth),
     punch: base == null
         ? null
         : PunchDeps(

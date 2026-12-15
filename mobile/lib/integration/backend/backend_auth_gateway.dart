@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../../features/session/device_login.dart';
 import '../../features/session/session_models.dart';
 import 'session_store.dart';
 
@@ -27,7 +28,7 @@ import 'session_store.dart';
 ///   A solução definitiva é token para o app (D-AUTH-1).
 ///
 /// Nunca registra (log) senha, cookie ou corpo de resposta.
-class BackendAuthGateway implements AuthGateway {
+class BackendAuthGateway implements AuthGateway, DeviceKeyGateway {
   BackendAuthGateway({
     required Uri baseUrl,
     required SessionStore store,
@@ -231,6 +232,92 @@ class BackendAuthGateway implements AuthGateway {
       default:
         throw const AuthException(AuthFailure.server);
     }
+  }
+
+  // ---- Entrar com a digital (chave do aparelho) ----
+  // Contrato coberto no backend por test/integration/device-key.int-spec.ts.
+  // Com cookie vai o `Origin` da API; o login vai sem os dois, como por senha.
+
+  Future<http.Response> _postDeviceKey(String path, Map<String, Object?> body, {String? cookie}) async {
+    try {
+      return await _client
+          .post(
+            _u('/v1/auth/$path'),
+            headers: {
+              'content-type': 'application/json',
+              'accept': 'application/json',
+              if (cookie != null) ...{'cookie': cookie, 'origin': _origin},
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(timeout);
+    } on TimeoutException {
+      throw const AuthException(AuthFailure.network);
+    } on http.ClientException {
+      throw const AuthException(AuthFailure.network);
+    }
+  }
+
+  static AuthException _deviceKeyFailure(http.Response r) => AuthException(switch (_errorCode(r)) {
+        'device_key_invalid' => AuthFailure.deviceKeyInvalid,
+        'device_key_challenge_expired' => AuthFailure.deviceKeyChallengeExpired,
+        'device_key_password_required' => AuthFailure.deviceKeyPasswordRequired,
+        'device_key_wrong_password' => AuthFailure.deviceKeyWrongPassword,
+        'account_inactive' => AuthFailure.accountInactive,
+        _ => r.statusCode == 429 ? AuthFailure.rateLimited : AuthFailure.deviceKeyUnavailable,
+      });
+
+  @override
+  Future<String> registerDeviceKey(
+      {required String publicKey, required String signature, required String deviceName, String? password}) async {
+    final cookie = await _store.read();
+    if (cookie == null) throw const AuthException(AuthFailure.sessionExpired);
+    final r = await _postDeviceKey(
+      'device-key/register',
+      {
+        'publicKey': publicKey,
+        'signature': signature,
+        'deviceName': deviceName,
+        'password': ?password,
+      },
+      cookie: cookie,
+    );
+    if (r.statusCode == 200) {
+      final id = _json(r)['deviceKeyId'];
+      if (id is! String) throw const AuthException(AuthFailure.server);
+      return id;
+    }
+    if (r.statusCode == 401 && _errorCode(r) != 'account_inactive') {
+      throw const AuthException(AuthFailure.sessionExpired);
+    }
+    throw _deviceKeyFailure(r);
+  }
+
+  @override
+  Future<void> revokeDeviceKey(String deviceKeyId) async {
+    final cookie = await _store.read();
+    if (cookie == null) return;
+    final r = await _postDeviceKey('device-key/revoke', {'deviceKeyId': deviceKeyId}, cookie: cookie);
+    if (r.statusCode != 200) throw _deviceKeyFailure(r);
+  }
+
+  @override
+  Future<String> deviceKeyChallenge(String deviceKeyId) async {
+    final r = await _postDeviceKey('device-key/challenge', {'deviceKeyId': deviceKeyId});
+    if (r.statusCode != 200) throw _deviceKeyFailure(r);
+    final challenge = _json(r)['challenge'];
+    if (challenge is! String) throw const AuthException(AuthFailure.server);
+    return challenge;
+  }
+
+  @override
+  Future<SessionUser> signInWithDeviceKey(
+      {required String deviceKeyId, required String challenge, required String signature}) async {
+    await _store.clear();
+    final r = await _postDeviceKey(
+        'sign-in/device-key', {'deviceKeyId': deviceKeyId, 'challenge': challenge, 'signature': signature});
+    if (r.statusCode != 200) throw _deviceKeyFailure(r);
+    return _openSession(r);
   }
 
   @override

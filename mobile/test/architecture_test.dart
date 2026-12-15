@@ -107,6 +107,8 @@ void main() {
       // Alarme do ponto por cima da tela bloqueada (Android 14+: a pessoa libera).
       'android.permission.USE_FULL_SCREEN_INTENT',
       'android.permission.CAMERA',
+      // Entrar com a digital (0.9.4): a janela é do Android; o app não recebe a digital.
+      'android.permission.USE_BIOMETRIC',
       // Atualização do app: o Android pergunta "Instalar?" (a pessoa confirma).
       'android.permission.REQUEST_INSTALL_PACKAGES',
     });
