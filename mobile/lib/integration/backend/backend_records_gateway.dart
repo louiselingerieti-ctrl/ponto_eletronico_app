@@ -278,6 +278,7 @@ class BackendRecordsGateway implements RecordsGateway {
 
   static HourBankLink _bankLink(Map<String, Object?> m) {
     final expiring = m['expiring'];
+    final payments = m['payments'];
     return HourBankLink(
       employmentLinkId: _str(m, 'employmentLinkId'),
       companyName: _str(m, 'companyName'),
@@ -290,6 +291,12 @@ class BackendRecordsGateway implements RecordsGateway {
       expiring: [
         if (expiring is List)
           for (final raw in expiring) BankExpiring(expiresOn: _str(_map(raw), 'expiresOn'), minutes: _int(_map(raw), 'minutes'))
+      ],
+      // Servidor sem o campo: nenhuma hora paga.
+      payments: [
+        if (payments is List)
+          for (final raw in payments.map(_map))
+            BankPayment(paidOn: _str(raw, 'paidOn'), minutes: _int(raw, 'minutes'), expiredMin: _int(raw, 'expiredMin'), bankMin: _int(raw, 'bankMin')),
       ],
     );
   }

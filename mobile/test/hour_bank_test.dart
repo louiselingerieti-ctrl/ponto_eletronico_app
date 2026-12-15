@@ -22,7 +22,7 @@ void main() {
         'absenceMin': ?absence,
       };
 
-  Map<String, Object?> link({bool configured = true, int balance = 200, int pending = 90, List<Map<String, Object?>>? days, List<Map<String, Object?>>? expiring, String id = FakeRecordsServer.link}) => {
+  Map<String, Object?> link({bool configured = true, int balance = 200, int pending = 90, List<Map<String, Object?>>? days, List<Map<String, Object?>>? expiring, List<Map<String, Object?>>? payments, String id = FakeRecordsServer.link}) => {
         'employmentLinkId': id,
         'companyName': 'Empresa Exemplo',
         'configured': configured,
@@ -31,6 +31,7 @@ void main() {
         'pendingMinutes': pending,
         'days': days ?? <Object>[],
         'expiring': ?expiring,
+        'payments': ?payments,
       };
 
   Future<RealApp> openBank(WidgetTester t, Map<String, Object?>? body, {(int, String)? fail}) async {
@@ -128,6 +129,23 @@ void main() {
     expect(find.byKey(const ValueKey('bank-expiring')), findsNothing, reason: 'servidor antigo, sem o campo: nada vencendo');
     expect(find.byKey(const ValueKey('bank-absences')), findsNothing);
     expect(find.text('Nenhum dia neste mês e no anterior.'), findsOneWidget);
+  });
+
+  testWidgets('horas pagas: da mais nova à mais antiga, com a origem; sem pagamento, a parte não aparece', (t) async {
+    Map<String, Object?> paid(String on, int expired, int bank) => {'paidOn': on, 'minutes': expired + bank, 'expiredMin': expired, 'bankMin': bank};
+    await openBank(t, link(payments: [paid('2026-10-05', 0, 45), paid('2026-11-10', 200, 100)]));
+    expect(find.text('Horas pagas'), findsOneWidget);
+    expect(find.text('5h00'), findsOneWidget);
+    expect(find.text('Paga'), findsNWidgets(2));
+    expect(find.text('3h20 que venceram e 1h40 do banco. O valor em reais fica no seu holerite.'), findsOneWidget);
+    expect(find.text('0h45 do banco. O valor em reais fica no seu holerite.'), findsOneWidget);
+    expect(t.getTopLeft(find.text('5h00')).dy, lessThan(t.getTopLeft(find.text('0h45')).dy));
+    expect(t.getTopLeft(find.text('Horas pagas')).dy, lessThan(t.getTopLeft(find.text('Dias que mexeram no banco')).dy));
+  });
+
+  testWidgets('servidor sem o campo payments: sem a parte "Horas pagas"', (t) async {
+    await openBank(t, link());
+    expect(find.text('Horas pagas'), findsNothing);
   });
 
   testWidgets('servidor sem absenceMin: o dia não vira falta', (t) async {
