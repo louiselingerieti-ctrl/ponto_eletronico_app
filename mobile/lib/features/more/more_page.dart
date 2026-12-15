@@ -79,43 +79,7 @@ class _MorePageState extends State<MorePage> {
     final bank = s.realMode && s.hasPonto;
     return PageBody(onRefresh: _refresh, children: [
       const PageIntro('Mais', 'Perfil, banco de horas, configurações e ajuda', spokenTitle: 'Tela Mais'),
-      // A pessoa: abre o Meu perfil.
-      Padding(
-        padding: const EdgeInsets.only(bottom: 20),
-        child: Material(
-          color: c.paper,
-          borderRadius: BorderRadius.circular(CdfSize.radiusSurface),
-          clipBehavior: Clip.antiAlias,
-          child: Semantics(
-            button: true,
-            label: 'Ver meu perfil: ${s.fullName}',
-            excludeSemantics: true,
-            child: InkWell(
-              key: const ValueKey('more-profile'),
-              onTap: () => _push(const ProfilePage()),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(children: [
-                  PersonAvatar(initials: s.initials, photo: s.photo?.bytes, size: 56),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(s.fullName, style: cdfText(17, weight: 750, color: c.ink)),
-                      if (place.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(place, style: cdfText(12, color: c.sub, height: 1.35)),
-                      ],
-                      const SizedBox(height: 4),
-                      Text('Ver meu perfil', style: cdfText(13, weight: 700, color: c.orangeStrong)),
-                    ]),
-                  ),
-                  Icon(Lucide.chevronRight, size: 20, color: c.sub),
-                ]),
-              ),
-            ),
-          ),
-        ),
-      ),
+      PersonCard(key: const ValueKey('more-profile'), place: place, onTap: () => _push(const ProfilePage())),
       if (bank || score != null) ...[
         const MenuLabel('Acompanhar'),
         MenuGroup(children: [
@@ -165,5 +129,55 @@ class _MorePageState extends State<MorePage> {
       ]),
       SecondaryButton('Sair da conta', top: 0, onPressed: () => confirmSignOut(context)),
     ]);
+  }
+}
+
+/// A pessoa no topo de Mais (do ponto e da Gestão): abre o Meu perfil.
+class PersonCard extends StatelessWidget {
+  const PersonCard({super.key, required this.place, required this.onTap});
+
+  /// Empresa e estabelecimento; vazio = não mostra.
+  final String place;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final c = context.cdf;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Material(
+        color: c.paper,
+        borderRadius: BorderRadius.circular(CdfSize.radiusSurface),
+        clipBehavior: Clip.antiAlias,
+        child: Semantics(
+          button: true,
+          label: 'Ver meu perfil: ${s.fullName}',
+          excludeSemantics: true,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(children: [
+                PersonAvatar(initials: s.initials, photo: s.photo?.bytes, size: 56),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(s.fullName, style: cdfText(17, weight: 750, color: c.ink)),
+                    if (place.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(place, style: cdfText(12, color: c.sub, height: 1.35)),
+                    ],
+                    const SizedBox(height: 4),
+                    Text('Ver meu perfil', style: cdfText(13, weight: 700, color: c.orangeStrong)),
+                  ]),
+                ),
+                Icon(Lucide.chevronRight, size: 20, color: c.sub),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

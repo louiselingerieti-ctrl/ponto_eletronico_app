@@ -57,6 +57,7 @@ void main() {
     records: base == null ? null : BackendRecordsGateway(baseUrl: base, store: store),
     portalUrl: BackendConfig.portalUrl,
     openUrl: PortalBrowser.open,
+    openAuthenticator: PortalBrowser.openAuthenticator,
     // Gestão (dono, administrador, RH, gestor): decidir pedidos de ajuste.
     management: base == null ? null : BackendManagementGateway(baseUrl: base, store: store),
     preferences: SecurePreferences(),

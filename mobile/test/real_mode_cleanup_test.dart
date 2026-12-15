@@ -54,7 +54,7 @@ void main() {
 
   testWidgets('Configurações: senha e 2FA abrem Minha conta no navegador', (t) async {
     final opened = <Uri>[];
-    await pumpRealApp(t, portalUrl: Uri.parse('https://portal.exemplo.test'), openUrl: (u) async {
+    await pumpRealApp(t, setup: (auth, _, _) => auth.reportTwoFactor = true, portalUrl: Uri.parse('https://portal.exemplo.test'), openUrl: (u) async {
       opened.add(u);
       return true;
     });

@@ -100,6 +100,8 @@ enum AuthFailure {
   twoFactorInvalidCode('Código inválido. Confira e tente de novo.'),
   twoFactorTooManyAttempts('Muitas tentativas com código errado. Entre de novo com e-mail e senha.'),
   twoFactorExpired('O tempo para digitar o código acabou. Entre de novo com e-mail e senha.'),
+  wrongPassword('Senha incorreta.'),
+  twoFactorSetupFailed('Não foi possível ligar a verificação agora. Nada foi alterado.'),
   currentPasswordWrong('A senha temporária não confere.'),
   weakPassword('A nova senha precisa ter de 12 a 128 caracteres.'),
   passwordChangeUnavailable(
@@ -190,6 +192,29 @@ abstract interface class GoogleIdTokenSource {
 
   /// Esquece a conta escolhida, para o seletor aparecer de novo na próxima vez.
   Future<void> signOut();
+}
+
+/// Ligar a verificação em duas etapas pelo app.
+abstract interface class TwoFactorGateway {
+  /// Confere a senha e gera a chave e os códigos de reserva. A verificação só
+  /// liga depois de [confirmTwoFactor].
+  Future<TwoFactorSetup> enableTwoFactor(String password);
+
+  /// Primeiro código do app autenticador: liga a verificação. O servidor
+  /// encerra todas as sessões e abre uma nova para este aparelho.
+  Future<void> confirmTwoFactor(String code);
+}
+
+/// Segredo da conta: fica só em memória, enquanto a tela está aberta.
+class TwoFactorSetup {
+  const TwoFactorSetup({required this.totpUri, required this.backupCodes});
+
+  /// otpauth://totp/… (abre no app autenticador).
+  final Uri totpUri;
+  final List<String> backupCodes;
+
+  /// A chave para digitar no app autenticador.
+  String get secret => totpUri.queryParameters['secret'] ?? '';
 }
 
 /// Qual código o passo da verificação em duas etapas pede.
