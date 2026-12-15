@@ -85,6 +85,7 @@ void main() {
     Future<(PunchController, AlarmScreenData)> staying({DateTime? until}) async {
       final c = build();
       await c.load('t');
+      await c.remindersSettled;
       final a = ask();
       now = at1805;
       expect(await c.stayUntil(a, until: until ?? DateTime.utc(2026, 11, 11, 19), reason: StayReason.closing), isTrue);
@@ -97,6 +98,7 @@ void main() {
       gateway.next = _att(now);
       final reopened = build();
       await reopened.load('t');
+      await reopened.remindersSettled;
       expect(today(), ['fica 19:00']);
       expect(reminders.scheduled.where((r) => r.date == '2026-11-12').map((r) => r.stage.name), containsAll(['ask', 'late']), reason: 'amanhã segue normal');
       expect({for (final r in reminders.scheduled) r.id}.length, reminders.scheduled.length);
@@ -105,6 +107,7 @@ void main() {
     test('app fechado: responde só com o que veio no alarme, antes da jornada carregar', () async {
       final c0 = build();
       await c0.load('t');
+      await c0.remindersSettled;
       final a = AlarmScreenData.fromPayload(ask().toPayload())!;
       now = at1805;
       gateway.next = _att(now);
@@ -112,6 +115,7 @@ void main() {
       final loading = cold.load('t');
       expect(await cold.stayUntil(a, until: DateTime.utc(2026, 11, 11, 19), reason: StayReason.customer), isTrue);
       await loading;
+      await cold.remindersSettled;
       expect(today(), ['fica 19:00']);
       expect(reminders.stay!.exit!.linkId, _link);
     });
@@ -120,6 +124,7 @@ void main() {
       final (c, a) = await staying();
       expect(await c.stayUntil(a, until: DateTime.utc(2026, 11, 11, 20), reason: StayReason.manager), isTrue);
       await c.refresh();
+      await c.remindersSettled;
       expect(today(), ['fica 20:00']);
       expect((await c.stayFor(a.exit!))!.reason, StayReason.manager);
     });
@@ -127,6 +132,7 @@ void main() {
     test('horário que já passou não é aceito', () async {
       final c = build();
       await c.load('t');
+      await c.remindersSettled;
       expect(await c.stayUntil(ask(), until: DateTime.utc(2026, 11, 11, 18), reason: StayReason.closing), isFalse);
       expect(prefs.values, isEmpty);
     });
@@ -136,6 +142,7 @@ void main() {
       now = at1805.add(const Duration(minutes: 20));
       gateway.next = _att(now, punches: [_p('a', DateTime.utc(2026, 11, 11, 11)), _p('b', DateTime.utc(2026, 11, 11, 21, 20), PunchKind.exit)]);
       await c.refresh();
+      await c.remindersSettled;
       expect(today(), isEmpty);
       expect(prefs.values, isEmpty);
     });
@@ -144,10 +151,12 @@ void main() {
       final c = build();
       now = now.add(const Duration(minutes: 40)); // celular 40 min adiantado
       await c.load('t');
+      await c.remindersSettled;
       expect(stayClock(c.civilNow()), '18:04');
       expect(await c.stayUntil(ask(), until: DateTime.utc(2026, 11, 11, 18, 30), reason: StayReason.closing), isTrue);
       gateway.next = _att(at1805.add(const Duration(minutes: 10)), punches: [_p('a', DateTime.utc(2026, 11, 11, 11)), _p('b', DateTime.utc(2026, 11, 11, 21, 12), PunchKind.exit)]);
       await c.refresh();
+      await c.remindersSettled;
       expect(today(), isEmpty);
     });
 
@@ -157,13 +166,16 @@ void main() {
       gateway.next = _att(now, days: late);
       final c = build();
       await c.load('t');
+      await c.remindersSettled;
       expect(await c.stayUntil(ask(), until: DateTime.utc(2026, 11, 12, 1), reason: StayReason.delivery), isTrue);
       now = DateTime.utc(2026, 11, 12, 3, 10); // 00:10
       gateway.next = _att(now, today: '2026-11-12', punches: const [], days: const [DayPlan(date: '2026-11-12', kind: DayKind.off)]);
       await c.refresh();
+      await c.remindersSettled;
       expect([for (final r in reminders.scheduled) '${r.date} ${r.time}'], ['2026-11-12 01:00']);
       gateway.next = _att(now, today: '2026-11-12', punches: [_p('x', now, PunchKind.exit)], days: const [DayPlan(date: '2026-11-12', kind: DayKind.off)]);
       await c.refresh();
+      await c.remindersSettled;
       expect(reminders.scheduled, isEmpty);
     });
 
@@ -186,6 +198,7 @@ void main() {
       prefs.values['cdf.stayLater'] = '[{"exit":1}]';
       final c = build();
       await c.load('t');
+      await c.remindersSettled;
       expect(today(), ['ask 18:05', 'late 18:10']);
     });
   });

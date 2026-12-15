@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -278,8 +279,12 @@ class FakeReminders implements PunchReminders {
   @override
   Future<void> leaveLockScreen() async => leaves++;
 
+  /// Segura a gravação dos alarmes, como o Android, que demora.
+  Completer<void>? slow;
+
   @override
   Future<void> schedule(List<PunchReminder> reminders, {required String timeZone}) async {
+    await slow?.future;
     scheduled = reminders;
     this.timeZone = timeZone;
   }
@@ -842,6 +847,24 @@ void main() {
       await press(t, 'Registrar ponto');
       expect(entryToday(), isFalse);
       expect(reminders.scheduled.first.mark, PunchMark.exit);
+    });
+
+    testWidgets('a tela não espera o Android gravar os alarmes; sair espera e apaga tudo', (t) async {
+      final (s, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) {
+        r.on = true;
+        r.slow = Completer<void>();
+      });
+      expect(s.punch!.attendance, isNotNull);
+      expect(s.punch!.loading, isFalse);
+      expect(reminders.scheduled, isEmpty, reason: 'o Android ainda está gravando');
+      final out = s.signOut();
+      await t.pump();
+      expect(reminders.clears, 0, reason: 'apagar no meio da gravação deixaria avisos para trás');
+      reminders.slow!.complete();
+      await out;
+      await t.pumpAndSettle();
+      expect(reminders.clears, 1);
+      expect(reminders.scheduled, isEmpty);
     });
 
     testWidgets('intervalo na escala: a saída para o intervalo e a volta também avisam', (t) async {

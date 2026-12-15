@@ -7,6 +7,7 @@ import 'app/app_services.dart';
 import 'integration/backend/backend_auth_gateway.dart';
 import 'features/punch/punch_controller.dart';
 import 'integration/backend/backend_config.dart';
+import 'integration/backend/backend_http.dart';
 import 'integration/backend/backend_management_gateway.dart';
 import 'integration/backend/backend_punch_gateway.dart';
 import 'integration/backend/backend_presence_gateway.dart';
@@ -40,7 +41,9 @@ void main() {
   final base = BackendConfig.baseUrl;
   final googleClientId = BackendConfig.googleServerClientId;
   final store = SecureSessionStore();
-  final auth = base == null ? null : BackendAuthGateway(baseUrl: base, store: store);
+  // Um cliente só para todo o servidor: a conexão segura aberta no login serve às demais telas.
+  final client = backendHttpClient();
+  final auth = base == null ? null : BackendAuthGateway(baseUrl: base, store: store, client: client);
   final services = AppServices(
     auth: auth,
     // Entrar com a digital: a chave fica no Android Keystore.
@@ -48,21 +51,21 @@ void main() {
     punch: base == null
         ? null
         : PunchDeps(
-            gateway: BackendPunchGateway(baseUrl: base, store: store),
+            gateway: BackendPunchGateway(baseUrl: base, store: store, client: client),
             location: const GeolocatorLocationSource(),
             camera: CameraSelfie(),
             reminders: LocalPunchReminders(),
           ),
     google: googleClientId == null ? null : PluginGoogleIdTokenSource(serverClientId: googleClientId),
-    records: base == null ? null : BackendRecordsGateway(baseUrl: base, store: store),
+    records: base == null ? null : BackendRecordsGateway(baseUrl: base, store: store, client: client),
     portalUrl: BackendConfig.portalUrl,
     openUrl: PortalBrowser.open,
     openAuthenticator: PortalBrowser.openAuthenticator,
     // Gestão (dono, administrador, RH, gestor): decidir pedidos de ajuste.
-    management: base == null ? null : BackendManagementGateway(baseUrl: base, store: store),
+    management: base == null ? null : BackendManagementGateway(baseUrl: base, store: store, client: client),
     preferences: SecurePreferences(),
     // Chegada ao local (Android): só liga com o aceite da pessoa, no Perfil.
-    presence: base == null ? null : (device: const AndroidGeofenceDevice(), gateway: BackendPresenceGateway(baseUrl: base, store: store)),
+    presence: base == null ? null : (device: const AndroidGeofenceDevice(), gateway: BackendPresenceGateway(baseUrl: base, store: store, client: client)),
   );
   // Atualização pela release oficial do repositório público do app (ver
   // README, "Atualização dentro do app"). Fora do Android não confere.
