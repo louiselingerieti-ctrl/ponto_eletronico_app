@@ -79,13 +79,7 @@ class BackendAuthGateway implements AuthGateway, DeviceKeyGateway, TwoFactorGate
 
     switch (r.statusCode) {
       case 200:
-        if (_isTwoFactorChallenge(r)) {
-          // Só em memória: o desafio vale 10 min no servidor e não sobrevive
-          // ao app ser fechado.
-          _twoFactorCookie = _extractCookie(r.headers['set-cookie'], _twoFactorCookieNames);
-          if (_twoFactorCookie == null) throw const AuthException(AuthFailure.server);
-          throw const TwoFactorRequired();
-        }
+        _throwIfTwoFactor(r);
         break;
       case 401:
       case 400:
@@ -100,6 +94,16 @@ class BackendAuthGateway implements AuthGateway, DeviceKeyGateway, TwoFactorGate
     }
 
     return _openSession(r);
+  }
+
+  /// O primeiro passo conferiu, mas falta o código: guarda o desafio e avisa.
+  void _throwIfTwoFactor(http.Response r) {
+    if (!_isTwoFactorChallenge(r)) return;
+    // Só em memória: o desafio vale 10 min no servidor e não sobrevive ao app
+    // ser fechado.
+    _twoFactorCookie = _extractCookie(r.headers['set-cookie'], _twoFactorCookieNames);
+    if (_twoFactorCookie == null) throw const AuthException(AuthFailure.server);
+    throw const TwoFactorRequired();
   }
 
   static bool _isTwoFactorChallenge(http.Response r) {
@@ -188,12 +192,18 @@ class BackendAuthGateway implements AuthGateway, DeviceKeyGateway, TwoFactorGate
   @override
   Future<SessionUser> signInWithGoogleIdToken(String idToken) async {
     await _store.clear();
+    _twoFactorCookie = null;
     final http.Response r;
     try {
       r = await _client
           .post(
             _u('/v1/auth/sign-in/social'),
-            headers: const {'content-type': 'application/json', 'accept': 'application/json'},
+            headers: const {
+              'content-type': 'application/json',
+              'accept': 'application/json',
+              // Este app sabe pedir o código depois do Google.
+              'x-two-factor-challenge': '1',
+            },
             body: jsonEncode({
               'provider': 'google',
               'idToken': {'token': idToken},
@@ -209,6 +219,7 @@ class BackendAuthGateway implements AuthGateway, DeviceKeyGateway, TwoFactorGate
     final code = (_errorCode(r) ?? '').toUpperCase();
     switch (r.statusCode) {
       case 200:
+        _throwIfTwoFactor(r);
         return _openSession(r);
       case 401:
         // Sem OAUTH_LINK_ERROR o token foi recusado (ex.: client ID do app
@@ -218,7 +229,7 @@ class BackendAuthGateway implements AuthGateway, DeviceKeyGateway, TwoFactorGate
             ? AuthFailure.googleNoAccount
             : AuthFailure.googleNotLinked);
       case 403:
-        // Conta com verificação em duas etapas (só entra por senha + código),
+        // Servidor antigo: conta com duas etapas só entra por senha + código;
         // e-mail não verificado pelo Google, ou conta desativada (hook do backend).
         if (code == 'TWO_FACTOR_USE_PASSWORD') throw const AuthException(AuthFailure.googleTwoFactor);
         throw AuthException(

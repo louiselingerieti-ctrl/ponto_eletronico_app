@@ -91,7 +91,7 @@ void main() {
     await login(t);
     fake.twoFactorFailures = 5;
     await typeCode(t, '123456');
-    expect(find.text('Muitas tentativas com código errado. Entre de novo com e-mail e senha.'), findsOneWidget);
+    expect(find.text('Muitas tentativas com código errado. Entre de novo.'), findsOneWidget);
     expect(find.text('Digite o código do app'), findsNothing);
     expect(find.byType(TextFormField), findsNWidgets(2));
   });
@@ -101,7 +101,7 @@ void main() {
     await login(t);
     fake.twoFactorChallengeExpired = true;
     await typeCode(t, '123456');
-    expect(find.text('O tempo para digitar o código acabou. Entre de novo com e-mail e senha.'), findsOneWidget);
+    expect(find.text('O tempo para digitar o código acabou. Entre de novo.'), findsOneWidget);
     expect(find.byType(TextFormField), findsNWidgets(2));
   });
 
@@ -113,8 +113,29 @@ void main() {
     expect(find.byType(TextFormField), findsNWidgets(2));
   });
 
-  testWidgets('Google em conta com 2FA: pede para entrar com e-mail e senha', (t) async {
+  testWidgets('Google em conta com 2FA: pede o código e entra, sem senha', (t) async {
+    final (_, fake, store) = await pumpReal(t);
+    await tapText(t, 'Entrar com Google');
+    expect(find.text('Digite o código do app'), findsOneWidget);
+    expect(find.textContaining('Conta Google conferida.'), findsOneWidget);
+    expect(find.textContaining('Senha conferida'), findsNothing);
+    expect(store.value, isNull);
+    await typeCode(t, '123456');
+    expect(find.text('Bom dia, Ana.'), findsOneWidget);
+    expect(fake.requests.where((r) => r.url.path == '/v1/auth/sign-in/email'), isEmpty);
+  });
+
+  testWidgets('depois de voltar do código do Google, a senha mostra o texto da senha', (t) async {
     await pumpReal(t);
+    await tapText(t, 'Entrar com Google');
+    await tapText(t, 'Voltar e entrar com outra conta');
+    await login(t);
+    expect(find.textContaining('Senha conferida.'), findsOneWidget);
+  });
+
+  testWidgets('servidor antigo ainda recusa o Google em conta com 2FA: avisa', (t) async {
+    final (_, fake, _) = await pumpReal(t);
+    fake.googleRefusesTwoFactor = true;
     await tapText(t, 'Entrar com Google');
     expect(find.text('Esta conta usa verificação em duas etapas: entre com e-mail e senha.'), findsOneWidget);
     expect(find.text('Bom dia, Ana.'), findsNothing);
