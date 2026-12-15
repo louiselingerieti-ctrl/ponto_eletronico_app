@@ -40,6 +40,7 @@ const _hints = <String, String>{
   'hour_bank.team_expiring': 'Todo dia 1º: quem da equipe tem crédito vencendo no mês.',
   'account.welcome': 'Quando o acesso ao portal é criado, com o caminho para criar a senha.',
   'security.password_changed': 'Quando a senha da conta é trocada.',
+  'security.two_factor_released': 'Quando o RH desliga a verificação em duas etapas da conta, a pedido da pessoa.',
   'security.email_changed': 'Quando o e-mail do cadastro é trocado.',
   'security.new_login': 'Quando alguém entra na conta por um aparelho novo.',
   'face.enabled': 'Quando o reconhecimento facial passa a valer.',
