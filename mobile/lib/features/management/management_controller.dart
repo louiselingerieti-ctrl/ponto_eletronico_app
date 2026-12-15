@@ -4,6 +4,7 @@ import '../records/records_models.dart' show AdjustmentItemInput;
 import 'correction_model.dart';
 import 'management_models.dart';
 import 'overtime_models.dart';
+import 'team_models.dart';
 
 /// Estado da Gestão: as empresas visíveis e a fila de pedidos de ajuste
 /// pendentes. Carrega quando a pessoa entra com um acesso de gestão; a
@@ -23,6 +24,9 @@ class ManagementController extends ChangeNotifier {
   List<OvertimeItem> _overtime = const [];
   bool _overtimeLoaded = false;
   ManagementFailure? _overtimeError;
+  TeamToday? _team;
+  ManagementFailure? _teamError;
+  int _teamRequest = 0;
   int _generation = 0;
 
   List<ManagedCompany> get companies => _companies;
@@ -38,6 +42,11 @@ class ManagementController extends ChangeNotifier {
   int get overtimeMinutes => _overtime.where((o) => o.canDecide).fold(0, (sum, o) => sum + o.pendingMin);
   bool get overtimeLoaded => _overtimeLoaded;
   ManagementFailure? get overtimeError => _overtimeError;
+
+  /// A equipe hoje; null enquanto não veio. Se uma atualização falhar, fica a
+  /// última (com a hora dela) e [teamError] diz por quê.
+  TeamToday? get team => _team;
+  ManagementFailure? get teamError => _teamError;
 
   /// Tudo o que espera decisão: o número do topo e do menu.
   int get totalCount => _pendingCount + overtimeCount;
@@ -68,6 +77,7 @@ class ManagementController extends ChangeNotifier {
     _tenantId = tenantId;
     _loaded = false;
     _overtimeLoaded = false;
+    _team = null;
     await load();
   }
 
@@ -99,7 +109,7 @@ class ManagementController extends ChangeNotifier {
       _pendingCount = count;
       _loaded = true;
       notifyListeners();
-      await _loadOvertime(t, gen);
+      await Future.wait([_loadOvertime(t, gen), _loadTeam(t, gen)]);
     } on ManagementException catch (e) {
       if (gen != _generation) return;
       _error = e.failure;
@@ -124,6 +134,27 @@ class ManagementController extends ChangeNotifier {
       _overtimeLoaded = true;
     } on ManagementException catch (e) {
       if (gen == _generation) _overtimeError = e.failure;
+    }
+  }
+
+  /// Atualiza só a equipe (ao abrir a lista: ela muda o dia todo).
+  Future<void> refreshTeam() async {
+    final t = _tenantId;
+    if (t == null || !_loaded || _loading) return;
+    await _loadTeam(t, _generation);
+    notifyListeners();
+  }
+
+  Future<void> _loadTeam(String t, int gen) async {
+    final request = ++_teamRequest;
+    bool current() => gen == _generation && request == _teamRequest;
+    try {
+      final all = await Future.wait([for (final c in _companies) _gateway.teamToday(t, c.id)]);
+      if (!current()) return;
+      _team = TeamToday.merge(all);
+      _teamError = null;
+    } on ManagementException catch (e) {
+      if (current()) _teamError = e.failure;
     }
   }
 
@@ -216,6 +247,8 @@ class ManagementController extends ChangeNotifier {
     _overtime = const [];
     _overtimeLoaded = false;
     _overtimeError = null;
+    _team = null;
+    _teamError = null;
     _loading = false;
     _loaded = false;
     _error = null;

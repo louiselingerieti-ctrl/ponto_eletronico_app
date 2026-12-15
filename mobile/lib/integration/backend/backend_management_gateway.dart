@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../../features/management/management_models.dart';
 import '../../features/management/overtime_models.dart';
+import '../../features/management/team_models.dart';
 import '../../features/records/history_model.dart' show civilSp;
 import '../../features/records/records_models.dart' show AdjustmentItemInput, AttendanceEffects, DisregardedEffect, IncludedEffect;
 import 'session_store.dart';
@@ -291,6 +292,37 @@ class BackendManagementGateway implements ManagementGateway {
   }
 
   static int _int(Object? v) => v is int ? v : _bad();
+  static DateTime? _timeOrNull(Object? v) => v == null ? null : _time(v);
+
+  @override
+  Future<TeamToday> teamToday(String tenantId, String companyId) async {
+    final h = await _headers(tenantId);
+    final r = await _send(() => _client.get(_u('/v1/companies/$companyId/team-today'), headers: h));
+    if (r.statusCode != 200) throw _error(r);
+    final j = _json(r);
+    final date = _str(j['date']);
+    return TeamToday(date: date, asOf: _time(j['asOf']), holidayName: _strOrNull(j['holidayName']), people: [
+      for (final raw in _list(j['people']))
+        if (raw is Map)
+          TeamPerson(
+            employmentLinkId: _str(raw['employmentLinkId']),
+            name: _str(raw['personName']),
+            status: TeamStatus.values.asNameMap()[_str(raw['status'])] ?? _bad(),
+            date: date,
+            late: raw['late'] == true,
+            lateMin: raw['lateMin'] == null ? null : _int(raw['lateMin']),
+            overdue: raw['overdue'] == true,
+            punchedOnLeave: raw['punchedOnLeave'] == true,
+            punchedUnscheduled: raw['punchedUnscheduled'] == true,
+            firstEntryAt: _timeOrNull(raw['firstEntryAt']),
+            lastPunchAt: _timeOrNull(raw['lastPunchAt']),
+            shiftStart: _strOrNull(raw['shiftStart']),
+            leaveUntil: _strOrNull(raw['leaveUntil']),
+          )
+        else
+          _bad(),
+    ]);
+  }
 
   @override
   Future<OvertimeQueue> overtime(String tenantId, String companyId) async {

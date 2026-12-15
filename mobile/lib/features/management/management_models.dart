@@ -1,6 +1,7 @@
 import '../records/history_model.dart' show clockSp, civilSp;
 import '../records/records_models.dart' show AdjustmentItemInput, AttendanceEffects;
 import 'overtime_models.dart';
+import 'team_models.dart';
 
 /// Gestão no app (dono, administrador, RH e gestor): decidir pedidos de ajuste
 /// pelo celular. O que cada pessoa pode fazer vem do SERVIDOR (`canDecide`);
@@ -228,6 +229,9 @@ abstract interface class ManagementGateway {
 
   /// Recusa o pedido e aplica a correção certa, numa operação só.
   Future<void> rejectAndCorrect(String tenantId, String adjustmentId, {required String note, required List<AdjustmentItemInput> items});
+
+  /// A situação da equipe da empresa hoje.
+  Future<TeamToday> teamToday(String tenantId, String companyId);
 
   /// Hora a mais esperando decisão na empresa.
   Future<OvertimeQueue> overtime(String tenantId, String companyId);
