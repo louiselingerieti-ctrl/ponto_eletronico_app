@@ -5,6 +5,7 @@ import 'package:flutter/material.dart' show MaterialPageRoute;
 
 import '../features/punch/alarm_page.dart';
 import '../features/punch/punch_controller.dart';
+import '../features/punch/stay_page.dart';
 
 /// De quanto em quanto tempo o app, na frente, confere se um alarme toca.
 const alarmForegroundCheck = Duration(seconds: 5);
@@ -86,7 +87,7 @@ class _AlarmHostState extends State<AlarmHost> with WidgetsBindingObserver {
     final nav = widget.navigator.currentState;
     if (nav == null) return; // o alarme fica guardado até o primeiro quadro
     final alarm = p.takeAlarm();
-    if (alarm == null) return;
+    if (alarm == null) return _showStay(p, nav);
     p.alarmOnScreen = true;
     try {
       await nav.push(
@@ -98,6 +99,14 @@ class _AlarmHostState extends State<AlarmHost> with WidgetsBindingObserver {
     } finally {
       p.alarmScreenClosed(alarm);
     }
+    // "Vou ficar até mais tarde": a escolha abre depois que o alarme fecha.
+    if (mounted) _showStay(p, nav);
+  }
+
+  void _showStay(PunchController p, NavigatorState nav) {
+    final alarm = p.takeStay();
+    if (alarm == null) return;
+    unawaited(nav.push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => StayPage(controller: p, alarm: alarm))));
   }
 
   @override

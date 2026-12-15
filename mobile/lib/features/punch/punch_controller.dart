@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../app/local_preferences.dart';
 import '../registration/registration_models.dart';
 import 'punch_models.dart';
 import 'punch_roles.dart';
+import 'stay_later.dart';
 
 /// O que o registro de ponto precisa do mundo de fora (servidor e aparelho).
 class PunchDeps {
@@ -25,11 +28,13 @@ class PunchDeps {
 /// + Registrar (validar a localização, tirar a foto, gravar). Não guarda
 /// coordenadas nem a foto: elas só passam por aqui a caminho do servidor.
 class PunchController extends ChangeNotifier {
-  PunchController(this._d) {
+  PunchController(this._d, {LocalPreferences? preferences}) : _prefs = preferences ?? MemoryPreferences() {
     _d.reminders.onTap(_reminderTapped);
     _d.reminders.onAlarm(_alarmRang);
+    _d.reminders.onStay((a) => unawaited(alarmStay(a)));
   }
   final PunchDeps _d;
+  final LocalPreferences _prefs;
 
   bool _openRegister = false;
   AlarmScreenData? _alarm;
@@ -47,7 +52,7 @@ class PunchController extends ChangeNotifier {
   /// A verificação periódica não reabre a mesma tela: ela só volta pelo
   /// próprio alarme (o "Adiar" toca de novo como alarme novo).
   final _closed = <String, DateTime>{};
-  static String _key(AlarmScreenData a) => '${a.id}:${a.snoozed}';
+  static String _key(AlarmScreenData a) => '${a.id}:${a.snoozed}:${a.subtitle}';
 
   /// O anfitrião avisa que a tela deste alarme fechou.
   void alarmScreenClosed(AlarmScreenData a) {
@@ -103,6 +108,85 @@ class PunchController extends ChangeNotifier {
     }
   }
 
+  // ------------------------------------------------ "Vou ficar até mais tarde"
+
+  static const _stayKey = 'cdf.stayLater';
+  AlarmScreenData? _stay;
+
+  /// "Vou ficar até mais tarde": para de tocar, pede para desbloquear e abre a
+  /// tela da escolha. Sem desbloquear, volta à tela bloqueada (o alarme
+  /// seguinte da saída, se houver, pergunta de novo).
+  Future<void> alarmStay(AlarmScreenData a) async {
+    await _d.reminders.stopAlarm(a);
+    if (await _d.reminders.unlock()) {
+      _stay = a;
+      notifyListeners();
+    } else {
+      await _d.reminders.leaveLockScreen();
+    }
+  }
+
+  /// Consome o pedido de abrir a tela da escolha.
+  AlarmScreenData? takeStay() {
+    final a = _stay;
+    _stay = null;
+    return a;
+  }
+
+  /// O relógio do servidor, avançado desde a última leitura (sem ela, o do
+  /// aparelho).
+  DateTime _serverNow() {
+    final at = _loadedAt, a = _attendance;
+    return at == null || a == null ? nowUtc() : a.serverTime.toUtc().add(_d.now().difference(at));
+  }
+
+  /// Agora na hora civil da operação (UTC "ingênuo", fuso fixo UTC−3).
+  DateTime civilNow() => _serverNow().subtract(const Duration(hours: 3));
+
+  Future<List<StayPlan>> _stays() async {
+    try {
+      return StayPlan.decodeAll(await _prefs.read(_stayKey));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _saveStays(List<StayPlan> l) => _prefs.write(_stayKey, l.isEmpty ? null : StayPlan.encodeAll(l));
+
+  /// O que a pessoa já tinha respondido para esta saída (para mudar).
+  Future<StayPlan?> stayFor(ExitInfo exit) async =>
+      (await _stays()).where((p) => p.exit.linkId == exit.linkId && p.exit.workDate == exit.workDate).firstOrNull;
+
+  /// Guarda a escolha neste aparelho e agenda o lembrete no lugar dos avisos
+  /// daquela saída. false = não deu para agendar (nada muda).
+  Future<bool> stayUntil(AlarmScreenData a, {required DateTime until, required StayReason reason, String note = ''}) {
+    final exit = a.exit;
+    if (exit == null || !until.isAfter(civilNow())) return Future.value(false);
+    return _inOrder(() async {
+      final before = await _stays();
+      final plan = StayPlan(exit: exit, until: until, reason: reason, note: note.trim(), createdAt: _serverNow());
+      try {
+        await _saveStays([...before.where((p) => p.exit.linkId != exit.linkId), plan]);
+        await _d.reminders.scheduleStay(stayReminderFrom(a, plan), replaces: [for (var i = 0; i < 5; i++) a.baseId + i], timeZone: exit.timeZone);
+        return true;
+      } catch (_) {
+        try {
+          await _saveStays(before);
+        } catch (_) {}
+        return false;
+      }
+    });
+  }
+
+  /// Um de cada vez: a jornada que termina de carregar enquanto a pessoa
+  /// escolhe não pode apagar o lembrete recém-criado.
+  Future<void> _queue = Future.value();
+  Future<T> _inOrder<T>(Future<T> Function() work) {
+    final r = _queue.then((_) => work());
+    _queue = r.then<void>((_) {}, onError: (_) {});
+    return r;
+  }
+
   /// "Adiar 5 min": para agora e toca de novo depois.
   Future<void> alarmSnooze(AlarmScreenData a) async {
     await _d.reminders.snoozeAlarm(a);
@@ -145,6 +229,9 @@ class PunchController extends ChangeNotifier {
 
   String? _tenantId;
   Attendance? _attendance;
+
+  /// Quando [_attendance] chegou, pelo relógio do aparelho.
+  DateTime? _loadedAt;
   Attendance? get attendance => _attendance;
   bool _loading = false;
   bool get loading => _loading;
@@ -181,6 +268,7 @@ class PunchController extends ChangeNotifier {
     notifyListeners();
     try {
       _attendance = await _d.gateway.attendance(tenantId);
+      _loadedAt = _d.now();
       _remindersOn = await _d.reminders.enabled();
       _onTime = _remindersOn && await _d.reminders.exactEnabled();
       _fullScreen = _remindersOn && await _d.reminders.fullScreenEnabled();
@@ -216,7 +304,9 @@ class PunchController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _reschedule() async {
+  Future<void> _reschedule() => _inOrder(_rescheduleNow);
+
+  Future<void> _rescheduleNow() async {
     final a = _attendance;
     if (a == null || !_remindersOn) {
       _scheduled = 0;
@@ -224,8 +314,11 @@ class PunchController extends ChangeNotifier {
     }
     // Compara com o relógio do SERVIDOR, no fuso da operação: "hoje" vem dele.
     final t = a.serverTime;
-    final reminders = buildReminders(a, nowDate: a.today, nowTime: _localTimeOf(t, a));
+    final saved = await _stays();
+    final stays = [for (final p in saved) if (!stayIsOver(p, a, civilNow())) p];
+    final reminders = buildReminders(a, nowDate: a.today, nowTime: _localTimeOf(t, a), stays: stays);
     try {
+      if (stays.length != saved.length) await _saveStays(stays);
       await _d.reminders.schedule(reminders, timeZone: a.timeZone);
       _scheduled = reminders.length;
     } catch (_) {
@@ -364,7 +457,10 @@ class PunchController extends ChangeNotifier {
         done = record;
       }
       _provisional.remove(draft.attemptId);
+      await _endStay(linkId);
       await refresh();
+      // Sem rede logo depois do ponto: o lembrete sai mesmo assim.
+      if (_error != null) await _reschedule();
       // O tipo é o que o SERVIDOR decidiu (nunca suposto pelo app).
       // O papel (almoço ou expediente) sai da escala e dos pontos de hoje, já com este.
       final link = _attendance?.links.where((l) => l.employmentLinkId == linkId).firstOrNull;
@@ -396,6 +492,17 @@ class PunchController extends ChangeNotifier {
     }
   }
 
+  /// Bateu o ponto: o lembrete de "Vou ficar até mais tarde" acabou.
+  Future<void> _endStay(String linkId) => _inOrder(() async {
+        final saved = await _stays();
+        final rest = [for (final p in saved) if (p.exit.linkId != linkId) p];
+        try {
+          if (rest.length != saved.length) await _saveStays(rest);
+        } catch (_) {
+          // a próxima leitura da jornada encerra (stayIsOver)
+        }
+      });
+
   /// Troca de conta ou saída: nada da pessoa anterior fica aqui, e os avisos
   /// agendados no aparelho são apagados.
   Future<void> reset() async {
@@ -405,8 +512,15 @@ class PunchController extends ChangeNotifier {
     _error = null;
     _scheduled = 0;
     _openRegister = false;
+    _stay = null;
+    _loadedAt = null;
     notifyListeners();
-    await _d.reminders.clear();
+    await _inOrder(() async {
+      try {
+        await _saveStays(const []);
+      } catch (_) {}
+      await _d.reminders.clear();
+    });
   }
 }
 

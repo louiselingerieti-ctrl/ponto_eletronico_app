@@ -455,7 +455,11 @@ O que foi feito:
   ainda não bateu) de cada marcação — entrada, saída para o intervalo e
   volta (quando a escala traz o horário do intervalo) e saída. "Já bateu"
   vem da contagem de pontos confirmados de hoje (o servidor decide o tipo
-  por alternância). Canal `ponto_horario_v2` com vibração forte; tocar no
+  por alternância). Na saída do expediente, 5 e 10 min depois o alarme
+  pergunta "Vai ficar até mais tarde?": a pessoa diz até que horas e por
+  quê, e o lembrete volta nessa hora. Fica só no aparelho (cifrado), não
+  vai ao servidor nem aprova hora a mais; qualquer ponto batido depois, ou
+  sair da conta, apaga. Canal `ponto_horario_v2` com vibração forte; tocar no
   aviso abre o + Registrar. Alarme exato quando a pessoa libera "Alarmes e
   lembretes" (Android 12+); sem isso, modo aproximado. As permissões só são
   pedidas quando a pessoa toca em "Ativar avisos" (notificação e, em
