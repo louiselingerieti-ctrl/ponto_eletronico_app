@@ -9,7 +9,7 @@ import 'hour_bank_model.dart';
 
 /// Visão "Banco de horas" do Meu histórico (mesmos textos do portal): o saldo
 /// até ontem, o que aguarda aprovação, o que vence logo, as faltas (fora do
-/// banco) e os dias que mexeram no banco, do mais novo ao mais antigo.
+/// banco), as horas pagas e os dias que mexeram no banco, do mais novo ao mais antigo.
 /// [link] null ou sem banco configurado: a empresa trata tudo na folha.
 class HourBankView extends StatelessWidget {
   const HourBankView({super.key, required this.link});
@@ -35,6 +35,7 @@ class HourBankView extends StatelessWidget {
     final pad = CdfLayout.of(context).surfacePadding;
     final days = l.daysNewestFirst;
     final absences = l.absences;
+    final payments = l.paymentsNewestFirst;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Surface(
         margin: const EdgeInsets.only(bottom: 12),
@@ -108,6 +109,22 @@ class HourBankView extends StatelessWidget {
             ),
           ]),
         ),
+      if (payments.isNotEmpty) ...[
+        const SectionTitle('Horas pagas', after: SectionAfter.surface),
+        Material(
+          key: const ValueKey('bank-payments'),
+          color: c.paper,
+          borderRadius: BorderRadius.circular(CdfSize.radiusSurface),
+          clipBehavior: Clip.antiAlias,
+          child: Column(children: [
+            for (final (i, p) in payments.indexed) ...[
+              if (i > 0) Container(height: 1, color: c.line),
+              Padding(padding: EdgeInsets.symmetric(horizontal: pad, vertical: 14), child: _PaymentRow(payment: p)),
+            ],
+          ]),
+        ),
+        const SizedBox(height: 12),
+      ],
       const SectionTitle('Dias que mexeram no banco', after: SectionAfter.surface),
       if (days.isEmpty)
         const Note('Nenhum dia neste mês e no anterior.')
@@ -176,7 +193,7 @@ class _DayRow extends StatelessWidget {
       if (badge != null || a.hint.isNotEmpty) ...[
         const SizedBox(height: 6),
         Row(children: [
-          if (badge != null) _Pill(badge),
+          if (badge != null) _Pill.badge(badge, c),
           const SizedBox(width: 12),
           Expanded(child: Text(a.hint, textAlign: TextAlign.right, style: cdfText(12, color: c.sub, height: 1.35))),
         ]),
@@ -189,14 +206,33 @@ class _DayRow extends StatelessWidget {
   }
 }
 
-/// Selo do dia, sempre com texto (não depende só de cor).
-class _Pill extends StatelessWidget {
-  const _Pill(this.badge);
-  final BankBadge badge;
+/// Um pagamento: dia, horas, o selo "Paga" e de onde as horas saíram.
+class _PaymentRow extends StatelessWidget {
+  const _PaymentRow({required this.payment});
+  final BankPayment payment;
 
   @override
   Widget build(BuildContext context) {
     final c = context.cdf;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+        Expanded(child: Text(shortDay(payment.paidOn), style: cdfText(15, weight: 750, color: c.ink))),
+        const SizedBox(width: 12),
+        Text(formatPaid(payment.minutes), style: cdfText(16, weight: 800, color: c.ink)),
+      ]),
+      const SizedBox(height: 6),
+      Align(alignment: Alignment.centerLeft, child: _Pill(label: 'Paga', bg: c.successBg, fg: c.success, dot: false)),
+      const SizedBox(height: 6),
+      Text('${payment.origin}. O valor em reais fica no seu holerite.', style: cdfText(13, color: c.sub, height: 1.45)),
+    ]);
+  }
+}
+
+/// Selo do dia, sempre com texto (não depende só de cor).
+class _Pill extends StatelessWidget {
+  const _Pill({required this.label, required this.bg, required this.fg, required this.dot});
+
+  factory _Pill.badge(BankBadge badge, CdfColors c) {
     final (bg, fg, dot) = switch (badge) {
       BankBadge.pending => (c.warnSoft, c.warn, true),
       BankBadge.approved => (c.successBg, c.success, true),
@@ -204,6 +240,15 @@ class _Pill extends StatelessWidget {
       BankBadge.absence => (c.dangerSoft, c.danger, false),
       BankBadge.late => (c.bg, c.sub, false),
     };
+    return _Pill(label: badge.label, bg: bg, fg: fg, dot: dot);
+  }
+
+  final String label;
+  final Color bg, fg;
+  final bool dot;
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
@@ -212,7 +257,7 @@ class _Pill extends StatelessWidget {
           Container(width: 6, height: 6, decoration: BoxDecoration(shape: BoxShape.circle, color: fg)),
           const SizedBox(width: 6),
         ],
-        Flexible(child: Text(badge.label, style: cdfText(12, weight: 650, color: fg))),
+        Flexible(child: Text(label, style: cdfText(12, weight: 650, color: fg))),
       ]),
     );
   }
