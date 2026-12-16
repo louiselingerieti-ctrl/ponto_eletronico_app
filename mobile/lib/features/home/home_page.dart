@@ -11,6 +11,7 @@ import '../../shared/widgets/cdf_widgets.dart';
 import '../delivery/delivery_widgets.dart';
 import '../delivery/sync_page.dart';
 import '../permissions/permissions_page.dart';
+import '../punch/pending_exit_card.dart';
 import '../punch/punch_controller.dart';
 import '../punch/punch_widgets.dart';
 
@@ -35,6 +36,7 @@ class HomePage extends StatelessWidget {
       // Modo real: o ponto de hoje e as áreas, só do servidor. Detecções e
       // fila de envio são da demonstração e não aparecem aqui.
       if (punch != null) ...[
+        PendingExitCard(controller: punch),
         PunchTodayCard(controller: punch),
         _RealAreaCard(controller: punch),
       ] else ...[

@@ -8,8 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   const link = '00000000-0000-4000-8000-0000000000b1';
 
-  PunchRecord punch(PunchStatus s) =>
-      PunchRecord(id: 'x', kind: PunchKind.entry, recordedAt: DateTime.utc(2026, 11, 11, 10, 58), status: s, verdict: LocationVerdict.inside);
+  PunchRecord punch(PunchStatus s, [PunchKind kind = PunchKind.entry]) =>
+      PunchRecord(id: 'x', kind: kind, recordedAt: kind == PunchKind.entry ? DateTime.utc(2026, 11, 11, 10, 58) : DateTime.utc(2026, 11, 11, 20), status: s, verdict: LocationVerdict.inside);
 
   Attendance att({List<PunchRecord> punches = const [], bool canPunch = true, List<DayPlan>? days}) => Attendance(
         serverTime: DateTime.utc(2026, 11, 11, 10),
@@ -106,7 +106,7 @@ void main() {
       final pending = buildReminders(att(punches: [punch(PunchStatus.pendingFace)]), nowDate: '2026-11-11', nowTime: '08:05');
       expect(slots(pending).first, 'entry/late 2026-11-11 08:10');
       // Dois pontos: o dia de hoje acabou; os próximos dias continuam.
-      final two = buildReminders(att(punches: [punch(PunchStatus.confirmed), punch(PunchStatus.confirmed)]), nowDate: '2026-11-11', nowTime: '07:00');
+      final two = buildReminders(att(punches: [punch(PunchStatus.confirmed), punch(PunchStatus.confirmed, PunchKind.exit)]), nowDate: '2026-11-11', nowTime: '07:00');
       expect(slots(two).where((s) => s.contains('2026-11-11')), isEmpty);
       expect(slots(two).first, 'entry/before 2026-11-13 21:55');
     });

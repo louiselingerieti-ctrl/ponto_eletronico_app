@@ -18,6 +18,9 @@ const _actionSnooze = 'adiar';
 const _actionDismiss = 'dispensar';
 const _actionStay = 'ficar';
 
+/// Payload do aviso parado da saída: abre o app no início.
+const _openHome = 'inicio';
+
 /// Botões "Adiar" e "Dispensar" tocados na notificação com o app fechado:
 /// rodam num isolate separado, sem tela.
 @pragma('vm:entry-point')
@@ -59,6 +62,8 @@ class LocalPunchReminders implements PunchReminders {
   AlarmScreenData? _alarmPending;
   void Function(AlarmScreenData)? _onStay;
   AlarmScreenData? _stayPending;
+  void Function()? _onOpenHome;
+  bool _homePending = false;
 
   /// Canal novo: o Android não deixa mudar vibração nem importância de um
   /// canal já criado. O antigo ('ponto_horario') é apagado no início.
@@ -121,6 +126,7 @@ class LocalPunchReminders implements PunchReminders {
     ),
   );
   static const _stoppedBody = 'O alarme tocou e parou. Toque para registrar o ponto.';
+  static const _stoppedExitBody = 'O alarme tocou e parou. Toque para bater a saída ou dizer até que horas fica.';
 
   Future<void> _init() => _ready ??= () async {
         tzdata.initializeTimeZones();
@@ -145,6 +151,10 @@ class LocalPunchReminders implements PunchReminders {
 
   /// Toque no aviso, num botão dele, ou o alarme abrindo a tela cheia.
   void _response(NotificationResponse r) {
+    if (r.payload == _openHome) {
+      final h = _onOpenHome;
+      return h == null ? _homePending = true : h();
+    }
     final a = AlarmScreenData.fromPayload(r.payload);
     if (a == null) return _tapped();
     switch (r.actionId) {
@@ -205,6 +215,16 @@ class LocalPunchReminders implements PunchReminders {
     if (a != null) {
       _alarmPending = null;
       handler(a);
+    }
+  }
+
+  @override
+  void onOpenHome(void Function() handler) {
+    _init().catchError((_) {});
+    _onOpenHome = handler;
+    if (_homePending) {
+      _homePending = false;
+      handler();
     }
   }
 
@@ -421,7 +441,10 @@ class LocalPunchReminders implements PunchReminders {
   Future<AndroidScheduleMode> _alarm(PunchReminder r, tz.TZDateTime when, AndroidScheduleMode mode) async {
     final a = AlarmScreenData.fromReminder(r);
     var used = await _zoned(_plugin, r.id, when, _alarmFor(a), a.title, a.subtitle, a.toPayload(), mode);
-    if (r.followUpId case final f?) used = await _zoned(_plugin, f, when.add(alarmFollowUpAfter), _stopped, a.title, _stoppedBody, _actionRegister, used);
+    if (r.followUpId case final f?) {
+      final (body, payload) = a.asksToStay ? (_stoppedExitBody, _openHome) : (_stoppedBody, _actionRegister);
+      used = await _zoned(_plugin, f, when.add(alarmFollowUpAfter), _stopped, a.title, body, payload, used);
+    }
     return used;
   }
 

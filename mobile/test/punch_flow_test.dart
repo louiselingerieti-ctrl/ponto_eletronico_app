@@ -289,6 +289,10 @@ class FakeReminders implements PunchReminders {
     this.timeZone = timeZone;
   }
 
+  void Function()? openHome;
+  @override
+  void onOpenHome(void Function() handler) => openHome = handler;
+
   void Function(AlarmScreenData)? onStayHandler;
   @override
   void onStay(void Function(AlarmScreenData) handler) => onStayHandler = handler;
@@ -1022,6 +1026,61 @@ void main() {
       await t.pumpAndSettle();
       await tapText(t, 'Me avise às 18:00');
       expect(AlarmScreenData.fromReminder(reminders.stay!).reason, 'Inventário');
+    });
+
+    testWidgets('mensagem do início: o alarme não apareceu e os avisos estão desligados, e a pergunta espera no app', (t) async {
+      final (s, server, _, _, reminders) = await pumpReal(t, setup: (s, l, c, r) {
+        fiveAfter(s, l, c, r);
+        r.on = false;
+        s.now = DateTime.utc(2026, 11, 11, 20, 6);
+      });
+      expect(reminders.scheduled, isEmpty);
+      expect(find.text('Vai ficar até mais tarde?').hitTestable(), findsOneWidget);
+      expect(find.text('Sua saída era às 17:00 e ainda não foi batida.'), findsOneWidget);
+      await capture(t, 'inicio-ficar-1-pergunta');
+      await tapText(t, 'Vou ficar até mais tarde');
+      expect(find.text('Vai ficar até que horas?'), findsOneWidget);
+      await t.tap(find.text('18:00'));
+      await t.tap(find.text('Fechamento'));
+      await t.pumpAndSettle();
+      await tapText(t, 'Me avise às 18:00');
+      expect(find.textContaining('Os avisos estão desativados neste celular'), findsOneWidget);
+      await tapText(t, 'Entendi');
+      expect(find.text('Você fica até as 18:00').hitTestable(), findsOneWidget);
+      expect(find.text('Vai ficar até mais tarde?'), findsNothing);
+      await capture(t, 'inicio-ficar-2-combinado');
+      server.now = DateTime.utc(2026, 11, 11, 21, 1);
+      await s.punch!.refresh();
+      await t.pumpAndSettle();
+      expect(find.text('Hora de bater a saída').hitTestable(), findsOneWidget);
+      await capture(t, 'inicio-ficar-3-hora');
+      await tapText(t, 'Bater a saída agora');
+      expect(find.text('Hora de bater a saída').hitTestable(), findsNothing);
+    });
+
+    testWidgets('mensagem do início: celular estreito com letra grande não estoura', (t) async {
+      t.view.physicalSize = const Size(320, 640) * t.view.devicePixelRatio;
+      t.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await pumpReal(t, setup: (s, l, c, r) {
+        fiveAfter(s, l, c, r);
+        s.now = DateTime.utc(2026, 11, 11, 20, 6);
+      });
+      expect(find.text('Vai ficar até mais tarde?'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('aviso parado da saída: o toque abre o início, com a pergunta', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (s, l, c, r) {
+        fiveAfter(s, l, c, r);
+        s.now = DateTime.utc(2026, 11, 11, 20, 6);
+      });
+      await t.tap(find.text('Mais').last);
+      await t.pumpAndSettle();
+      expect(find.text('Vai ficar até mais tarde?').hitTestable(), findsNothing);
+      reminders.openHome!();
+      await t.pumpAndSettle();
+      expect(find.text('Vai ficar até mais tarde?').hitTestable(), findsOneWidget);
     });
 
     testWidgets('Vou ficar sem desbloquear: nada abre por cima da tela bloqueada', (t) async {
