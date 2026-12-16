@@ -140,13 +140,16 @@ class PunchController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// O app voltou para a frente com uma saída pendente: confere se ela não
-  /// foi batida no tablet enquanto isso.
-  Future<void> recheckExits() async {
-    final at = _loadedAt;
-    if (openExits.isEmpty || (at != null && _d.now().difference(at) < const Duration(minutes: 1))) return;
+  /// O app voltou para a frente (ou segue aberto): confere de novo os pontos e
+  /// a escala, se a última leitura já passou de [olderThan]. Vale também sem
+  /// saída pendente: a jornada lida antes da entrada, ou ontem, não sabe que
+  /// há uma saída por bater, e a mensagem do início não apareceria.
+  Future<void> recheckExits({Duration olderThan = const Duration(minutes: 1)}) async {
+    final at = _askedAt;
+    if (at != null && _d.now().difference(at).abs() < olderThan) return;
     await refresh();
   }
+
   AlarmScreenData? _stay;
 
   /// "Vou ficar até mais tarde": para de tocar, pede para desbloquear e abre a
@@ -284,6 +287,9 @@ class PunchController extends ChangeNotifier {
 
   /// Quando [_attendance] chegou, pelo relógio do aparelho.
   DateTime? _loadedAt;
+
+  /// Quando a jornada foi pedida pela última vez, mesmo sem resposta.
+  DateTime? _askedAt;
   Attendance? get attendance => _attendance;
   bool _loading = false;
   bool get loading => _loading;
@@ -316,6 +322,7 @@ class PunchController extends ChangeNotifier {
   /// em seguida, sem segurar quem espera por esta carga.
   Future<void> load(String tenantId) async {
     _tenantId = tenantId;
+    _askedAt = _d.now();
     _loading = true;
     _error = null;
     notifyListeners();
@@ -559,7 +566,9 @@ class PunchController extends ChangeNotifier {
       }
       _provisional.remove(draft.attemptId);
       await _endStay(linkId);
-      await refresh();
+      // Sempre uma leitura nova: a que estiver em andamento (o app acabou de
+      // voltar da câmera) pode ter saído antes deste ponto.
+      await load(t);
       // Sem rede logo depois do ponto: o lembrete sai mesmo assim.
       if (_error != null) await _reschedule();
       // O tipo é o que o SERVIDOR decidiu (nunca suposto pelo app).
@@ -617,6 +626,7 @@ class PunchController extends ChangeNotifier {
     _stayPlans = const [];
     _openHome = false;
     _loadedAt = null;
+    _askedAt = null;
     notifyListeners();
     await _inOrder(() async {
       try {

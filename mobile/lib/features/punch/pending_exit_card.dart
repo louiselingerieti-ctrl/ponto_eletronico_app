@@ -29,7 +29,13 @@ class _PendingExitCardState extends State<PendingExitCard> with WidgetsBindingOb
   void initState() {
     super.initState();
     // Com o app aberto, a mensagem aparece sozinha quando chega a hora.
-    _tick = Timer.periodic(const Duration(seconds: 20), (_) => setState(() {}));
+    _tick = Timer.periodic(const Duration(seconds: 20), (_) {
+      setState(() {});
+      // Parado na tela: os pontos batidos no tablet também precisam chegar.
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(widget.controller.recheckExits(olderThan: const Duration(minutes: 10)));
+      }
+    });
     WidgetsBinding.instance.addObserver(this);
   }
 
