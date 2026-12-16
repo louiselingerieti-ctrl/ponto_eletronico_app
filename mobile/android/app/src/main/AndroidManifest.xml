@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Rede: login e registro do ponto no backend (modo real). -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Localização na hora de registrar o ponto (uma leitura, com o app aberto).
@@ -20,6 +21,11 @@
          14+ a pessoa libera em "Notificações em tela cheia"; sem isso o alarme
          toca do mesmo jeito, no alto da tela. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <!-- Com o celular EM USO o Android mostra só uma faixa, que some com o som
+         ainda tocando. Se a pessoa liberar "Aparecer sobre outros apps", a tela
+         do alarme abre por cima, com os botões (ver AlarmWindow.kt). O app não
+         usa a permissão para mais nada. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <!-- Câmera: o app PEDE a permissão na hora da foto do + Registrar (nunca
          em segundo plano). Celular sem câmera ainda instala o app. -->
     <uses-permission android:name="android.permission.CAMERA"/>
@@ -34,6 +40,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application
         android:allowBackup="false"
+        android:appComponentFactory="br.com.ponto.ponto_colaborador.PontoComponentFactory"
+        tools:replace="android:appComponentFactory"
         android:fullBackupContent="false"
         android:label="Ponto Casa do Futuro"
         android:name="${applicationName}"
@@ -72,6 +80,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:screenOrientation="portrait"
             android:taskAffinity=""
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"

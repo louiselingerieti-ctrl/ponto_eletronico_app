@@ -253,6 +253,8 @@ class FakeReminders implements PunchReminders {
 
   @override
   Future<AlarmScreenData?> ringingAlarm() async => ringing;
+  @override
+  Future<bool> isRinging(AlarmScreenData a) async => ringing?.id == a.id;
 
   @override
   Future<bool> fullScreenEnabled() async => fullScreen;
@@ -260,6 +262,17 @@ class FakeReminders implements PunchReminders {
   Future<bool> requestFullScreen() async {
     fullScreenRequests++;
     return fullScreen = grantFullScreen;
+  }
+
+  bool overApps = false;
+  bool grantOverApps = true;
+  int overAppsRequests = 0;
+  @override
+  Future<bool> overAppsEnabled() async => overApps;
+  @override
+  Future<bool> requestOverApps() async {
+    overAppsRequests++;
+    return overApps = grantOverApps;
   }
 
   @override
@@ -1176,6 +1189,20 @@ void main() {
       expect([reminders.stopped, reminders.leaves], [<int>[], 1]);
     });
 
+    testWidgets('o mesmo alarme chega duas vezes (aviso e tela): dispensar não abre de novo', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.on = true);
+      final a = alarmOf(reminders, ReminderStage.onTime);
+      reminders.ring(a);
+      await t.pumpAndSettle();
+      reminders.ring(a);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Dispensar').hitTestable());
+      await t.pumpAndSettle();
+      reminders.tap(); // qualquer novidade do ponto não traz a tela de volta
+      await t.pumpAndSettle();
+      expect(find.text('Hora de bater a saída').hitTestable(), findsNothing);
+    });
+
     testWidgets('a tela do alarme nunca fica além do tempo do som, mesmo sem notícia do Android', (t) async {
       final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r.on = true);
       reminders.ring(alarmOf(reminders, ReminderStage.onTime));
@@ -1220,16 +1247,36 @@ void main() {
       final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) {
         r.on = true;
         r.exact = true;
+        r.overApps = true;
       });
       await openSettings(t);
       expect(find.text('Alarme do ponto'), findsOneWidget);
       expect(find.text('Alarme em tela cheia'), findsOneWidget);
-      expect(find.text('Liberado'), findsNWidgets(2), reason: 'notificações e alarmes já liberados');
+      expect(find.text('Liberado'), findsNWidgets(3), reason: 'notificações, alarmes e por cima de outros apps já liberados');
       await tapText(t, 'Permitir');
       expect(reminders.fullScreenRequests, 1);
-      expect(find.text('Liberado'), findsNWidgets(3));
+      expect(find.text('Liberado'), findsNWidgets(4));
       await tapText(t, 'Testar');
       expect(reminders.tests, 1);
+    });
+
+    testWidgets('Configurações: alarme por cima de outros apps; voltar sem liberar explica a configuração restrita', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) {
+        r.on = true;
+        r.exact = true;
+        r.fullScreen = true;
+        r.grantOverApps = false;
+      });
+      await openSettings(t);
+      expect(find.text('Alarme por cima de outros apps'), findsOneWidget);
+      expect(find.textContaining('Configuração restrita'), findsNothing);
+      await tapText(t, 'Permitir');
+      expect(reminders.overAppsRequests, 1);
+      expect(find.textContaining('Configuração restrita'), findsOneWidget);
+      reminders.grantOverApps = true;
+      await tapText(t, 'Permitir');
+      expect(find.textContaining('Configuração restrita'), findsNothing);
+      expect(find.text('Liberado'), findsNWidgets(4));
     });
 
     const semEscalaAntes = 'Você está sem escala definida hoje. O ponto pode ser registrado normalmente; procure o RH para cadastrar sua escala.';

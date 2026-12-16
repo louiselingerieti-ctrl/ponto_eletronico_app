@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
 import '../punch/punch_controller.dart';
+import '../punch/punch_widgets.dart' show overAppsHelp;
 
 /// Perfil: alarme do ponto. Mostra o que o Android já liberou e oferece
 /// "Permitir" no que falta, mais o teste do som. Cada pedido só sai de um toque.
@@ -31,6 +32,12 @@ class AlarmSettingsCard extends StatelessWidget {
                 subtitle: 'Para acender a tela, mesmo bloqueada.',
                 allowed: on && controller.alarmFullScreen,
                 onAllow: on ? controller.enableFullScreen : null,
+              ),
+              _PermissionRow(
+                title: 'Alarme por cima de outros apps',
+                subtitle: controller.overAppsRefused ? overAppsHelp : 'Para abrir a tela do alarme com o celular em uso. Na lista do Android, toque em Ponto Casa do Futuro e ligue.',
+                allowed: on && controller.alarmOverApps,
+                onAllow: on ? controller.enableOverApps : null,
               ),
               if (on)
                 _Row(
