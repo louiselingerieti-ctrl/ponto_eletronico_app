@@ -44,9 +44,42 @@ class BreakPlan {
   final String endsAt;
 }
 
+enum BankDayOffKind { full, lateEntry, earlyExit }
+
+/// Folga do banco de horas combinada com o RH: o dia inteiro, ou a entrada
+/// mais tarde / a saída mais cedo no horário [at].
+@immutable
+class BankDayOff {
+  const BankDayOff({required this.kind, required this.usesMinutes, this.at});
+
+  /// null = sem folga, ou formato que esta versão não conhece (vale a escala).
+  static BankDayOff? parse(Object? raw) {
+    if (raw is! Map) return null;
+    final at = raw['at'], uses = raw['usesMinutes'];
+    final kind = switch (raw['kind']) {
+      'full' => BankDayOffKind.full,
+      'late_entry' => BankDayOffKind.lateEntry,
+      'early_exit' => BankDayOffKind.earlyExit,
+      _ => null,
+    };
+    if (kind == null || uses is! num || (kind != BankDayOffKind.full && (at is! String || !_isHm(at)))) return null;
+    return BankDayOff(kind: kind, usesMinutes: uses.round(), at: kind == BankDayOffKind.full ? null : at as String);
+  }
+
+  final BankDayOffKind kind;
+
+  /// HH:MM combinado; null no dia inteiro.
+  final String? at;
+
+  /// Quanto usa do banco, pela escala.
+  final int usesMinutes;
+
+  bool get full => kind == BankDayOffKind.full;
+}
+
 @immutable
 class DayPlan {
-  const DayPlan({required this.date, required this.kind, this.startsAt, this.endsAt, this.breaks = const [], this.overnight = false, this.scheduleName, this.notExpected = false});
+  const DayPlan({required this.date, required this.kind, this.startsAt, this.endsAt, this.breaks = const [], this.overnight = false, this.scheduleName, this.notExpected = false, this.bankOff});
 
   /// Intervalos previstos do dia, em ordem. Vazio quando a escala não traz
   /// o horário do intervalo (só a duração, ou nenhum).
@@ -65,11 +98,41 @@ class DayPlan {
   final String? scheduleName;
 
   /// A pessoa não é esperada neste dia, mesmo com jornada na escala: férias,
-  /// outro afastamento ou feriado. O ponto continua liberado; só os avisos calam.
+  /// outro afastamento, feriado ou folga do banco de dia inteiro. O ponto continua liberado; só os avisos calam.
   final bool notExpected;
 
+  /// Folga do banco de horas do dia, se houver.
+  final BankDayOff? bankOff;
+
+  bool get fullDayOff => kind == DayKind.work && (bankOff?.full ?? false);
+
+  /// A entrada e a saída esperadas: as combinadas com o RH na folga do banco
+  /// ou as da escala.
+  String? get agreedStart => bankOff?.kind == BankDayOffKind.lateEntry ? bankOff!.at : startsAt;
+  String? get agreedEnd => bankOff?.kind == BankDayOffKind.earlyExit ? bankOff!.at : endsAt;
+
+  /// Os intervalos que ainda cabem entre a entrada e a saída combinadas.
+  List<BreakPlan> get agreedBreaks {
+    final starts = startsAt, from = agreedStart, to = agreedEnd;
+    if (bankOff?.at == null || starts == null || from == null || to == null || !_isHm(starts) || !_isHm(to)) return breaks;
+    // Minutos desde o começo da jornada: vale também no turno da noite.
+    int since(String hm) => (_minutes(hm) - _minutes(starts)) % (24 * 60);
+    return [
+      for (final b in breaks)
+        if (_isHm(b.startsAt) && _isHm(b.endsAt) && since(b.startsAt) >= since(from) && since(b.endsAt) <= since(to)) b,
+    ];
+  }
+
+  /// A saída esperada cai no dia seguinte.
+  bool get agreedOvernight {
+    final starts = startsAt, to = agreedEnd;
+    if (bankOff?.kind != BankDayOffKind.earlyExit || starts == null || to == null) return overnight;
+    return to.compareTo(starts) < 0;
+  }
+
   String get summary => switch (kind) {
-        DayKind.work => '$startsAt às $endsAt${overnight ? ' (do dia seguinte)' : ''}',
+        DayKind.work when fullDayOff => 'Folga do banco de horas',
+        DayKind.work => '$agreedStart às $agreedEnd${agreedOvernight ? ' (do dia seguinte)' : ''}',
         DayKind.off => 'Folga',
         DayKind.exempt => 'Sem registro de ponto',
         DayKind.unassigned => 'Sem escala definida',
@@ -586,22 +649,23 @@ abstract interface class PunchReminders {
   Future<void> clear();
 }
 
-/// Marcações previstas do dia, com o instante (no fuso da operação, guardado
+/// Marcações previstas do dia (na folga do banco de parte do dia, com a entrada
+/// ou a saída combinada), com o instante (no fuso da operação, guardado
 /// como UTC "ingênuo"). Horário depois da meia-noite em turno noturno cai no
 /// dia seguinte.
 List<(PunchMark, DateTime)> plannedMarks(DayPlan d) {
-  final starts = d.startsAt, ends = d.endsAt;
-  if (d.kind != DayKind.work || starts == null || ends == null || !_isHm(starts) || !_isHm(ends)) return const [];
+  final starts = d.startsAt, ends = d.agreedEnd, enters = d.agreedStart;
+  if (d.kind != DayKind.work || starts == null || ends == null || enters == null || !_isHm(starts) || !_isHm(ends) || !_isHm(enters)) return const [];
   final start = _at(d.date, starts);
   DateTime after(String hm) {
     final t = _at(d.date, hm);
     return t.isBefore(start) ? t.add(const Duration(days: 1)) : t;
   }
 
-  final end = _at(d.date, ends).add(Duration(days: d.overnight ? 1 : 0));
+  final end = _at(d.date, ends).add(Duration(days: d.agreedOvernight ? 1 : 0));
   return [
-    (PunchMark.entry, start),
-    for (final b in d.breaks.where((b) => _isHm(b.startsAt) && _isHm(b.endsAt))) ...[
+    (PunchMark.entry, after(enters)),
+    for (final b in d.agreedBreaks.where((b) => _isHm(b.startsAt) && _isHm(b.endsAt))) ...[
       (PunchMark.breakOut, after(b.startsAt)),
       (PunchMark.breakIn, after(b.endsAt)),
     ],
@@ -718,7 +782,7 @@ int _markBaseId(int link, int day, int mark) => 1000 + link * 10000 + day * 100 
 /// HOJE já feitas saem pela contagem de pontos CONFIRMADOS de hoje (o
 /// servidor decide o tipo por alternância): com 1 ponto, a entrada já foi
 /// batida; com 2, também a marcação seguinte; e assim por diante.
-/// Férias, afastamento e feriado não avisam, salvo HOJE para quem bateu a
+/// Férias, afastamento, feriado e folga do banco não avisam, salvo HOJE para quem bateu a
 /// entrada e está trabalhando: aí os avisos que faltam valem até a saída.
 List<PunchReminder> buildReminders(Attendance a, {required String nowDate, required String nowTime, List<StayPlan> stays = const []}) {
   final now = _at(nowDate, nowTime);
@@ -762,6 +826,7 @@ List<PunchReminder> buildReminders(Attendance a, {required String nowDate, requi
 
 final _hm = RegExp(r'^\d{2}:\d{2}$');
 bool _isHm(String s) => _hm.hasMatch(s);
+int _minutes(String hm) => int.parse(hm.substring(0, 2)) * 60 + int.parse(hm.substring(3, 5));
 
 DateTime _at(String date, String hm) => DateTime.utc(
       int.parse(date.substring(0, 4)),

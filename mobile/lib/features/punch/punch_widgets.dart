@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app_services.dart';
 import '../../app/shell.dart';
 import '../../shared/format/dates_pt.dart';
 import '../../shared/icons/lucide.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
+import '../records/hour_bank_model.dart' show formatPaid;
+import '../streak/streak_models.dart' show StreakStatus;
 import 'punch_controller.dart';
 import 'punch_models.dart';
 import 'punch_roles.dart';
@@ -65,9 +68,14 @@ class _LinkCard extends StatelessWidget {
     final c = context.cdf;
     final today = link.today;
     final confirmed = link.punchesToday.where((p) => p.confirmed).toList()..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
+    final bankOff = today?.bankOff;
+    if (today != null && today.fullDayOff && confirmed.isEmpty) {
+      return _BankDayOffCard(usesMinutes: bankOff!.usesMinutes, company: showCompany ? link.companyName : null, canPunch: link.canPunch);
+    }
+    final breaks = today == null || today.fullDayOff ? const <BreakPlan>[] : today.agreedBreaks;
     final roles = controller.rolesToday(link);
     final next = link.canPunch ? controller.nextPunch(link.employmentLinkId) : null;
-    final lunch = today == null || today.breaks.isEmpty ? '' : ' · almoço ${today.breaks.first.startsAt} às ${today.breaks.first.endsAt}';
+    final lunch = breaks.isEmpty ? '' : ' · almoço ${breaks.first.startsAt} às ${breaks.first.endsAt}';
     return Surface(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
@@ -85,6 +93,12 @@ class _LinkCard extends StatelessWidget {
             ]),
           ),
         ]),
+        if (bankOff != null && !bankOff.full)
+          _SoftBox(
+            key: const ValueKey('bank-agreed'),
+            title: 'Combinado com o RH',
+            text: 'Hoje você ${bankOff.kind == BankDayOffKind.lateEntry ? 'entra' : 'sai'} às ${bankOff.at}. Usa ${formatPaid(bankOff.usesMinutes)} do seu banco de horas.',
+          ),
         if (confirmed.isEmpty)
           const BodyText('Nenhum ponto registrado hoje.', top: 14)
         else
@@ -105,6 +119,82 @@ class _LinkCard extends StatelessWidget {
         else
           const Muted('A empresa está desativada no sistema. Procure o RH.', top: 10),
       ]),
+    );
+  }
+}
+
+/// O dia inteiro de folga do banco de horas, enquanto não há ponto hoje: no
+/// lugar do "Seu ponto hoje". O ponto continua liberado pelo + Registrar.
+class _BankDayOffCard extends StatelessWidget {
+  const _BankDayOffCard({required this.usesMinutes, required this.company, required this.canPunch});
+  final int usesMinutes;
+  final String? company;
+  final bool canPunch;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cdf;
+    final score = AppScope.of(context).attendanceScore;
+    final paused = score != null && score.status == StreakStatus.paused && score.current > 0;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Surface(
+        key: const ValueKey('bank-day-off'),
+        margin: EdgeInsets.only(bottom: paused ? 12 : 20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(company == null ? 'Hoje' : 'Hoje · $company', style: cdfText(13, color: c.sub)),
+          const SizedBox(height: 2),
+          const H2('Folga do banco de horas', size: 25),
+          const SizedBox(height: 6),
+          Text('Usa ${formatPaid(usesMinutes)} do seu banco. O alarme não toca hoje.', style: cdfText(13, color: c.sub, height: 1.4)),
+          if (canPunch) const _SoftBox(title: 'Vai trabalhar mesmo assim?', text: 'Pode registrar o ponto normalmente. O RH será avisado.'),
+        ]),
+      ),
+      if (paused)
+        Surface(
+          key: const ValueKey('streak-paused'),
+          child: MergeSemantics(
+            child: Row(children: [
+              ExcludeSemantics(
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.circular(20)),
+                  child: Text('${score.current}', style: cdfText(15, weight: 800, color: c.ink)),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Ofensiva pausada', style: cdfText(14, weight: 700, color: c.ink)),
+                  Text(score.current == 1 ? 'Seu dia fica guardado.' : 'Seus ${score.current} dias ficam guardados.', style: cdfText(13, color: c.sub, height: 1.4)),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+    ]);
+  }
+}
+
+/// Caixa neutra dentro do cartão: título em negrito e uma frase.
+class _SoftBox extends StatelessWidget {
+  const _SoftBox({super.key, required this.title, required this.text});
+  final String title, text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cdf;
+    return MergeSemantics(
+      child: Container(
+        margin: const EdgeInsets.only(top: 12),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(color: c.bg, borderRadius: BorderRadius.circular(14)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, style: cdfText(14, weight: 700, color: c.ink)),
+          Text(text, style: cdfText(13, color: c.sub, height: 1.45)),
+        ]),
+      ),
     );
   }
 }

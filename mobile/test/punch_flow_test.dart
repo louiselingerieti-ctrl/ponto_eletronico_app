@@ -54,6 +54,9 @@ class FakePunchServer {
 
   /// Afastamento e feriado por data, como o servidor manda (o dia continua 'work').
   Map<String, String> leaves = {};
+
+  /// Folga do banco de horas por data (servidor antigo: o campo nem vem).
+  Map<String, Map<String, Object?>> banksOff = {};
   Map<String, String> holidays = {};
 
   /// Hoje no servidor (as capturas usam outra data).
@@ -73,6 +76,7 @@ class FakePunchServer {
         'scheduleName': kind == 'work' ? 'Comercial 40h' : null,
         'leave': leaves[date] == null ? null : {'kind': leaves[date]},
         'holiday': holidays[date] == null ? null : {'name': holidays[date]},
+        'bankOff': ?banksOff[date],
       };
 
   String get nextKind => punches.where((p) => p['status'] == 'confirmed').lastOrNull?['kind'] == 'entry' ? 'exit' : 'entry';
@@ -348,6 +352,19 @@ void main() {
       expect(l.today!.summary, '08:00 às 17:00');
       expect(l.days[3].summary, 'Folga');
       expect(server.requests.single.headers.containsKey('origin'), isFalse, reason: 'leitura não precisa de Origin');
+    });
+
+    test('folga do banco: o dia inteiro não é esperado; a de parte do dia muda o horário; férias valem no lugar', () async {
+      server.banksOff = {
+        '2026-11-11': {'kind': 'late_entry', 'at': '10:00', 'usesMinutes': 120},
+        '2026-11-12': {'kind': 'full', 'at': null, 'usesMinutes': 480},
+      };
+      var days = (await gw.attendance(_tenant)).links.single.days;
+      expect([days[0].summary, days[0].notExpected, days[0].bankOff!.usesMinutes], ['10:00 às 17:00', false, 120]);
+      expect([days[1].summary, days[1].notExpected], ['Folga do banco de horas', true]);
+      server.leaves = {'2026-11-12': 'vacation'};
+      days = (await gw.attendance(_tenant)).links.single.days;
+      expect([days[1].bankOff, days[1].notExpected], [null, true]);
     });
 
     test('lê os intervalos da escala (lista nova e, de servidor antigo, o par de campos)', () async {

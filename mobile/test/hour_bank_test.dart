@@ -69,6 +69,11 @@ void main() {
       expect(show(const BankDay(date: 'x', balanceMin: 90, approvedMin: 60, rejectedMin: 30, status: OvertimeStatus.approved)),
           '+1h00|success|Aprovada em parte (30min recusada)|Aprovada');
       expect(show(const BankDay(date: 'x', balanceMin: -15)), '-0h15|danger|Saiu do banco|Atraso ou saída mais cedo');
+      expect(show(const BankDay(date: 'x', balanceMin: -480, bankOff: BankOff.full)), '-8h00|danger|Combinada com o RH. Não conta como falta.|Folga do banco');
+      expect(show(const BankDay(date: 'x', balanceMin: -120, bankOff: BankOff.lateEntry)), '-2h00|danger|Entrada mais tarde combinada com o RH.|Folga do banco');
+      // Trabalhou mais que o previsto na folga: vale a hora a mais.
+      expect(show(const BankDay(date: 'x', balanceMin: 45, approvedMin: 45, status: OvertimeStatus.approved, bankOff: BankOff.full)), '+0h45|success|Entrou no banco|Aprovada');
+      expect(BankOff.parse('outra'), isNull);
       expect(show(const BankDay(date: 'x', balanceMin: 0, absenceMin: 480)), '8h|danger|Falta: desconto em folha, fora do banco|Falta · desconto em folha');
       expect(show(const BankDay(date: 'x', balanceMin: 30, rejectedMin: 30, status: OvertimeStatus.rejected)), '+30min|struck|Não entrou no banco|Recusada');
       expect(OvertimeStatus.parse('outra'), OvertimeStatus.none);

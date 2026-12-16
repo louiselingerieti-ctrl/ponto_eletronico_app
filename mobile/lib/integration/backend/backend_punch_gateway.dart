@@ -150,6 +150,7 @@ class BackendPunchGateway implements PunchGateway {
       'outside' => DayKind.outside,
       _ => DayKind.unassigned,
     };
+    final bankOff = kind == DayKind.work && raw['leave'] == null && raw['holiday'] == null ? BankDayOff.parse(raw['bankOff']) : null;
     return DayPlan(
       date: raw['date'] as String,
       kind: kind,
@@ -158,7 +159,8 @@ class BackendPunchGateway implements PunchGateway {
       breaks: _breaks(raw),
       overnight: raw['overnight'] == true,
       scheduleName: raw['scheduleName'] as String?,
-      notExpected: raw['leave'] != null || raw['holiday'] != null,
+      notExpected: raw['leave'] != null || raw['holiday'] != null || (bankOff?.full ?? false),
+      bankOff: bankOff,
     );
   }
 

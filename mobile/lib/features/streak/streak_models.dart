@@ -6,7 +6,7 @@
 library;
 
 /// lit = trabalhou (sol aceso); missed = falta; pending = hoje, ainda sem
-/// ponto; paused = afastado; rest = folga, feriado ou sem escala.
+/// ponto; paused = afastado ou folga do banco; rest = folga, feriado ou sem escala.
 enum StreakDayState {
   lit,
   missed,
@@ -24,7 +24,7 @@ enum StreakDayState {
 }
 
 /// active = valendo; pending = valendo, falta o ponto de hoje; paused =
-/// afastado hoje; lost = a última falta zerou; none = ainda sem dia com ponto.
+/// afastado ou de folga do banco hoje; lost = a última falta zerou; none = ainda sem dia com ponto.
 enum StreakStatus {
   active,
   pending,
@@ -166,7 +166,7 @@ class AttendanceScore {
   String get message => switch (status) {
         StreakStatus.active => 'Você está em dia. Volte no próximo dia de trabalho para manter o sol aceso.',
         StreakStatus.pending => 'Hoje ainda não tem batida. O sol de hoje acende quando você registrar o ponto.',
-        StreakStatus.paused => 'Você está afastado. A ofensiva fica guardada e continua quando você voltar.',
+        StreakStatus.paused => 'Você está afastado ou de folga do banco de horas. A ofensiva fica guardada e continua quando você voltar.',
         StreakStatus.lost => 'Um dia de trabalho passou sem nenhuma batida. Bata o ponto no próximo dia de trabalho para acender o primeiro sol.',
         StreakStatus.none => 'Cada dia de trabalho com ponto batido acende um sol.',
       };

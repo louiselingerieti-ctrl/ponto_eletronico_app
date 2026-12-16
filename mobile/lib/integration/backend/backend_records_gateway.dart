@@ -314,6 +314,7 @@ class BackendRecordsGateway implements RecordsGateway {
       reason: reason is String && reason.trim().isNotEmpty ? reason : null,
       // Servidor antigo, sem o campo: sem falta.
       absenceMin: absence is num ? absence.round() : 0,
+      bankOff: BankOff.parse(d['bankOff']),
     );
   }
 
