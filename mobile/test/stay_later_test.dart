@@ -265,6 +265,28 @@ void main() {
       expect(reopened.openExits.single.stay!.until, civil(19, 0));
     });
 
+    test('abriu o app antes de bater e bateu a entrada no tablet: voltando depois da saída, a pergunta aparece', () async {
+      now = utc(7, 50);
+      gateway.next = _att(now, punches: const []);
+      final c = build();
+      await c.load('t');
+      now = utc(18, 10);
+      gateway.next = _att(now);
+      await c.recheckExits();
+      expect(c.openExits, hasLength(1));
+    });
+
+    test('app aberto desde ontem: voltando hoje depois da saída, a pergunta aparece', () async {
+      now = utc(18, 10).subtract(const Duration(days: 1));
+      gateway.next = _att(now, today: '2026-11-10', punches: const [], days: const [DayPlan(date: '2026-11-10', kind: DayKind.off)]);
+      final c = build();
+      await c.load('t');
+      now = utc(18, 10);
+      gateway.next = _att(now);
+      await c.recheckExits();
+      expect(c.openExits, hasLength(1));
+    });
+
     test('voltou para o app: confere se a saída já foi batida no tablet', () async {
       now = at1805;
       gateway.next = _att(now);
