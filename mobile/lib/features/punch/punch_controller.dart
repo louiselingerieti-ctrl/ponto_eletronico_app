@@ -44,13 +44,17 @@ class PunchController extends ChangeNotifier {
   AlarmScreenData? _alarm;
 
   /// Um alarme abriu a tela cheia: o app mostra a tela do alarme.
+  /// O mesmo alarme pode chegar duas vezes (o aviso e a tela por cima dos
+  /// outros apps): com a tela dele já aberta, não há o que fazer.
   void _alarmRang(AlarmScreenData a) {
+    if (alarmOnScreen && _shown == _key(a)) return;
     _alarm = a;
     notifyListeners();
   }
 
   /// A tela do alarme está aberta (o anfitrião do app marca ao abrir e fechar).
   bool alarmOnScreen = false;
+  String? _shown;
 
   /// Alarmes cuja tela já fechou (pelo botão ou pelo tempo), com a hora.
   /// A verificação periódica não reabre a mesma tela: ela só volta pelo
@@ -86,7 +90,7 @@ class PunchController extends ChangeNotifier {
   /// O alarme desta tela ainda está tocando? (false = o som parou)
   Future<bool> stillRinging(AlarmScreenData a) async {
     try {
-      return (await _d.reminders.ringingAlarm())?.id == a.id;
+      return await _d.reminders.isRinging(a);
     } catch (_) {
       return true; // sem notícia do Android: a tela fecha pelo tempo máximo
     }
@@ -96,6 +100,7 @@ class PunchController extends ChangeNotifier {
   AlarmScreenData? takeAlarm() {
     final a = _alarm;
     _alarm = null;
+    if (a != null) _shown = _key(a);
     return a;
   }
 
@@ -264,6 +269,23 @@ class PunchController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _overApps = false;
+
+  /// A tela do alarme abre por cima de outros apps, com o celular em uso.
+  bool get alarmOverApps => _overApps;
+
+  bool _overAppsRefused = false;
+
+  /// A pessoa foi à tela do Android e voltou sem liberar: pode ter sido a
+  /// "Configuração restrita", que pede um passo a mais.
+  bool get overAppsRefused => _overAppsRefused && !_overApps;
+
+  Future<void> enableOverApps() async {
+    _overApps = await _d.reminders.requestOverApps();
+    _overAppsRefused = !_overApps;
+    notifyListeners();
+  }
+
   Future<void> testAlarm() => _d.reminders.testAlarm();
 
   /// A pessoa tocou num aviso: o app deve abrir o + Registrar.
@@ -352,6 +374,7 @@ class PunchController extends ChangeNotifier {
       _remindersOn = await _d.reminders.enabled();
       _onTime = _remindersOn && await _d.reminders.exactEnabled();
       _fullScreen = _remindersOn && await _d.reminders.fullScreenEnabled();
+      _overApps = _remindersOn && await _d.reminders.overAppsEnabled();
     } catch (_) {
       // Sem resposta do aparelho: fica o que já se sabia.
     }
@@ -388,6 +411,7 @@ class PunchController extends ChangeNotifier {
     _remindersOn = await _d.reminders.request();
     _onTime = _remindersOn && await _d.reminders.requestExact();
     _fullScreen = _remindersOn && await _d.reminders.fullScreenEnabled();
+    _overApps = _remindersOn && await _d.reminders.overAppsEnabled();
     await _reschedule();
     notifyListeners();
   }

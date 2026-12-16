@@ -68,6 +68,9 @@ class LocalPunchReminders implements PunchReminders {
   /// Canal novo: o Android não deixa mudar vibração nem importância de um
   /// canal já criado. O antigo ('ponto_horario') é apagado no início.
   static const _oldChannelId = 'ponto_horario';
+
+  /// O canal do alarme que toca (o mesmo nome está em AlarmWindow.kt).
+  static const _alarmChannelId = 'ponto_alarme';
   static final _reminderChannel = AndroidNotificationDetails(
     'ponto_horario_v2',
     'Avisos do ponto',
@@ -85,7 +88,7 @@ class LocalPunchReminders implements PunchReminders {
   /// Alarme: canal próprio com o som e o volume de ALARME.
   static AndroidNotificationDetails _alarmDetails({List<AndroidNotificationAction>? actions, Duration ringFor = alarmRingFor, bool fullScreen = true}) =>
       AndroidNotificationDetails(
-        'ponto_alarme',
+        _alarmChannelId,
         'Alarme do ponto',
         channelDescription: 'Toca na hora e 10 minutos depois de cada marcação da sua escala, mesmo no silencioso.',
         importance: Importance.max,
@@ -307,6 +310,24 @@ class LocalPunchReminders implements PunchReminders {
   }
 
   @override
+  Future<bool> overAppsEnabled() async {
+    try {
+      return await _window.invokeMethod<bool>('overAppsAllowed') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> requestOverApps() async {
+    try {
+      return await _window.invokeMethod<bool>('requestOverApps') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
   Future<void> testAlarm() async {
     await _init();
     await _plugin.show(
@@ -319,12 +340,16 @@ class LocalPunchReminders implements PunchReminders {
 
   @override
   Future<AlarmScreenData?> ringingAlarm() async {
+    // No Android a biblioteca lista os avisos SEM o payload: quem sabe qual
+    // alarme está tocando é o receptor dele (AlarmWindow.kt).
+    return AlarmScreenData.fromPayload(await _window.invokeMethod<String>('ringing'));
+  }
+
+  @override
+  Future<bool> isRinging(AlarmScreenData alarm) async {
     await _init();
-    for (final n in await _plugin.getActiveNotifications()) {
-      final a = AlarmScreenData.fromPayload(n.payload);
-      if (a != null) return a;
-    }
-    return null;
+    final active = await _plugin.getActiveNotifications();
+    return active.any((n) => n.id == alarm.id && n.channelId == _alarmChannelId);
   }
 
   @override

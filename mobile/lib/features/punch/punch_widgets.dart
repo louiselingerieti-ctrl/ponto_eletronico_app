@@ -223,6 +223,11 @@ class _PunchLine extends StatelessWidget {
   }
 }
 
+/// Voltou da tela do Android sem liberar. Em apps instalados fora da loja, o
+/// Android 15+ pode barrar com "Configuração restrita".
+const overAppsHelp = 'Ainda não liberado. Se o Android mostrar "Configuração restrita", abra Configurações › Apps › Ponto Casa do Futuro, '
+    'toque nos três pontinhos, em "Permitir configurações restritas", e tente de novo.';
+
 /// Avisos do ponto: o celular lembra 5 min antes e toca um ALARME na hora e
 /// 10 min depois de cada marcação da escala (o último só se ainda não bateu).
 class _RemindersRow extends StatelessWidget {
@@ -245,6 +250,12 @@ class _RemindersRow extends StatelessWidget {
         if (!controller.alarmFullScreen) ...[
           const Note('Sem a permissão de tela cheia, o alarme aparece só como uma faixa no alto da tela.'),
           TextAction('Permitir alarme em tela cheia', onPressed: controller.enableFullScreen),
+        ],
+        if (!controller.alarmOverApps) ...[
+          Note(controller.overAppsRefused
+              ? overAppsHelp
+              : 'Com o celular em uso, o aviso do alarme some e o som continua. Permita que a tela do alarme abra por cima dos outros apps para poder desligar: na lista do Android, toque em Ponto Casa do Futuro e ligue.'),
+          TextAction('Permitir alarme por cima de outros apps', onPressed: controller.enableOverApps),
         ],
       ]);
     }

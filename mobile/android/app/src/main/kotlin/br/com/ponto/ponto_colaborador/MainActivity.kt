@@ -22,11 +22,33 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         showOverLockIfAlarm(intent)
+        if (savedInstanceState == null) noteOverOtherApp(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         showOverLockIfAlarm(intent)
+        noteOverOtherApp(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        onScreen = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        onScreen = false
+        // A pessoa saiu da tela: quando voltar, foi ela que abriu o app.
+        overOtherApp = false
+    }
+
+    /** O alarme abriu por cima de outro app: ao fechar, devolve a pessoa a ele. */
+    private var overOtherApp = false
+
+    private fun noteOverOtherApp(intent: Intent?) {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (intent.getBooleanExtra(AlarmWindow.EXTRA_OVER, false)) overOtherApp = true
     }
 
     /**
@@ -66,7 +88,12 @@ class MainActivity : FlutterActivity() {
                             true
                         }
                     )
+                    // Alarme por cima de outros apps (ver AlarmWindow).
+                    "overAppsAllowed" -> result.success(AlarmWindow.allowed(this))
+                    "requestOverApps" -> askOverApps(result)
+                    "ringing" -> result.success(AlarmWindow.ringing(this))
                     "unlock" -> {
+                        overOtherApp = false // a pessoa segue no app
                         if (!keyguard.isKeyguardLocked) {
                             setOverLock(false)
                             result.success(true)
@@ -86,7 +113,8 @@ class MainActivity : FlutterActivity() {
                     "leave" -> {
                         val locked = keyguard.isKeyguardLocked
                         setOverLock(false)
-                        if (locked) moveTaskToBack(true)
+                        if (locked || overOtherApp) moveTaskToBack(true)
+                        overOtherApp = false
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -222,6 +250,31 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    private var overAppsWait: MethodChannel.Result? = null
+
+    /** Abre a tela do Android "Aparecer sobre outros apps"; responde na volta. */
+    private fun askOverApps(result: MethodChannel.Result) {
+        if (AlarmWindow.allowed(this)) return result.success(true)
+        overAppsWait?.success(false)
+        overAppsWait = result
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), REQUEST_OVER_APPS)
+        } catch (e: android.content.ActivityNotFoundException) {
+            overAppsWait = null
+            result.success(false)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_OVER_APPS) return
+        overAppsWait?.success(AlarmWindow.allowed(this))
+        overAppsWait = null
+    }
+
     private val permissionWaits = mutableMapOf<Int, Pair<MethodChannel.Result, () -> Boolean>>()
 
     private fun askPermissions(perms: Array<String>, code: Int, result: MethodChannel.Result, granted: () -> Boolean) {
@@ -238,14 +291,20 @@ class MainActivity : FlutterActivity() {
         result.success(granted())
     }
 
-    private companion object {
-        const val UPDATE_CHANNEL = "br.com.ponto.colaborador/update"
-        const val ALARM_CHANNEL = "br.com.ponto.colaborador/alarm"
-        const val PRESENCE_CHANNEL = "br.com.ponto.colaborador/presence"
-        const val BROWSER_CHANNEL = "br.com.ponto.colaborador/browser"
-        const val DEVICE_KEY_CHANNEL = "br.com.ponto.colaborador/device-key"
-        const val UPDATES_DIR = "updates"
-        const val REQUEST_FINE = 7101
-        const val REQUEST_BACKGROUND = 7102
+    companion object {
+        /** O app está na tela agora? (o alarme não precisa devolver a pessoa a outro app) */
+        @Volatile
+        var onScreen = false
+            private set
+
+        private const val UPDATE_CHANNEL = "br.com.ponto.colaborador/update"
+        private const val ALARM_CHANNEL = "br.com.ponto.colaborador/alarm"
+        private const val PRESENCE_CHANNEL = "br.com.ponto.colaborador/presence"
+        private const val BROWSER_CHANNEL = "br.com.ponto.colaborador/browser"
+        private const val DEVICE_KEY_CHANNEL = "br.com.ponto.colaborador/device-key"
+        private const val UPDATES_DIR = "updates"
+        private const val REQUEST_FINE = 7101
+        private const val REQUEST_BACKGROUND = 7102
+        private const val REQUEST_OVER_APPS = 7103
     }
 }

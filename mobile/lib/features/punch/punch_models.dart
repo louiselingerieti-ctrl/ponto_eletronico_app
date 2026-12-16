@@ -613,12 +613,24 @@ abstract interface class PunchReminders {
   /// Abre a tela do Android para liberar a tela cheia (só em resposta a um toque).
   Future<bool> requestFullScreen();
 
+  /// Com o celular EM USO, a tela do alarme pode abrir por cima do que a
+  /// pessoa estiver vendo ("Aparecer sobre outros apps")? Não pede nada. Sem
+  /// ela aparece só uma faixa, que some com o som ainda tocando.
+  Future<bool> overAppsEnabled();
+
+  /// Abre a tela do Android para liberar (só em resposta a um toque); responde
+  /// quando a pessoa volta.
+  Future<bool> requestOverApps();
+
   /// Toca o alarme agora, por poucos segundos, para a pessoa ouvir o som.
   Future<void> testAlarm();
 
   /// O alarme que está tocando agora (na barra de notificações), ou null.
   /// Liga a tela do alarme ao som: abre se estiver tocando, fecha se parou.
   Future<AlarmScreenData?> ringingAlarm();
+
+  /// ESTE alarme ainda toca? (false = o som parou)
+  Future<bool> isRinging(AlarmScreenData alarm);
 
   /// Para o alarme (e o aviso parado que viria depois dele).
   Future<void> stopAlarm(AlarmScreenData alarm);
