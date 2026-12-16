@@ -467,7 +467,7 @@ class PunchController extends ChangeNotifier {
     final done = [for (final p in _confirmedToday(link)) (at: p.recordedAt, kind: p.kind)];
     final role = nextRole(done, link.nextKind, plan: link.today, now: nowUtc());
     final pauses = dayRoles(done, plan: link.today).where((r) => r.isBreakOut).length;
-    final skipped = role == PunchRole.end && pauses == 0 && (link.today?.breaks.isNotEmpty ?? false);
+    final skipped = role == PunchRole.end && pauses == 0 && (link.today?.agreedBreaks.isNotEmpty ?? false);
     return (role: role, planned: plannedTime(link.today, role, pausesDone: pauses), skippedLunch: skipped);
   }
 

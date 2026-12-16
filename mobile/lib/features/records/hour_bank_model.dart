@@ -23,6 +23,23 @@ enum OvertimeStatus {
       };
 }
 
+/// Folga do banco combinada com o RH, no dia.
+enum BankOff {
+  full('Combinada com o RH. Não conta como falta.'),
+  lateEntry('Entrada mais tarde combinada com o RH.'),
+  earlyExit('Saída mais cedo combinada com o RH.');
+
+  const BankOff(this.hint);
+  final String hint;
+
+  static BankOff? parse(Object? v) => switch (v) {
+        'full' => full,
+        'late_entry' => lateEntry,
+        'early_exit' => earlyExit,
+        _ => null,
+      };
+}
+
 @immutable
 class BankDay {
   const BankDay({
@@ -34,6 +51,7 @@ class BankDay {
     this.status = OvertimeStatus.none,
     this.reason,
     this.absenceMin = 0,
+    this.bankOff,
   });
 
   final String date;
@@ -45,6 +63,9 @@ class BankDay {
 
   /// Falta: as horas previstas do dia, para desconto em folha (fora do banco).
   final int absenceMin;
+
+  /// null = sem folga (ou servidor que ainda não manda).
+  final BankOff? bankOff;
 }
 
 @immutable
@@ -142,6 +163,7 @@ enum BankBadge {
   approved('Aprovada'),
   rejected('Recusada'),
   late('Atraso ou saída mais cedo'),
+  dayOff('Folga do banco'),
   absence('Falta · desconto em folha');
 
   const BankBadge(this.label);
@@ -155,7 +177,7 @@ BankBadge? bankBadge(BankDay d) {
     OvertimeStatus.pending => BankBadge.pending,
     OvertimeStatus.approved => BankBadge.approved,
     OvertimeStatus.rejected => BankBadge.rejected,
-    OvertimeStatus.none => d.balanceMin < 0 ? BankBadge.late : null,
+    OvertimeStatus.none => d.balanceMin >= 0 ? null : d.bankOff != null ? BankBadge.dayOff : BankBadge.late,
   };
 }
 
@@ -163,7 +185,7 @@ BankBadge? bankBadge(BankDay d) {
 /// débito entra direto; falta fica fora (desconto em folha). Mesma regra do portal.
 ({String text, BankTone tone, String hint}) bankAmount(BankDay d) {
   if (d.absenceMin > 0) return (text: formatMinutes(d.absenceMin), tone: BankTone.danger, hint: 'Falta: desconto em folha, fora do banco');
-  if (d.balanceMin < 0) return (text: formatDelta(d.balanceMin), tone: BankTone.danger, hint: 'Saiu do banco');
+  if (d.balanceMin < 0) return (text: formatDelta(d.balanceMin), tone: BankTone.danger, hint: d.bankOff?.hint ?? 'Saiu do banco');
   return switch (d.status) {
     OvertimeStatus.approved => (
         text: formatDelta(d.approvedMin),

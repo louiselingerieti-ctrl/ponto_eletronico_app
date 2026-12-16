@@ -192,11 +192,17 @@ class _DayRow extends StatelessWidget {
       ]),
       if (badge != null || a.hint.isNotEmpty) ...[
         const SizedBox(height: 6),
-        Row(children: [
-          if (badge != null) _Pill.badge(badge, c),
-          const SizedBox(width: 12),
-          Expanded(child: Text(a.hint, textAlign: TextAlign.right, style: cdfText(12, color: c.sub, height: 1.35))),
-        ]),
+        // A folga tem uma frase inteira: vai embaixo do selo.
+        if (badge == BankBadge.dayOff) ...[
+          Align(alignment: Alignment.centerLeft, child: _Pill.badge(badge!, c)),
+          const SizedBox(height: 6),
+          Text(a.hint, style: cdfText(13, color: c.sub, height: 1.4)),
+        ] else
+          Row(children: [
+            if (badge != null) _Pill.badge(badge, c),
+            const SizedBox(width: 12),
+            Expanded(child: Text(a.hint, textAlign: TextAlign.right, style: cdfText(12, color: c.sub, height: 1.35))),
+          ]),
       ],
       if (reason != null) ...[
         const SizedBox(height: 8),
@@ -239,6 +245,7 @@ class _Pill extends StatelessWidget {
       BankBadge.rejected => (c.dangerSoft, c.danger, true),
       BankBadge.absence => (c.dangerSoft, c.danger, false),
       BankBadge.late => (c.bg, c.sub, false),
+      BankBadge.dayOff => (c.bg, c.ink, false),
     };
     return _Pill(label: badge.label, bg: bg, fg: fg, dot: dot);
   }

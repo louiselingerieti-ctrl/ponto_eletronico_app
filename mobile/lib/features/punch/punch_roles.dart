@@ -75,12 +75,13 @@ PunchRole nextRole(List<DayPunch> punches, PunchKind nextKind, {DayPlan? plan, r
 /// O horário previsto da batida com este papel na escala de hoje (HH:MM), se houver.
 String? plannedTime(DayPlan? plan, PunchRole role, {int pausesDone = 0}) {
   if (plan == null || plan.kind != DayKind.work) return null;
-  final b = pausesDone < plan.breaks.length ? plan.breaks[pausesDone] : null;
+  final breaks = plan.agreedBreaks;
+  final b = pausesDone < breaks.length ? breaks[pausesDone] : null;
   return switch (role) {
-    PunchRole.entry => plan.startsAt,
+    PunchRole.entry => plan.agreedStart,
     PunchRole.lunchOut || PunchRole.breakOut => b?.startsAt,
-    PunchRole.lunchIn || PunchRole.breakIn => pausesDone > 0 && pausesDone - 1 < plan.breaks.length ? plan.breaks[pausesDone - 1].endsAt : null,
-    PunchRole.end => plan.endsAt,
+    PunchRole.lunchIn || PunchRole.breakIn => pausesDone > 0 && pausesDone - 1 < breaks.length ? breaks[pausesDone - 1].endsAt : null,
+    PunchRole.end => plan.agreedEnd,
     PunchRole.exit => null,
   };
 }

@@ -182,6 +182,50 @@ void main() {
       });
     });
 
+    group('folga do banco de horas', () {
+      const lunch = [BreakPlan(startsAt: '12:00', endsAt: '13:00')];
+      DayPlan day(BankDayOffKind kind, String? at, {String starts = '08:00', String ends = '17:00', bool overnight = false, List<BreakPlan> breaks = lunch}) => DayPlan(
+            date: '2026-11-11',
+            kind: DayKind.work,
+            startsAt: starts,
+            endsAt: ends,
+            breaks: breaks,
+            overnight: overnight,
+            bankOff: BankDayOff(kind: kind, at: at, usesMinutes: 120),
+          );
+      List<String> onTime(DayPlan d) =>
+          [for (final s in slots(buildReminders(att(days: [d]), nowDate: '2026-11-11', nowTime: '05:00'))) if (s.contains('onTime')) s];
+
+      test('entrar mais tarde: o alarme da entrada passa para o horário combinado; o resto fica', () {
+        final d = day(BankDayOffKind.lateEntry, '10:00');
+        expect(onTime(d), ['entry/onTime 2026-11-11 10:00', 'breakOut/onTime 2026-11-11 12:00', 'breakIn/onTime 2026-11-11 13:00', 'exit/onTime 2026-11-11 17:00']);
+        expect(d.summary, '10:00 às 17:00');
+        // Entrada depois do almoço: não lembra de um almoço que não existe.
+        expect(onTime(day(BankDayOffKind.lateEntry, '13:00')), ['entry/onTime 2026-11-11 13:00', 'exit/onTime 2026-11-11 17:00']);
+      });
+
+      test('sair mais cedo: o alarme da saída passa para o horário combinado', () {
+        expect(onTime(day(BankDayOffKind.earlyExit, '15:00')).last, 'exit/onTime 2026-11-11 15:00');
+        expect(onTime(day(BankDayOffKind.earlyExit, '12:00')), ['entry/onTime 2026-11-11 08:00', 'exit/onTime 2026-11-11 12:00']);
+      });
+
+      test('turno da noite: o horário combinado cai no dia certo', () {
+        const none = <BreakPlan>[];
+        DayPlan night(BankDayOffKind k, String at) => day(k, at, starts: '22:00', ends: '06:00', overnight: true, breaks: none);
+        expect(onTime(night(BankDayOffKind.lateEntry, '00:30')), ['entry/onTime 2026-11-12 00:30', 'exit/onTime 2026-11-12 06:00']);
+        expect(onTime(night(BankDayOffKind.earlyExit, '23:30')), ['entry/onTime 2026-11-11 22:00', 'exit/onTime 2026-11-11 23:30']);
+        expect(night(BankDayOffKind.earlyExit, '23:30').summary, '22:00 às 23:30');
+        expect(night(BankDayOffKind.earlyExit, '04:00').summary, '22:00 às 04:00 (do dia seguinte)');
+      });
+
+      test('formato desconhecido vale a escala', () {
+        expect(BankDayOff.parse(null), isNull);
+        expect(BankDayOff.parse({'kind': 'outro', 'at': null, 'usesMinutes': 1}), isNull);
+        expect(BankDayOff.parse({'kind': 'late_entry', 'at': null, 'usesMinutes': 60}), isNull);
+        expect(BankDayOff.parse({'kind': 'full', 'at': null, 'usesMinutes': 480})!.full, isTrue);
+      });
+    });
+
     test('teto de avisos agendados: nunca passa de maxReminders, ficam os mais próximos', () {
       final days = [
         for (var i = 0; i < 7; i++)
