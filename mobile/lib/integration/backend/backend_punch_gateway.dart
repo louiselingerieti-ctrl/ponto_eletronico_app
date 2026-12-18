@@ -160,6 +160,13 @@ class BackendPunchGateway implements PunchGateway {
       overnight: raw['overnight'] == true,
       scheduleName: raw['scheduleName'] as String?,
       notExpected: raw['leave'] != null || raw['holiday'] != null || (bankOff?.full ?? false),
+      freeReason: raw['leave'] != null
+          ? (raw['leave'] is Map && (raw['leave'] as Map)['kind'] == 'vacation' ? 'Férias' : 'Afastamento')
+          : raw['holiday'] != null
+              ? 'Feriado'
+              : (bankOff?.full ?? false)
+                  ? 'Folga do banco'
+                  : null,
       bankOff: bankOff,
     );
   }

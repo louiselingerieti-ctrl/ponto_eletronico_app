@@ -171,6 +171,14 @@ void main() {
       day('2026-12-11', '11:00', '20:45');
       day('2026-12-12', '12:00', '13:30');
       r.punches.add(FakeRecordsServer.punch(n++, '2026-12-14T11:00:00.000Z', nsr: n));
+      r.schedule = (m) => FakeRecordsServer.month(m, today: '2026-12-14', undefinedWeeks: m == '2026-12' ? 1 : 0, changes: {
+            '2026-12-18': {'kind': 'off', 'startsAt': null, 'endsAt': null, 'minutes': 0},
+            '2026-12-19': {
+              'kind': 'work', 'startsAt': '09:00', 'endsAt': '13:00', 'breakMinutes': 0, 'breaks': <Object>[], 'minutes': 240, //
+              'usual': {'works': false, 'startsAt': null, 'endsAt': null},
+            },
+            '2026-12-25': {'holiday': {'name': 'Natal'}},
+          });
       r.score = {
         'today': '2026-12-14',
         'streak': {'current': 0, 'best': 0, 'status': 'none', 'recent': <Object>[]},
@@ -231,6 +239,16 @@ void main() {
     await seedDecember(t, size: const Size(400, 940));
     await tapNav(t, 'Mais');
     await capture(t, '19-mais');
+  });
+
+  testWidgets('22-minha-escala', (t) async {
+    await seedDecember(t, size: const Size(400, 1180));
+    await tapNav(t, 'Mais');
+    await t.tap(find.byKey(const ValueKey('more-schedule')));
+    await settleSimulated(t);
+    await t.tap(find.byKey(const ValueKey('schedule-2026-12-19')));
+    await settleSimulated(t);
+    await capture(t, '22-minha-escala');
   });
 
   testWidgets('20-meu-perfil', (t) async {

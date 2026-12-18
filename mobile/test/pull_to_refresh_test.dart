@@ -63,7 +63,7 @@ void main() {
       'Início': 'Bom dia, Ana.',
       'Histórico': 'Meu histórico',
       'Solicitações': 'Minhas solicitações',
-      'Mais': 'Perfil, banco de horas, configurações e ajuda',
+      'Mais': 'Perfil, escala, banco de horas e configurações',
     };
     for (final MapEntry(key: nav, value: title) in pages.entries) {
       await tapNav(t, nav);

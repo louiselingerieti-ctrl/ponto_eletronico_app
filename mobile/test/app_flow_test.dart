@@ -19,7 +19,7 @@ void main() {
         'Histórico': 'Meu histórico',
         'Registrar': 'Agora, tire sua foto',
         'Solicitações': 'Minhas solicitações',
-        'Mais': 'Perfil, banco de horas, configurações e ajuda',
+        'Mais': 'Perfil, escala, banco de horas e configurações',
         'Início': 'Bom dia, Ana.',
       };
       for (final MapEntry(key: nav, value: title) in titles.entries) {
@@ -47,7 +47,7 @@ void main() {
           Tristate.isTrue);
       // A partir do detalhe, os outros destinos continuam funcionando.
       await tapNav(t, 'Mais');
-      expect(find.text('Perfil, banco de horas, configurações e ajuda').hitTestable(), findsOneWidget);
+      expect(find.text('Perfil, escala, banco de horas e configurações').hitTestable(), findsOneWidget);
       // Voltar para Solicitações mantém o detalhe aberto (estado preservado).
       await tapNav(t, 'Solicitações');
       expect(find.text('Sua solicitação').hitTestable(), findsOneWidget);

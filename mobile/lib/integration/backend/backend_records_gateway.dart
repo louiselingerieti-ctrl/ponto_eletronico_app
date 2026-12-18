@@ -4,9 +4,10 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../features/profile/email_alerts.dart' show EmailAlert;
-import '../../features/punch/punch_models.dart' show PunchKind, LocationVerdict;
+import '../../features/punch/punch_models.dart' show BankDayOff, BreakPlan, DayKind, LocationVerdict, PunchKind;
 import '../../features/records/hour_bank_model.dart';
 import '../../features/records/records_models.dart';
+import '../../features/schedule/month_schedule_models.dart';
 import '../../features/streak/streak_models.dart';
 import 'session_store.dart';
 
@@ -22,6 +23,7 @@ import 'session_store.dart';
 /// - GET  /v1/me/photo?employmentLinkId                  → {mime, dataBase64, updatedAt}
 /// - GET  /v1/me/attendance-score?employmentLinkId       → {today, streak, month}
 /// - GET  /v1/me/hour-bank                               → {links: [...]}
+/// - GET  /v1/me/schedule?employmentLinkId&month          → {today, days, minutes, ...}
 /// Todas levam `X-Tenant-Id`; as escritas, `Origin` igual à origem da API.
 ///
 /// Nunca registra (log) cookie ou corpo de resposta.
@@ -274,7 +276,53 @@ class BackendRecordsGateway implements RecordsGateway {
     return [for (final raw in _list(j['links'])) _bankLink(_map(raw))];
   }
 
+  /// Servidor antigo, sem a rota: 404 genérico (sem código) → null.
+  @override
+  Future<MonthSchedule?> mySchedule(String tenantId, String employmentLinkId, {required String month}) async {
+    final headers = await _headers(tenantId);
+    final r = await _send(() => _client.get(_u('/v1/me/schedule', {'employmentLinkId': employmentLinkId, 'month': month}), headers: headers));
+    if (r.statusCode == 404 && _failure(r) == RecordsFailure.server) return null;
+    final j = _check(r, 200);
+    return MonthSchedule(
+      month: _str(j, 'month'),
+      today: _str(j, 'today'),
+      days: [for (final raw in _list(j['days'])) _monthDay(_map(raw))],
+      minutes: _int(j, 'minutes'),
+      workDays: _int(j, 'workDays'),
+      daysOff: _int(j, 'daysOff'),
+      undefinedWeeks: _int(j, 'undefinedWeeks'),
+    );
+  }
+
   // ------------------------------------------------------------- conversão
+
+  static MonthDay _monthDay(Map<String, Object?> d) {
+    String? text(Object? v) => v is String ? v : null;
+    final leave = d['leave'], holiday = d['holiday'], floating = d['floating'], usual = d['usual'];
+    final kind = switch (d['kind']) {
+      'work' => DayKind.work,
+      'off' => DayKind.off,
+      'exempt' => DayKind.exempt,
+      'outside' => DayKind.outside,
+      _ => DayKind.unassigned,
+    };
+    return MonthDay(
+      date: _str(d, 'date'),
+      kind: kind,
+      startsAt: text(d['startsAt']),
+      endsAt: text(d['endsAt']),
+      breaks: [
+        for (final b in _list(d['breaks']).map(_map)) BreakPlan(startsAt: _str(b, 'startsAt'), endsAt: _str(b, 'endsAt')),
+      ],
+      breakMinutes: _int(d, 'breakMinutes'),
+      minutes: _int(d, 'minutes'),
+      leaveKind: leave is Map ? text(leave['kind']) ?? '' : null,
+      holiday: holiday is Map ? text(holiday['name']) ?? 'Feriado' : null,
+      bankOff: kind == DayKind.work && leave == null && holiday == null ? BankDayOff.parse(d['bankOff']) : null,
+      floatingPending: floating is Map && floating['state'] == 'pending',
+      usual: usual is Map ? UsualShift(startsAt: text(usual['startsAt']), endsAt: text(usual['endsAt'])) : null,
+    );
+  }
 
   static HourBankLink _bankLink(Map<String, Object?> m) {
     final expiring = m['expiring'];

@@ -60,6 +60,47 @@ class FakeRecordsServer {
   Map<String, Object?>? hourBank;
   int scoreGets = 0;
 
+  /// Minha escala (GET /v1/me/schedule) por mês (AAAA-MM). null = servidor antigo, sem a rota.
+  Map<String, Object?> Function(String month)? schedule;
+
+  /// Um mês comercial (seg a sex, 08:00 às 17:00), com os dias de [changes] no lugar.
+  static Map<String, Object?> month(String month, {String today = '2026-11-11', Map<String, Map<String, Object?>> changes = const {}, int undefinedWeeks = 0}) {
+    final first = DateTime.utc(int.parse(month.substring(0, 4)), int.parse(month.substring(5, 7)));
+    final days = <Map<String, Object?>>[];
+    for (var d = first; d.month == first.month; d = d.add(const Duration(days: 1))) {
+      final date = d.toIso8601String().substring(0, 10);
+      final works = d.weekday <= 5;
+      days.add({
+        'date': date,
+        'kind': works ? 'work' : 'off',
+        'startsAt': works ? '08:00' : null,
+        'endsAt': works ? '17:00' : null,
+        'breakMinutes': works ? 60 : 0,
+        'breaks': [
+          if (works) {'startsAt': '12:00', 'endsAt': '13:00'}
+        ],
+        'overnight': false,
+        'scheduleName': 'Comercial',
+        'leave': null,
+        'holiday': null,
+        'minutes': works ? 480 : 0,
+        'usual': null,
+        ...?changes[date],
+      });
+    }
+    final work = days.where((d) => d['kind'] == 'work').toList();
+    return {
+      'employmentLinkId': link,
+      'month': month,
+      'today': today,
+      'days': days,
+      'minutes': work.fold<int>(0, (n, d) => n + (d['minutes']! as int)),
+      'workDays': work.length,
+      'daysOff': days.length - work.length,
+      'undefinedWeeks': undefinedWeeks,
+    };
+  }
+
   static Map<String, Object?> punch(int n, String recordedAt, {String kind = 'entry', String status = 'confirmed', String source = 'app',
           String locationStatus = 'inside', String? areaName = 'Loja Centro', int? distanceM = 30, bool mock = false, int? nsr, String? workDate,
           String? method, Map<String, Object?>? review}) =>
@@ -177,6 +218,11 @@ class FakeRecordsServer {
         }
         final hb = hourBank;
         if (r.method == 'GET' && path == '/v1/me/hour-bank' && hb != null) return _json(hb);
+        final sch = schedule;
+        if (r.method == 'GET' && path == '/v1/me/schedule' && sch != null) {
+          if (q['employmentLinkId'] != link) return _error(404, 'employment_link_not_found');
+          return _json(sch(q['month']!));
+        }
         if (r.method == 'GET' && path == '/v1/me/photo' && !photoRouteMissing) {
           photoGets++;
           if (q['employmentLinkId'] != link) return _error(404, 'employment_link_not_found');

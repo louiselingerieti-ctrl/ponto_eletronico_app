@@ -14,6 +14,7 @@ import '../permissions/permissions_page.dart';
 import '../punch/pending_exit_card.dart';
 import '../punch/punch_controller.dart';
 import '../punch/punch_widgets.dart';
+import '../schedule/next_days_card.dart';
 
 /// Início: saudação, ponto de hoje (modo real), Minha área, envio e
 /// atividade recente. A localização mostrada aqui é a da ÚLTIMA detecção (ou
@@ -38,6 +39,7 @@ class HomePage extends StatelessWidget {
       if (punch != null) ...[
         PendingExitCard(controller: punch),
         PunchTodayCard(controller: punch),
+        NextDaysCard(controller: punch),
         _RealAreaCard(controller: punch),
       ] else ...[
         _DemoAreaCard(backend: b, last: last),

@@ -79,7 +79,7 @@ class BankDayOff {
 
 @immutable
 class DayPlan {
-  const DayPlan({required this.date, required this.kind, this.startsAt, this.endsAt, this.breaks = const [], this.overnight = false, this.scheduleName, this.notExpected = false, this.bankOff});
+  const DayPlan({required this.date, required this.kind, this.startsAt, this.endsAt, this.breaks = const [], this.overnight = false, this.scheduleName, this.notExpected = false, this.freeReason, this.bankOff});
 
   /// Intervalos previstos do dia, em ordem. Vazio quando a escala não traz
   /// o horário do intervalo (só a duração, ou nenhum).
@@ -100,6 +100,9 @@ class DayPlan {
   /// A pessoa não é esperada neste dia, mesmo com jornada na escala: férias,
   /// outro afastamento, feriado ou folga do banco de dia inteiro. O ponto continua liberado; só os avisos calam.
   final bool notExpected;
+
+  /// Por que a pessoa não é esperada, em poucas palavras ("Férias", "Feriado"); null = é esperada.
+  final String? freeReason;
 
   /// Folga do banco de horas do dia, se houver.
   final BankDayOff? bankOff;
