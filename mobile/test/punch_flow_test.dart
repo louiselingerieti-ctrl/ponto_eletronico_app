@@ -1076,6 +1076,9 @@ void main() {
       await tapText(t, 'Me avise às 18:00');
       expect(find.textContaining('Os avisos estão desativados neste celular'), findsOneWidget);
       await tapText(t, 'Entendi');
+      // A página ficou mais comprida (próximos dias): volta ao topo, onde fica a mensagem.
+      await t.ensureVisible(find.text('Você fica até as 18:00'));
+      await t.pumpAndSettle();
       expect(find.text('Você fica até as 18:00').hitTestable(), findsOneWidget);
       expect(find.text('Vai ficar até mais tarde?'), findsNothing);
       await capture(t, 'inicio-ficar-2-combinado');

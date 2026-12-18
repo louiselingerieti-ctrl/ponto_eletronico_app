@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show immutable;
 
 import '../profile/email_alerts.dart' show EmailAlert;
 import '../punch/punch_models.dart' show PunchKind, LocationVerdict;
+import '../schedule/month_schedule_models.dart';
 import '../streak/streak_models.dart';
 import 'hour_bank_model.dart';
 
@@ -311,4 +312,8 @@ abstract interface class RecordsGateway {
   /// O banco de horas da própria pessoa, de todos os vínculos (o servidor
   /// resolve pela conta). null = o servidor ainda não tem a rota.
   Future<List<HourBankLink>?> myHourBank(String tenantId);
+
+  /// A escala da própria pessoa no mês [month] (AAAA-MM), dia por dia.
+  /// null = o servidor ainda não tem a rota.
+  Future<MonthSchedule?> mySchedule(String tenantId, String employmentLinkId, {required String month});
 }

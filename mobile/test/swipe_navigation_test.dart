@@ -9,7 +9,7 @@ import 'support.dart';
 void main() {
   setUpAll(loadAppFonts);
 
-  const titles = ['Bom dia, Ana.', 'Meu histórico', 'Agora, tire sua foto', 'Minhas solicitações', 'Perfil, banco de horas, configurações e ajuda'];
+  const titles = ['Bom dia, Ana.', 'Meu histórico', 'Agora, tire sua foto', 'Minhas solicitações', 'Perfil, escala, banco de horas e configurações'];
   const navs = ['Início', 'Histórico', 'Registrar', 'Solicitações', 'Mais'];
 
   Future<void> swipe(WidgetTester t, {required bool toNext}) async {

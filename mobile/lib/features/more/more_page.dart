@@ -9,11 +9,12 @@ import '../../shared/widgets/person_avatar.dart';
 import '../profile/profile_page.dart';
 import '../profile/settings_page.dart';
 import '../records/hour_bank_model.dart';
+import '../schedule/month_schedule_page.dart';
 import '../streak/streak_page.dart';
 import 'menu_widgets.dart';
 
 /// Mais: o que não está no menu de baixo. O cartão da pessoa abre o Meu
-/// perfil; depois vêm Banco de horas, Ofensiva, Configurações e Ajuda.
+/// perfil; depois vêm Minha escala, Banco de horas, Ofensiva, Configurações e Ajuda.
 class MorePage extends StatefulWidget {
   const MorePage({super.key});
 
@@ -78,11 +79,19 @@ class _MorePageState extends State<MorePage> {
         .join(' · ');
     final bank = s.realMode && s.hasPonto;
     return PageBody(onRefresh: _refresh, children: [
-      const PageIntro('Mais', 'Perfil, banco de horas, configurações e ajuda', spokenTitle: 'Tela Mais'),
+      const PageIntro('Mais', 'Perfil, escala, banco de horas e configurações', spokenTitle: 'Tela Mais'),
       PersonCard(key: const ValueKey('more-profile'), place: place, onTap: () => _push(const ProfilePage())),
       if (bank || score != null) ...[
         const MenuLabel('Acompanhar'),
         MenuGroup(children: [
+          if (bank)
+            MenuRow(
+              key: const ValueKey('more-schedule'),
+              icon: Lucide.calendarClock,
+              title: 'Minha escala',
+              subtitle: 'Horários e folgas do mês, dia por dia',
+              onTap: () => _push(const MonthSchedulePage()),
+            ),
           if (bank)
             MenuRow(
               key: const ValueKey('more-bank'),
