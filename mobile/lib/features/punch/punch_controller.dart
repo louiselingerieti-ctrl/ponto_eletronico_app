@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../app/local_preferences.dart';
 import '../registration/registration_models.dart';
+import 'night_shift.dart';
 import 'punch_models.dart';
 import 'punch_roles.dart';
 import 'stay_later.dart';
@@ -448,13 +449,31 @@ class PunchController extends ChangeNotifier {
     }
     // Compara com o relógio do SERVIDOR, no fuso da operação: "hoje" vem dele.
     final t = a.serverTime;
-    final reminders = buildReminders(a, nowDate: a.today, nowTime: _localTimeOf(t, a), stays: stays);
+    final nights = await _nightShifts(a);
+    if (!identical(a, _attendance)) return;
+    final reminders = buildReminders(a, nowDate: a.today, nowTime: _localTimeOf(t, a), stays: stays, nights: nights);
     _scheduled = reminders.length; // a tela já mostra o total enquanto o Android grava
     try {
       if (stays.length != saved.length) await _saveStays(stays);
       await _d.reminders.schedule(reminders, timeZone: a.timeZone);
     } catch (_) {
       _scheduled = 0;
+    }
+  }
+
+  static const _nightKey = 'cdf.nightShifts';
+
+  /// As jornadas da noite guardadas neste aparelho, já com as desta leitura.
+  /// Sem conseguir ler ou gravar, os avisos seguem com o que o servidor mandou.
+  Future<List<NightShift>> _nightShifts(Attendance a) async {
+    try {
+      final raw = await _prefs.read(_nightKey);
+      final nights = nightShiftsToKeep(a, NightShift.decodeAll(raw));
+      final next = NightShift.encodeAll(nights);
+      if (next != raw) await _prefs.write(_nightKey, next);
+      return nights;
+    } catch (_) {
+      return const [];
     }
   }
 
@@ -655,6 +674,9 @@ class PunchController extends ChangeNotifier {
     await _inOrder(() async {
       try {
         await _saveStays(const []);
+      } catch (_) {}
+      try {
+        await _prefs.write(_nightKey, null);
       } catch (_) {}
       await _d.reminders.clear();
     });
