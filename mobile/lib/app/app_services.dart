@@ -711,7 +711,7 @@ class AppServices extends ChangeNotifier {
     _choices = ms;
     _membership = ms.length == 1 ? ms.single : null;
     final chosen = _membership;
-    if (chosen != null && chosen.isEmployee) unawaited(punch?.load(chosen.tenantId));
+    if (chosen != null && chosen.isEmployee) unawaited(punch?.load(chosen.tenantId, accountId: u.accountId));
     _attachManagement();
     _streakReady = _loadStreakPreference();
     _deviceInvite = inviteToDigital;
@@ -781,7 +781,7 @@ class AppServices extends ChangeNotifier {
     _membership = m;
     _mode = AppMode.ponto;
     management?.reset();
-    if (m.isEmployee) unawaited(punch?.load(m.tenantId));
+    if (m.isEmployee) unawaited(punch?.load(m.tenantId, accountId: _user?.accountId));
     _attachManagement();
     notifyListeners();
   }

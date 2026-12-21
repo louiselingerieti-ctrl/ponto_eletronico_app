@@ -430,14 +430,21 @@ class LocalPunchReminders implements PunchReminders {
       final a = AlarmScreenData.fromPayload(p.payload);
       if (a != null && keepSnoozedAlarm(a, reminders)) keep.add(a.id);
     }
-    for (final p in await _plugin.pendingNotificationRequests()) {
-      if (!keep.contains(p.id)) await _plugin.cancel(id: p.id);
+    // Os que saíram da escala só são apagados DEPOIS de gravar os novos: com o
+    // app fechado o Android pode interromper no meio, e antes disso a pessoa
+    // ficaria sem alarme nenhum. O mesmo id é substituído no lugar.
+    final written = <int>{};
+    Future<void> cancelOthers() async {
+      for (final p in await _plugin.pendingNotificationRequests()) {
+        if (!keep.contains(p.id) && !written.contains(p.id)) await _plugin.cancel(id: p.id);
+      }
     }
+
     final tz.Location location;
     try {
       location = tz.getLocation(timeZone);
     } catch (_) {
-      return; // fuso desconhecido: melhor não avisar do que avisar na hora errada
+      return cancelOthers(); // fuso desconhecido: melhor não avisar do que avisar na hora errada
     }
     var mode = scheduleModeFor(exactAllowed: await exactEnabled());
     final now = tz.TZDateTime.now(location);
@@ -445,12 +452,15 @@ class LocalPunchReminders implements PunchReminders {
       if (keep.contains(r.id)) continue;
       final when = _whenOf(r, location);
       if (!when.isAfter(now)) continue;
+      written.add(r.id);
       if (r.ringsAlarm) {
+        if (r.followUpId case final f?) written.add(f);
         mode = await _alarm(r, when, mode);
       } else {
         mode = await _zoned(_plugin, r.id, when, NotificationDetails(android: _reminderChannel), r.title, r.body, _actionRegister, mode);
       }
     }
+    await cancelOthers();
   }
 
   static tz.TZDateTime _whenOf(PunchReminder r, tz.Location location) => tz.TZDateTime(

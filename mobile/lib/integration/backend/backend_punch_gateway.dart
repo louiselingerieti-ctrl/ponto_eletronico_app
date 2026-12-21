@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../../features/punch/alarm_refresh.dart';
 import '../../features/punch/punch_models.dart';
 import 'session_store.dart';
 
@@ -18,8 +19,11 @@ import 'session_store.dart';
 /// Todas levam `X-Tenant-Id`. As escritas levam `Origin` igual à origem da
 /// API, que o servidor aceita para o app nativo.
 ///
-/// Nunca registra (log) cookie, coordenadas, selfie ou corpo de resposta.
-class BackendPunchGateway implements PunchGateway {
+/// - POST /v1/me/alarm-key                  → chave que só lê a escala
+/// - GET  /v1/alarm-schedule                → a escala, só com essa chave
+///
+/// Nunca registra (log) cookie, chave, coordenadas, selfie ou corpo de resposta.
+class BackendPunchGateway implements PunchGateway, AlarmScheduleGateway {
   BackendPunchGateway({required Uri baseUrl, required SessionStore store, http.Client? client, this.timeout = const Duration(seconds: 20)})
       : _base = baseUrl.replace(path: ''),
         // ignore: prefer_initializing_formals
@@ -61,16 +65,50 @@ class BackendPunchGateway implements PunchGateway {
     final r = await _send(() => _client.get(_u('/v1/me/attendance'), headers: headers));
     if (r.statusCode != 200) throw PunchException(_failure(r));
     final j = _json(r);
+    if (j['faceWindowSeconds'] is! int) throw const PunchException(PunchFailure.server);
+    return _attendance(j);
+  }
+
+  // ------------------------------------------------ alarme com o app fechado
+
+  @override
+  Future<String> issueKey(String tenantId) async {
+    final headers = await _headers(tenantId, write: true);
+    final r = await _send(() => _client.post(_u('/v1/me/alarm-key'), headers: headers, body: '{}'));
+    if (r.statusCode != 201) throw PunchException(_failure(r));
+    final key = _json(r)['key'];
+    if (key is! String || key.isEmpty) throw const PunchException(PunchFailure.server);
+    return key;
+  }
+
+  /// Sem cookie nem organização: a chave já diz de quem é a escala.
+  @override
+  Future<Attendance> schedule(String key) async {
+    final r = await _send(() => _client.get(_u('/v1/alarm-schedule'), headers: _keyHeaders(key)));
+    if (r.statusCode == 401) throw const AlarmKeyInvalid();
+    if (r.statusCode != 200) throw PunchException(_failure(r));
+    return _attendance(_json(r));
+  }
+
+  @override
+  Future<void> revokeKey(String key) async {
+    await _send(() => _client.post(_u('/v1/alarm-schedule/revoke'), headers: _keyHeaders(key)));
+  }
+
+  static Map<String, String> _keyHeaders(String key) => {'accept': 'application/json', 'authorization': 'Bearer $key'};
+
+  /// A escala do alarme vem sem áreas e sem a janela da foto.
+  static Attendance _attendance(Map<String, Object?> j) {
     final links = j['links'];
     final serverTime = DateTime.tryParse('${j['serverTime']}');
-    if (links is! List || serverTime == null || j['today'] is! String || j['timeZone'] is! String || j['faceWindowSeconds'] is! int) {
+    if (links is! List || serverTime == null || j['today'] is! String || j['timeZone'] is! String) {
       throw const PunchException(PunchFailure.server);
     }
     return Attendance(
       serverTime: serverTime.toUtc(),
       today: j['today'] as String,
       timeZone: j['timeZone'] as String,
-      faceWindowSeconds: j['faceWindowSeconds'] as int,
+      faceWindowSeconds: j['faceWindowSeconds'] as int? ?? 0,
       links: [for (final raw in links) _link(raw)],
     );
   }
@@ -112,7 +150,7 @@ class BackendPunchGateway implements PunchGateway {
     if (raw is! Map) throw const PunchException(PunchFailure.server);
     final days = raw['days'];
     final punches = raw['punchesToday'];
-    final areas = raw['areas'];
+    final areas = raw['areas'] ?? const <Object?>[];
     if (raw['employmentLinkId'] is! String || raw['companyName'] is! String || raw['canPunch'] is! bool || days is! List || punches is! List || areas is! List) {
       throw const PunchException(PunchFailure.server);
     }
