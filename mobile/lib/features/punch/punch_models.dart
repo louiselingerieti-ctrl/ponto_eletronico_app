@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show immutable;
 
+import 'night_shift.dart';
 import 'punch_roles.dart';
 import 'stay_later.dart';
 
@@ -722,8 +723,10 @@ bool stayIsOver(StayPlan p, Attendance a, DateTime now) {
 /// A saída do expediente de HOJE ainda falta? Olha a ÚLTIMA batida, e não só
 /// a quantidade: na escala sem horário de almoço, quem bateu entrada, almoço
 /// e volta já tem mais batidas que marcações previstas e segue trabalhando.
-bool exitOpen(LinkAttendance link, DayPlan today) {
-  final done = link.punchesToday.where((p) => p.confirmed).toList()..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
+bool exitOpen(LinkAttendance link, DayPlan today) => _exitOpen(link.punchesToday, today);
+
+bool _exitOpen(List<PunchRecord> punches, DayPlan today) {
+  final done = punches.where((p) => p.confirmed).toList()..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
   if (done.isEmpty || done.last.kind == PunchKind.entry) return true;
   return dayRoles([for (final p in done) (at: p.recordedAt, kind: p.kind)], plan: today).last.isBreakOut;
 }
@@ -787,6 +790,9 @@ List<PendingExit> pendingExits(Attendance a, List<StayPlan> stays, DateTime now)
   return out;
 }
 
+/// Posição da jornada da noite de ontem na faixa de ids (os dias do servidor usam 0 a 6).
+const _nightIndex = 9;
+
 /// Começo da faixa de ids dos avisos de uma marcação.
 int _markBaseId(int link, int day, int mark) => 1000 + link * 10000 + day * 100 + mark * 4;
 
@@ -799,19 +805,26 @@ int _markBaseId(int link, int day, int mark) => 1000 + link * 10000 + day * 100 
 /// batida; com 2, também a marcação seguinte; e assim por diante.
 /// Férias, afastamento, feriado e folga do banco não avisam, salvo HOJE para quem bateu a
 /// entrada e está trabalhando: aí os avisos que faltam valem até a saída.
-List<PunchReminder> buildReminders(Attendance a, {required String nowDate, required String nowTime, List<StayPlan> stays = const []}) {
+/// A jornada da noite que começou ONTEM ([nights], guardada no aparelho) segue
+/// avisando depois da meia-noite, até a saída.
+List<PunchReminder> buildReminders(Attendance a, {required String nowDate, required String nowTime, List<StayPlan> stays = const [], List<NightShift> nights = const []}) {
   final now = _at(nowDate, nowTime);
   final out = <(DateTime, PunchReminder)>[];
   for (final (li, link) in a.links.indexed) {
     if (!link.canPunch) continue;
     final stay = stays.where((p) => p.exit.linkId == link.employmentLinkId).firstOrNull;
     if (stay != null && stay.until.isAfter(now)) out.add((stay.until, _stayReminder(_stayIds + li * 10, stay)));
-    final doneToday = link.punchesToday.where((p) => p.confirmed).length;
-    for (final (di, day) in link.days.indexed) {
-      if (day.notExpected && !(day.date == a.today && doneToday.isOdd)) continue;
+    final split = splitNight(a, link, nights);
+    for (final (di, day) in [
+      if (split.night case final night?) (_nightIndex, night),
+      ...link.days.indexed,
+    ]) {
+      // As batidas da jornada em curso; null nos dias que ainda não começaram.
+      final punches = di == _nightIndex ? split.ofNight : (day.date == a.today ? split.today : null);
+      if (day.notExpected && !(punches?.length.isOdd ?? false)) continue;
       for (final (mi, (mark, at)) in plannedMarks(day).indexed) {
         final isExit = mark == PunchMark.exit;
-        if (day.date == a.today && (isExit ? !exitOpen(link, day) : mi < doneToday)) continue;
+        if (punches != null && (isExit ? !_exitOpen(punches, day) : mi < punches.length)) continue;
         if (isExit && stay?.exit.workDate == day.date) continue;
         final exit = isExit ? ExitInfo(linkId: link.employmentLinkId, workDate: day.date, at: at, timeZone: a.timeZone) : null;
         for (final stage in ReminderStage.values) {
