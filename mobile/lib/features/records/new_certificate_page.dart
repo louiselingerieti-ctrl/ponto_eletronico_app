@@ -4,29 +4,35 @@ import '../../app/app_services.dart';
 import '../../shared/icons/lucide.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
+import 'certificate_kinds.dart';
 import 'certificate_models.dart';
 import 'history_model.dart' show addDays;
 import 'records_models.dart';
 
-/// O próprio colaborador envia o atestado: a foto (ou o PDF) e o período. O
-/// RH confere e, ao aprovar, o servidor lança o afastamento. Devolve true ao
-/// enviar.
+/// O próprio colaborador envia o documento que justifica a ausência: o motivo,
+/// a foto (ou o PDF) e o período. O RH confere e, ao aprovar, o servidor lança
+/// o afastamento. Devolve true ao enviar.
 class NewCertificatePage extends StatefulWidget {
-  const NewCertificatePage({super.key, required this.employmentLinkId, required this.today});
+  const NewCertificatePage({super.key, required this.employmentLinkId, required this.today, this.again});
   final String employmentLinkId;
 
   /// Hoje (AAAA-MM-DD), pelo servidor.
   final String today;
+
+  /// Envio recusado que a pessoa vai refazer: o motivo e as datas já vêm preenchidos.
+  final Certificate? again;
 
   @override
   State<NewCertificatePage> createState() => _NewCertificatePageState();
 }
 
 class _NewCertificatePageState extends State<NewCertificatePage> {
-  late String _startsOn = widget.today;
-  late String _endsOn = widget.today;
+  late CertificateKind? _kind = widget.again?.kind;
+  late String _startsOn = widget.again?.startsOn ?? widget.today;
+  late String _endsOn = widget.again?.endsOn ?? widget.today;
   PickedCertificate? _file;
   final _note = TextEditingController();
+  String? _kindError;
   String? _fileError;
   String? _periodError;
   String? _problem;
@@ -58,15 +64,20 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
     }
   }
 
+  /// O calendário não abre se a data do envio refeito estiver fora do ano mostrado.
+  DateTime _within(DateTime d, DateTime first, DateTime last) => d.isBefore(first) ? first : (d.isAfter(last) ? last : d);
+
   DateTime _date(String d) => DateTime(int.parse(d.substring(0, 4)), int.parse(d.substring(5, 7)), int.parse(d.substring(8, 10)));
 
   Future<void> _pickDay({required bool start}) async {
+    final first = _date(addDays(widget.today, -365));
+    final last = _date(addDays(widget.today, 365));
     final picked = await showDatePicker(
       context: context,
-      initialDate: _date(start ? _startsOn : _endsOn),
-      firstDate: _date(addDays(widget.today, -365)),
-      lastDate: _date(addDays(widget.today, 365)),
-      helpText: start ? 'Primeiro dia do atestado' : 'Último dia do atestado',
+      initialDate: _within(_date(start ? _startsOn : _endsOn), first, last),
+      firstDate: first,
+      lastDate: last,
+      helpText: start ? 'Primeiro dia da ausência' : 'Último dia da ausência',
     );
     if (picked == null || !mounted) return;
     String two(int v) => v.toString().padLeft(2, '0');
@@ -84,19 +95,21 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
   }
 
   Future<void> _send() async {
+    final kind = _kind;
     final file = _file;
     if (_busy) return;
     setState(() {
       _problem = null;
-      _fileError = file == null ? 'Inclua a foto ou o PDF do atestado.' : null;
+      _kindError = kind == null ? 'Escolha o motivo da ausência.' : null;
+      _fileError = file == null ? 'Inclua a foto ou o PDF do documento.' : null;
       _periodError = _endsOn.compareTo(_startsOn) < 0 ? 'O último dia não pode ser antes do primeiro.' : null;
     });
-    if (file == null || _periodError != null) return;
+    if (kind == null || file == null || _periodError != null) return;
     setState(() => _sending = true);
     final note = _note.text.trim();
     try {
       await AppScope.of(context).callRecords((g, t) => g.sendCertificate(t,
-          employmentLinkId: widget.employmentLinkId, file: file, startsOn: _startsOn, endsOn: _endsOn, note: note.isEmpty ? null : note));
+          employmentLinkId: widget.employmentLinkId, kind: kind, file: file, startsOn: _startsOn, endsOn: _endsOn, note: note.isEmpty ? null : note));
       if (mounted) Navigator.of(context).pop(true);
     } on RecordsException catch (e) {
       if (!mounted) return;
@@ -107,7 +120,7 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
           case RecordsFailure.certificateOverlap || RecordsFailure.certificateLeaveOverlap || RecordsFailure.certificateOutsideEmployment || RecordsFailure.certificatePeriodTooLong:
             _periodError = e.failure.message;
           case RecordsFailure.network:
-            _problem = 'Não foi possível enviar agora. Nada foi perdido: confira a internet e toque em Enviar atestado de novo.';
+            _problem = 'Não foi possível enviar agora. Nada foi perdido: confira a internet e toque em Enviar de novo.';
           default:
             _problem = e.failure.message;
         }
@@ -128,17 +141,46 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
     final file = _file;
     final problem = _problem;
     final days = certificateDays(_startsOn, _endsOn);
+    final term = _kind?.termFor(_startsOn);
+    final aboveTerm = days > (term?.days ?? days);
     return PopScope(
       canPop: !_sending,
       child: Scaffold(
         body: PageBody(children: [
-          const PageIntro('Enviar atestado', 'O RH confere e, se aprovar, os dias deixam de contar como falta.'),
+          const PageIntro('Enviar documento', 'O RH confere e, se aprovar, os dias deixam de contar como falta.'),
           if (problem != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Semantics(liveRegion: true, child: StatusBadge(problem, tone: BadgeTone.pending, icon: Lucide.circleAlert)),
             ),
-          const FieldLabel('Atestado'),
+          const FieldLabel('Motivo da ausência'),
+          DropdownButtonFormField<CertificateKind>(
+            key: const ValueKey('certificate-kind'),
+            initialValue: _kind,
+            isExpanded: true,
+            menuMaxHeight: 420,
+            icon: Icon(Lucide.chevronDown, size: CdfSize.icon, color: c.ink),
+            style: cdfText(16, color: c.ink),
+            dropdownColor: c.paper,
+            decoration: cdfInput(context),
+            hint: Text('Escolha o motivo', style: cdfText(16, color: c.sub)),
+            items: [
+              for (final (i, kind) in CertificateKind.values.indexed) ...[
+                // O nome do grupo entra na lista, mas não dá para escolher.
+                if (i == 0 || CertificateKind.values[i - 1].group != kind.group)
+                  DropdownMenuItem(enabled: false, child: Text(kind.group, style: cdfText(13, weight: 700, color: c.sub))),
+                DropdownMenuItem(value: kind, child: Text(kind.label, overflow: TextOverflow.ellipsis)),
+              ],
+            ],
+            onChanged: _sending
+                ? null
+                : (v) => setState(() {
+                      _kind = v;
+                      _kindError = null;
+                    }),
+          ),
+          if (_kindError case final e?) _error(e),
+          FieldLabel(_kind?.document ?? 'Documento'),
           if (file != null)
             Surface(
               child: Row(children: [
@@ -152,7 +194,7 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(file.isPdf ? 'PDF do atestado' : 'Foto do atestado', style: cdfText(14, weight: 700, color: c.ink)),
+                    Text(file.isPdf ? 'PDF do documento' : 'Foto do documento', style: cdfText(14, weight: 700, color: c.ink)),
                     Text('Pronto para enviar', style: cdfText(12, color: c.sub)),
                   ]),
                 ),
@@ -163,7 +205,7 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
             SecondaryButton('Tirar foto', top: 0, onPressed: _busy ? null : () => _pick((p) => p.takePhoto())),
             SecondaryButton('Escolher foto', top: 8, onPressed: _busy ? null : () => _pick((p) => p.choosePhoto())),
             SecondaryButton('Escolher PDF', top: 8, onPressed: _busy ? null : () => _pick((p) => p.choosePdf())),
-            Note(_picking ? 'Preparando o arquivo.' : 'Mostre a folha inteira, com a data e a assinatura legíveis.'),
+            Note(_picking ? 'Preparando o arquivo.' : _kind?.help ?? 'Escolha o motivo para ver qual documento enviar.'),
           ],
           if (_fileError case final e?) _error(e),
           const FieldLabel('Primeiro dia'),
@@ -180,6 +222,18 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
             _error(e)
           else if (days > 0)
             Text(days == 1 ? '1 dia.' : '$days dias corridos, contando o primeiro e o último.', style: cdfText(13, color: c.sub)),
+          if (term != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Semantics(
+                liveRegion: true,
+                child: Text.rich(TextSpan(children: [
+                  TextSpan(text: 'A CLT garante ${term.text}.', style: cdfText(13, weight: 700, color: c.ink, height: 1.4)),
+                  if (aboveTerm)
+                    TextSpan(text: ' Você pediu mais que isso. Pode enviar: o RH confere se a convenção dá mais dias.', style: cdfText(13, color: c.warn, height: 1.4)),
+                ])),
+              ),
+            ),
           const FieldLabel('Observação (opcional)'),
           TextFormField(
             key: const ValueKey('certificate-note'),
@@ -192,7 +246,7 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
             decoration: cdfInput(context),
           ),
           const Note('Só o RH e a administração veem o arquivo e a observação. O seu gestor vê apenas que você está afastado.'),
-          PrimaryButton(_sending ? 'Enviando…' : 'Enviar atestado', onPressed: _busy ? null : _send),
+          PrimaryButton(_sending ? 'Enviando…' : 'Enviar documento', onPressed: _busy ? null : _send),
           SecondaryButton('Cancelar', onPressed: _sending ? null : () => Navigator.of(context).pop(false)),
         ]),
       ),

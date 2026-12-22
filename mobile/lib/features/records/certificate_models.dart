@@ -2,8 +2,11 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show immutable;
 
-/// Atestado médico que o PRÓPRIO colaborador envia (/v1/me/medical-certificates),
-/// com as mesmas regras e textos do portal. Quem decide é o RH.
+import 'certificate_kinds.dart';
+
+/// Documento que o PRÓPRIO colaborador envia para justificar dias de ausência
+/// (/v1/me/medical-certificates), com as mesmas regras e textos do portal. Quem
+/// decide é o RH. O nome "certificate" vem de quando só havia atestado médico.
 
 enum CertificateStatus {
   pending('Em análise'),
@@ -19,12 +22,14 @@ enum CertificateStatus {
 class Certificate {
   const Certificate({
     required this.id,
+    required this.kind,
     required this.startsOn,
     required this.endsOn,
     required this.status,
     required this.createdAt,
     required this.hasFile,
     required this.canCancel,
+    this.approvedKind,
     this.approvedStartsOn,
     this.approvedEndsOn,
     this.leaveCancelled = false,
@@ -34,6 +39,12 @@ class Certificate {
   });
 
   final String id;
+
+  /// O motivo que a pessoa enviou; null = um que esta versão ainda não conhece.
+  final CertificateKind? kind;
+
+  /// O motivo que o RH aprovou, só quando é outro (aprovado com ajuste).
+  final CertificateKind? approvedKind;
 
   /// Como a pessoa enviou (dias civis AAAA-MM-DD, os dois incluídos).
   final String startsOn;
@@ -49,14 +60,20 @@ class Certificate {
   final bool hasFile;
   final bool canCancel;
 
-  /// O RH cancelou depois, na ficha, o afastamento que este atestado criou.
+  /// O RH cancelou depois, na ficha, o afastamento que este documento criou.
   final bool leaveCancelled;
   final String? decisionNote;
   final String? decidedByName;
   final DateTime? decidedAt;
 
-  bool get adjusted => approvedStartsOn != null && (approvedStartsOn != startsOn || approvedEndsOn != endsOn);
+  bool get kindAdjusted => approvedKind != null && approvedKind != kind;
+  bool get periodAdjusted => approvedStartsOn != null && (approvedStartsOn != startsOn || approvedEndsOn != endsOn);
+  bool get adjusted => kindAdjusted || periodAdjusted;
   String get statusLabel => adjusted ? 'Aprovado com ajuste' : status.label;
+
+  /// O motivo que vale: o aprovado, quando há; senão o enviado.
+  String get validKindLabel => (approvedKind ?? kind)?.label ?? 'Documento';
+  String get sentKindLabel => kind?.label ?? 'Documento';
 
   /// O período que vale: o aprovado, quando há; senão o enviado.
   String get validPeriod => certificatePeriod(approvedStartsOn ?? startsOn, approvedEndsOn ?? endsOn);
