@@ -78,7 +78,7 @@ void main() {
   });
 
   test('plugins do aparelho (GPS, câmera, rosto, avisos) só em lib/integration/device', () {
-    final device = RegExp(r"import 'package:(geolocator|image_picker|google_mlkit_face_detection|flutter_local_notifications|timezone)/");
+    final device = RegExp(r"import 'package:(geolocator|image_picker|google_mlkit_face_detection|flutter_local_notifications|timezone|workmanager)/");
     for (final f in files) {
       if (rel(f).contains('lib/integration/device/')) continue;
       expect(device.hasMatch(f.readAsStringSync()), isFalse, reason: rel(f));

@@ -6,14 +6,14 @@ import 'package:uuid/uuid.dart';
 
 import '../../app/local_preferences.dart';
 import '../registration/registration_models.dart';
-import 'night_shift.dart';
+import 'alarm_refresh.dart';
 import 'punch_models.dart';
 import 'punch_roles.dart';
 import 'stay_later.dart';
 
 /// O que o registro de ponto precisa do mundo de fora (servidor e aparelho).
 class PunchDeps {
-  PunchDeps({required this.gateway, required this.location, required this.camera, required this.reminders, DateTime Function()? now, String Function()? newId})
+  PunchDeps({required this.gateway, required this.location, required this.camera, required this.reminders, this.alarms, this.background, DateTime Function()? now, String Function()? newId})
       : now = now ?? DateTime.now,
         newId = newId ?? const Uuid().v4;
 
@@ -21,6 +21,11 @@ class PunchDeps {
   final LocationSource location;
   final SelfieCamera camera;
   final PunchReminders reminders;
+
+  /// Alarme em dia com o app fechado (ver alarm_refresh.dart). Sem eles, o
+  /// alarme se atualiza só ao abrir o app.
+  final AlarmScheduleGateway? alarms;
+  final BackgroundRefresh? background;
   final DateTime Function() now;
   final String Function() newId;
 }
@@ -37,6 +42,7 @@ class PunchController extends ChangeNotifier {
       _openHome = true;
       notifyListeners();
     });
+    _d.background?.onRefresh(refreshAlarms);
   }
   final PunchDeps _d;
   final LocalPreferences _prefs;
@@ -120,8 +126,6 @@ class PunchController extends ChangeNotifier {
 
   // ------------------------------------------------ "Vou ficar até mais tarde"
 
-  static const _stayKey = 'cdf.stayLater';
-
   bool _openHome = false;
 
   /// Consome o pedido de abrir o início (toque no aviso parado da saída).
@@ -190,14 +194,14 @@ class PunchController extends ChangeNotifier {
 
   Future<List<StayPlan>> _stays() async {
     try {
-      return StayPlan.decodeAll(await _prefs.read(_stayKey));
+      return StayPlan.decodeAll(await _prefs.read(StayPlan.storageKey));
     } catch (_) {
       return const [];
     }
   }
 
   Future<void> _saveStays(List<StayPlan> l) async {
-    await _prefs.write(_stayKey, l.isEmpty ? null : StayPlan.encodeAll(l));
+    await _prefs.write(StayPlan.storageKey, l.isEmpty ? null : StayPlan.encodeAll(l));
     _stayPlans = l;
   }
 
@@ -306,7 +310,14 @@ class PunchController extends ChangeNotifier {
   }
 
   String? _tenantId;
+  String? _accountId;
   Attendance? _attendance;
+
+  /// A escala mais nova só para os alarmes, lida pela conferência com o app
+  /// parado (vem sem áreas: as telas seguem com [_attendance]).
+  Attendance? _alarmAttendance;
+  Attendance? get _forAlarms => _alarmAttendance ?? _attendance;
+  DateTime? _keyTriedAt;
 
   /// Quando [_attendance] chegou, pelo relógio do aparelho.
   DateTime? _loadedAt;
@@ -343,7 +354,13 @@ class PunchController extends ChangeNotifier {
 
   /// Carrega (ou recarrega) a jornada do vínculo. Os avisos são reagendados
   /// em seguida, sem segurar quem espera por esta carga.
-  Future<void> load(String tenantId) async {
+  /// [accountId]: quem entrou, para a chave do alarme não passar de uma
+  /// pessoa para outra no mesmo celular (null = segue a mesma).
+  Future<void> load(String tenantId, {String? accountId}) async {
+    if (accountId != null && (accountId != _accountId || tenantId != _tenantId)) {
+      _accountId = accountId;
+      _keyTriedAt = null;
+    }
     _tenantId = tenantId;
     _askedAt = _d.now();
     _loading = true;
@@ -352,13 +369,17 @@ class PunchController extends ChangeNotifier {
     // As permissões do aparelho são lidas enquanto o servidor responde.
     final flags = _readReminderFlags();
     final stays = _readStays();
+    final key = _dropOthersKey(tenantId);
     try {
       final a = await _d.gateway.attendance(tenantId);
       await flags;
       await stays;
+      await key;
       _attendance = a;
+      _alarmAttendance = null;
       _loadedAt = _d.now();
       unawaited(_rescheduleLater());
+      unawaited(_keepAlarmKey(tenantId));
     } on PunchException catch (e) {
       _error = e.failure;
     } finally {
@@ -434,14 +455,14 @@ class PunchController extends ChangeNotifier {
   Future<void> _reschedule() => _inOrder(_rescheduleNow);
 
   Future<void> _rescheduleNow() async {
-    final a = _attendance;
+    final a = _forAlarms;
     if (a == null) {
       _scheduled = 0;
       return;
     }
     final saved = await _stays();
     // Chegou outra jornada (ou a pessoa saiu): quem trocou já pôs o seu na fila.
-    if (!identical(a, _attendance)) return;
+    if (!identical(a, _forAlarms)) return;
     final stays = _stayPlans = [for (final p in saved) if (!stayIsOver(p, a, civilNow())) p];
     if (!_remindersOn) {
       _scheduled = 0;
@@ -449,9 +470,9 @@ class PunchController extends ChangeNotifier {
     }
     // Compara com o relógio do SERVIDOR, no fuso da operação: "hoje" vem dele.
     final t = a.serverTime;
-    final nights = await _nightShifts(a);
-    if (!identical(a, _attendance)) return;
-    final reminders = buildReminders(a, nowDate: a.today, nowTime: _localTimeOf(t, a), stays: stays, nights: nights);
+    final nights = await keepNightShifts(_prefs, a);
+    if (!identical(a, _forAlarms)) return;
+    final reminders = buildReminders(a, nowDate: a.today, nowTime: localTimeOf(t), stays: stays, nights: nights);
     _scheduled = reminders.length; // a tela já mostra o total enquanto o Android grava
     try {
       if (stays.length != saved.length) await _saveStays(stays);
@@ -461,28 +482,98 @@ class PunchController extends ChangeNotifier {
     }
   }
 
-  static const _nightKey = 'cdf.nightShifts';
+  // --------------------------------------- alarme em dia com o app fechado
 
-  /// As jornadas da noite guardadas neste aparelho, já com as desta leitura.
-  /// Sem conseguir ler ou gravar, os avisos seguem com o que o servidor mandou.
-  Future<List<NightShift>> _nightShifts(Attendance a) async {
+  /// Abaixo disto a jornada lida pelo app ainda serve.
+  static const _freshFor = Duration(minutes: 10);
+
+  /// A conferência de tempos em tempos, com o app vivo. Usa a chave do alarme
+  /// (nunca o login, que se renovaria sozinho) e entra na mesma fila das
+  /// outras mudanças nos alarmes.
+  @visibleForTesting
+  Future<void> refreshAlarms() async {
+    final gateway = _d.alarms;
+    final raw = await _prefs.read(AlarmKey.storageKey);
+    final key = AlarmKey.decode(raw);
+    if (gateway == null || key == null) return;
+    final loaded = _loadedAt, asked = _askedAt;
+    if (loaded != null && _d.now().difference(loaded).abs() < _freshFor) return;
+    final Attendance a;
     try {
-      final raw = await _prefs.read(_nightKey);
-      final nights = nightShiftsToKeep(a, NightShift.decodeAll(raw));
-      final next = NightShift.encodeAll(nights);
-      if (next != raw) await _prefs.write(_nightKey, next);
-      return nights;
+      a = await gateway.schedule(key.key);
+    } on AlarmKeyInvalid {
+      if (await _prefs.read(AlarmKey.storageKey) == raw) await _prefs.write(AlarmKey.storageKey, null);
+      return;
+    } on PunchException {
+      return;
+    }
+    await _readReminderFlags();
+    await _inOrder(() async {
+      // Saiu, trocou de conta ou o app leu a jornada nesse meio-tempo.
+      if (_askedAt != asked || await _prefs.read(AlarmKey.storageKey) != raw) return;
+      _alarmAttendance = a;
+      await _rescheduleNow();
+    });
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Depois de carregar a jornada: deixa este celular com uma chave desta
+  /// conta e a conferência ligada. Servidor sem a rota, sem rede ou aparelho
+  /// que recusa: o alarme segue como antes, atualizado ao abrir o app.
+  Future<void> _keepAlarmKey(String tenantId) async {
+    final gateway = _d.alarms, background = _d.background, account = _accountId;
+    if (gateway == null || background == null || account == null) return;
+    try {
+      final saved = AlarmKey.decode(await _prefs.read(AlarmKey.storageKey));
+      final mine = saved != null && saved.belongsTo(account, tenantId);
+      if (!mine || _d.now().difference(saved.issuedAt).abs() >= AlarmKey.renewAfter) {
+        final tried = _keyTriedAt;
+        if (tried != null && _d.now().difference(tried).abs() < const Duration(hours: 1)) return;
+        _keyTriedAt = _d.now();
+        final key = await gateway.issueKey(tenantId);
+        // Saiu ou trocou de acesso enquanto o servidor respondia.
+        if (_tenantId != tenantId || _accountId != account) return await gateway.revokeKey(key);
+        await _prefs.write(AlarmKey.storageKey, AlarmKey(accountId: account, tenantId: tenantId, key: key, issuedAt: _d.now()).encode());
+        if (saved != null) unawaited(_revokeKey(saved));
+      }
+      await background.start();
     } catch (_) {
-      return const [];
+      // tenta de novo na próxima vez que o app abrir
     }
   }
 
-  /// Hora local (HH:MM) do instante do servidor. O servidor informa só o dia
-  /// civil; a hora é aproximada pelo fuso fixo da operação (UTC−3, sem
-  /// horário de verão). Serve apenas para não agendar aviso que já passou.
-  static String _localTimeOf(DateTime utc, Attendance a) {
-    final local = utc.toUtc().subtract(const Duration(hours: 3));
-    return '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+  Future<void> _revokeKey(AlarmKey k) async {
+    try {
+      await _d.alarms?.revokeKey(k.key);
+    } catch (_) {
+      // sem rede: a chave vence sozinha
+    }
+  }
+
+  /// Entrou outra pessoa (ou outra organização) neste celular: a chave da
+  /// anterior sai já, mesmo que a jornada não carregue.
+  Future<void> _dropOthersKey(String tenantId) async {
+    final account = _accountId;
+    if (_d.alarms == null || account == null) return;
+    try {
+      final saved = AlarmKey.decode(await _prefs.read(AlarmKey.storageKey));
+      if (saved != null && !saved.belongsTo(account, tenantId)) await _dropAlarmKey();
+    } catch (_) {
+      // a chave nova, ao carregar, substitui esta
+    }
+  }
+
+  /// Apaga a chave deste celular (saída ou outra conta) e desliga a conferência.
+  Future<void> _dropAlarmKey() async {
+    if (_d.alarms == null) return;
+    try {
+      final saved = AlarmKey.decode(await _prefs.read(AlarmKey.storageKey));
+      await _prefs.write(AlarmKey.storageKey, null);
+      await _d.background?.stop();
+      if (saved != null) unawaited(_revokeKey(saved));
+    } catch (_) {
+      // sem chave guardada, a conferência não faz nada
+    }
   }
 
   /// O vínculo [linkId] (ou, sem ele, algum vínculo que pode bater ponto)
@@ -660,7 +751,9 @@ class PunchController extends ChangeNotifier {
   /// agendados no aparelho são apagados.
   Future<void> reset() async {
     _tenantId = null;
+    _accountId = null;
     _attendance = null;
+    _alarmAttendance = null;
     _provisional.clear();
     _error = null;
     _scheduled = 0;
@@ -676,8 +769,9 @@ class PunchController extends ChangeNotifier {
         await _saveStays(const []);
       } catch (_) {}
       try {
-        await _prefs.write(_nightKey, null);
+        await clearNightShifts(_prefs);
       } catch (_) {}
+      await _dropAlarmKey();
       await _d.reminders.clear();
     });
   }

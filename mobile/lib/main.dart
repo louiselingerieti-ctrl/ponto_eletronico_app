@@ -20,6 +20,7 @@ import 'integration/device/camera_selfie.dart';
 import 'integration/device/geolocator_location_source.dart';
 import 'integration/device/local_punch_reminders.dart';
 import 'integration/device/secure_preferences.dart';
+import 'integration/device/work_manager_refresh.dart';
 import 'features/update/update_controller.dart';
 import 'integration/google/google_id_token_source.dart';
 import 'integration/update/android_update_installer.dart';
@@ -44,17 +45,21 @@ void main() {
   // Um cliente só para todo o servidor: a conexão segura aberta no login serve às demais telas.
   final client = backendHttpClient();
   final auth = base == null ? null : BackendAuthGateway(baseUrl: base, store: store, client: client);
+  final punchGateway = base == null ? null : BackendPunchGateway(baseUrl: base, store: store, client: client);
   final services = AppServices(
     auth: auth,
     // Entrar com a digital: a chave fica no Android Keystore.
     deviceKey: auth == null ? null : (key: const AndroidBiometricKey(), gateway: auth),
-    punch: base == null
+    punch: punchGateway == null
         ? null
         : PunchDeps(
-            gateway: BackendPunchGateway(baseUrl: base, store: store, client: client),
+            gateway: punchGateway,
             location: const GeolocatorLocationSource(),
             camera: CameraSelfie(),
             reminders: LocalPunchReminders(),
+            // Alarme em dia com o app fechado (Android).
+            alarms: punchGateway,
+            background: WorkManagerRefresh(),
           ),
     google: googleClientId == null ? null : PluginGoogleIdTokenSource(serverClientId: googleClientId),
     records: base == null ? null : BackendRecordsGateway(baseUrl: base, store: store, client: client),

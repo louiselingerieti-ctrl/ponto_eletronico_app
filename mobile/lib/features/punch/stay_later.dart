@@ -48,6 +48,9 @@ class StayPlan {
         note: j['note'] as String,
         createdAt: DateTime.parse(j['createdAt'] as String),
       );
+  /// Onde as respostas ficam neste aparelho.
+  static const storageKey = 'cdf.stayLater';
+
   final ExitInfo exit;
   final DateTime until;
   final StayReason reason;
