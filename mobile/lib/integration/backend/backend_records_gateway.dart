@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../../features/profile/email_alerts.dart' show EmailAlert;
 import '../../features/punch/punch_models.dart' show BankDayOff, BreakPlan, DayKind, LocationVerdict, PunchKind;
+import '../../features/records/certificate_models.dart';
 import '../../features/records/hour_bank_model.dart';
 import '../../features/records/records_models.dart';
 import '../../features/schedule/month_schedule_models.dart';
@@ -19,6 +20,10 @@ import 'session_store.dart';
 /// - GET  /v1/me/attendance-adjustments?employmentLinkId&limit&cursor
 /// - POST /v1/me/attendance-adjustments                  → 201
 /// - POST /v1/attendance-adjustments/{id}/cancel         → 200
+/// - GET  /v1/me/medical-certificates?employmentLinkId&limit&cursor
+/// - POST /v1/me/medical-certificates (multipart)        → 201
+/// - POST /v1/me/medical-certificates/{id}/cancel        → 200
+/// - GET  /v1/me/medical-certificates/{id}/file          → {mime, dataBase64}
 /// - GET/PUT /v1/me/notification-preferences ({items})  (alertas por e-mail)
 /// - GET  /v1/me/photo?employmentLinkId                  → {mime, dataBase64, updatedAt}
 /// - GET  /v1/me/attendance-score?employmentLinkId       → {today, streak, month}
@@ -63,9 +68,9 @@ class BackendRecordsGateway implements RecordsGateway {
     return _check(await _send(() => _client.post(_u(path), headers: headers, body: body == null ? null : jsonEncode(body))), expected);
   }
 
-  Future<http.Response> _send(Future<http.Response> Function() call) async {
+  Future<http.Response> _send(Future<http.Response> Function() call, {Duration? limit}) async {
     try {
-      return await call().timeout(timeout);
+      return await call().timeout(limit ?? timeout);
     } on TimeoutException {
       throw const RecordsException(RecordsFailure.network);
     } on http.ClientException {
@@ -108,6 +113,15 @@ class BackendRecordsGateway implements RecordsGateway {
       'adjustment_punch_already_disregarded' => RecordsFailure.alreadyDisregarded,
       'adjustment_already_closed' => RecordsFailure.alreadyClosed,
       'company_inactive' => RecordsFailure.companyInactive,
+      'certificate_file_too_large' || 'payload_too_large' => RecordsFailure.certificateFileTooLarge,
+      'invalid_certificate_file' || 'certificate_file_required' => RecordsFailure.certificateFileInvalid,
+      'too_many_pending_certificates' => RecordsFailure.certificateTooManyPending,
+      'certificate_overlap' => RecordsFailure.certificateOverlap,
+      'leave_overlap' => RecordsFailure.certificateLeaveOverlap,
+      'leave_before_admission' || 'leave_after_termination' => RecordsFailure.certificateOutsideEmployment,
+      'certificate_period_too_long' => RecordsFailure.certificatePeriodTooLong,
+      'certificate_already_closed' => RecordsFailure.certificateClosed,
+      'medical_certificate_not_found' || 'certificate_file_not_found' => RecordsFailure.certificateNotFound,
       'notification_kind_mandatory' => RecordsFailure.alertMandatory,
       _ => RecordsFailure.server,
     };
@@ -206,6 +220,52 @@ class BackendRecordsGateway implements RecordsGateway {
   @override
   Future<Adjustment> cancelAdjustment(String tenantId, String adjustmentId) async =>
       _adjustment(await _post(tenantId, '/v1/attendance-adjustments/${Uri.encodeComponent(adjustmentId)}/cancel', null, 200));
+
+  // ------------------------------------------------------------- atestados
+
+  static const _certificatesPath = '/v1/me/medical-certificates';
+
+  /// O envio leva o arquivo: numa rede fraca demora mais que as outras rotas.
+  static const _uploadLimit = Duration(seconds: 90);
+
+  /// Servidor antigo, sem a rota: 404 genérico (sem código) → null.
+  @override
+  Future<CertificatePage?> certificates(String tenantId, String employmentLinkId, {String? cursor}) async {
+    final headers = await _headers(tenantId);
+    final r = await _send(() => _client.get(_u(_certificatesPath, {'employmentLinkId': employmentLinkId, 'limit': '20', 'cursor': ?cursor}), headers: headers));
+    if (r.statusCode == 404 && _failure(r) == RecordsFailure.server) return null;
+    final j = _check(r, 200);
+    final page = j['page'];
+    final next = page is Map ? page['nextCursor'] : null;
+    return CertificatePage(items: [for (final raw in _list(j['items'])) _certificate(raw)], nextCursor: next is String ? next : null);
+  }
+
+  @override
+  Future<Certificate> sendCertificate(String tenantId,
+      {required String employmentLinkId, required PickedCertificate file, required String startsOn, required String endsOn, String? note}) async {
+    // O content-type (com o separador) é do próprio multipart.
+    final headers = await _headers(tenantId, write: true)..remove('content-type');
+    final request = http.MultipartRequest('POST', _u(_certificatesPath))
+      ..headers.addAll(headers)
+      ..fields.addAll({'employmentLinkId': employmentLinkId, 'startsOn': startsOn, 'endsOn': endsOn, 'note': ?note})
+      ..files.add(http.MultipartFile.fromBytes('file', file.bytes, filename: file.name));
+    return _certificate(_check(await _send(() async => http.Response.fromStream(await _client.send(request)), limit: _uploadLimit), 201));
+  }
+
+  @override
+  Future<Certificate> cancelCertificate(String tenantId, String certificateId) async =>
+      _certificate(await _post(tenantId, '$_certificatesPath/${Uri.encodeComponent(certificateId)}/cancel', null, 200));
+
+  @override
+  Future<CertificateFile> certificateFile(String tenantId, String certificateId) async {
+    final headers = await _headers(tenantId);
+    final j = _check(await _send(() => _client.get(_u('$_certificatesPath/${Uri.encodeComponent(certificateId)}/file'), headers: headers), limit: _uploadLimit), 200);
+    try {
+      return CertificateFile(bytes: base64Decode(_str(j, 'dataBase64')), mime: _str(j, 'mime'));
+    } on FormatException {
+      throw const RecordsException(RecordsFailure.server);
+    }
+  }
 
   // ---------------------------------------------------- alertas por e-mail
 
@@ -486,6 +546,34 @@ class BackendRecordsGateway implements RecordsGateway {
       decidedAt: decidedAt is String ? DateTime.tryParse(decidedAt)?.toUtc() : null,
       correctsAdjustmentId: m['correctsAdjustmentId'] is String ? m['correctsAdjustmentId'] as String : null,
       correctedByAdjustmentId: m['correctedByAdjustmentId'] is String ? m['correctedByAdjustmentId'] as String : null,
+    );
+  }
+
+  static Certificate _certificate(Object? raw) {
+    final m = _map(raw);
+    final perms = m['permissions'];
+    final decidedBy = m['decidedBy'];
+    String? text(String key) => m[key] is String ? m[key] as String : null;
+    return Certificate(
+      id: _str(m, 'id'),
+      startsOn: _str(m, 'startsOn'),
+      endsOn: _str(m, 'endsOn'),
+      approvedStartsOn: text('approvedStartsOn'),
+      approvedEndsOn: text('approvedEndsOn'),
+      status: switch (m['status']) {
+        'pending' => CertificateStatus.pending,
+        'approved' => CertificateStatus.approved,
+        'rejected' => CertificateStatus.rejected,
+        'cancelled' => CertificateStatus.cancelled,
+        _ => throw const RecordsException(RecordsFailure.server),
+      },
+      createdAt: _date(m['createdAt']),
+      hasFile: m['fileMime'] is String,
+      canCancel: perms is Map && perms['canCancel'] == true,
+      leaveCancelled: m['leaveCancelled'] == true,
+      decisionNote: text('decisionNote'),
+      decidedByName: decidedBy is Map && decidedBy['name'] is String ? decidedBy['name'] as String : null,
+      decidedAt: m['decidedAt'] == null ? null : _date(m['decidedAt']),
     );
   }
 

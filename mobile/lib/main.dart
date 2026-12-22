@@ -17,6 +17,7 @@ import 'integration/device/android_biometric_key.dart';
 import 'integration/device/android_geofence_device.dart';
 import 'integration/device/portal_browser.dart';
 import 'integration/device/camera_selfie.dart';
+import 'integration/device/device_certificate_picker.dart';
 import 'integration/device/geolocator_location_source.dart';
 import 'integration/device/local_punch_reminders.dart';
 import 'integration/device/secure_preferences.dart';
@@ -63,6 +64,7 @@ void main() {
           ),
     google: googleClientId == null ? null : PluginGoogleIdTokenSource(serverClientId: googleClientId),
     records: base == null ? null : BackendRecordsGateway(baseUrl: base, store: store, client: client),
+    certificatePicker: DeviceCertificatePicker(),
     portalUrl: BackendConfig.portalUrl,
     openUrl: PortalBrowser.open,
     openAuthenticator: PortalBrowser.openAuthenticator,

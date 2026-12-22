@@ -10,6 +10,8 @@ import 'package:casa_futuro_colaborador/integration/backend/session_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:casa_futuro_colaborador/features/records/certificate_models.dart';
+
 import '../backend_auth_gateway_test.dart' show FakeBackend;
 import '../punch_flow_test.dart' show FakePunchServer, FakeLocation, FakeCamera, FakeReminders;
 import '../support.dart';
@@ -26,7 +28,7 @@ class RealApp {
 }
 
 Future<RealApp> pumpRealApp(WidgetTester t,
-    {void Function(FakeBackend, FakePunchServer, FakeRecordsServer)? setup, FakeLocation? location, FakeCamera? camera, Uri? portalUrl, Future<bool> Function(Uri)? openUrl, Future<bool> Function(Uri)? openAuthenticator, ManagementGateway? management, Size size = const Size(400, 1400), bool dark = false, LocalPreferences? preferences}) async {
+    {void Function(FakeBackend, FakePunchServer, FakeRecordsServer)? setup, FakeLocation? location, FakeCamera? camera, CertificatePicker? certificatePicker, Uri? portalUrl, Future<bool> Function(Uri)? openUrl, Future<bool> Function(Uri)? openAuthenticator, ManagementGateway? management, Size size = const Size(400, 1400), bool dark = false, LocalPreferences? preferences}) async {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -47,6 +49,7 @@ Future<RealApp> pumpRealApp(WidgetTester t,
       now: () => punch.now,
     ),
     records: BackendRecordsGateway(baseUrl: base, store: store, client: records.client),
+    certificatePicker: certificatePicker,
     portalUrl: portalUrl,
     openUrl: openUrl,
     openAuthenticator: openAuthenticator,

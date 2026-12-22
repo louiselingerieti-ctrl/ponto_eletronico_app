@@ -6,6 +6,7 @@ import '../profile/email_alerts.dart' show EmailAlert;
 import '../punch/punch_models.dart' show PunchKind, LocationVerdict;
 import '../schedule/month_schedule_models.dart';
 import '../streak/streak_models.dart';
+import 'certificate_models.dart';
 import 'hour_bank_model.dart';
 
 /// O lado do PRÓPRIO colaborador no servidor (mesmas rotas do portal):
@@ -263,6 +264,15 @@ enum RecordsFailure {
   alreadyDisregarded('Essa batida já foi desconsiderada por outra solicitação aprovada.'),
   alreadyClosed('Esta solicitação já foi decidida ou cancelada. A lista foi atualizada.'),
   companyInactive('A empresa está desativada no sistema. Procure o RH.'),
+  certificateFileTooLarge('O arquivo passa de 5 MB. Envie uma foto ou um PDF menor.'),
+  certificateFileInvalid('Não conseguimos ler este arquivo. Envie uma foto ou um PDF.'),
+  certificateTooManyPending('Você já tem muitos atestados esperando o RH. Espere a decisão ou cancele algum antes de enviar outro.'),
+  certificateOverlap('Você já enviou um atestado para estes dias. Para trocar, cancele o outro antes.'),
+  certificateLeaveOverlap('Já existe um afastamento lançado neste período. Confira com o RH.'),
+  certificateOutsideEmployment('O período está fora do seu vínculo (antes da admissão ou depois do desligamento).'),
+  certificatePeriodTooLong('O período é longo demais. Confira o ano das duas datas.'),
+  certificateClosed('Este atestado já foi decidido ou cancelado. A lista foi atualizada.'),
+  certificateNotFound('Este atestado não está mais disponível.'),
   alertMandatory('Este aviso é obrigatório e não pode ser desligado.'),
   server('O servidor não respondeu como esperado. Tente de novo em instantes.');
 
@@ -293,6 +303,18 @@ abstract interface class RecordsGateway {
       {required String employmentLinkId, required String workDate, required String reason, required List<AdjustmentItemInput> items});
 
   Future<Adjustment> cancelAdjustment(String tenantId, String adjustmentId);
+
+  /// Os atestados que a própria pessoa enviou, do mais novo ao mais antigo.
+  /// null = o servidor ainda não tem a rota: o envio não aparece.
+  Future<CertificatePage?> certificates(String tenantId, String employmentLinkId, {String? cursor});
+
+  Future<Certificate> sendCertificate(String tenantId,
+      {required String employmentLinkId, required PickedCertificate file, required String startsOn, required String endsOn, String? note});
+
+  /// Desiste de um envio ainda sem decisão; o servidor apaga o arquivo.
+  Future<Certificate> cancelCertificate(String tenantId, String certificateId);
+
+  Future<CertificateFile> certificateFile(String tenantId, String certificateId);
 
   /// Alertas por e-mail da própria pessoa: o catálogo inteiro, como o
   /// servidor devolve (a tela filtra o que a pessoa escolhe).

@@ -166,6 +166,35 @@ class FakeRecordsServer {
         'permissions': {'canDecide': false, 'canCancel': status == 'pending' && canCancel},
       };
 
+  /// Atestados (/v1/me/medical-certificates). null = servidor antigo, sem a rota.
+  List<Map<String, Object?>>? certificates;
+  (int, String)? certificateError;
+  Map<String, Object?> certificateFile = {'mime': 'image/png', 'dataBase64': pngBase64};
+  final certificatesCancelled = <String>[];
+
+  static Map<String, Object?> certificate(int n, {String status = 'pending', String startsOn = '2026-11-10', String endsOn = '2026-11-11',
+          String? approvedStartsOn, String? approvedEndsOn, String? decisionNote, bool leaveCancelled = false}) =>
+      {
+        'id': id(n),
+        'companyId': id(900),
+        'employmentLinkId': link,
+        'establishmentId': null,
+        'personName': 'Pessoa Exemplo',
+        'startsOn': startsOn,
+        'endsOn': endsOn,
+        'approvedStartsOn': approvedStartsOn,
+        'approvedEndsOn': approvedEndsOn,
+        'note': null,
+        'status': status,
+        'leaveCancelled': leaveCancelled,
+        'decisionNote': decisionNote,
+        'decidedBy': status == 'pending' ? null : {'accountId': id(701), 'name': 'Pessoa do RH'},
+        'decidedAt': status == 'pending' ? null : '2026-11-11T13:00:00.000Z',
+        'createdAt': '2026-11-10T22:00:00.000Z',
+        'fileMime': status == 'cancelled' ? null : 'image/jpeg',
+        'permissions': {'canDecide': false, 'canCancel': status == 'pending'},
+      };
+
   Map<String, Object?> receipt(String punchId) => {
         'punchId': punchId,
         'title': 'Comprovante de Registro de Ponto do Trabalhador',
@@ -263,6 +292,24 @@ class FakeRecordsServer {
             }
             return _json({'items': alerts});
           }
+        }
+        final cert = certificates;
+        const certPath = '/v1/me/medical-certificates';
+        if (cert != null && path.startsWith(certPath)) {
+          if (r.method == 'GET' && path == certPath) return _json({'items': cert, 'page': {'nextCursor': null}});
+          if (r.method == 'GET' && path.endsWith('/file')) return _json(certificateFile);
+          final e = certificateError;
+          if (e != null) return _error(e.$1, e.$2);
+          if (path == certPath) {
+            final a = certificate(400 + cert.length);
+            cert.insert(0, a);
+            return _json(a, 201);
+          }
+          final certId = path.split('/')[4];
+          certificatesCancelled.add(certId);
+          final at = cert.indexWhere((x) => x['id'] == certId);
+          cert[at] = {...cert[at], 'status': 'cancelled', 'fileMime': null, 'permissions': {'canDecide': false, 'canCancel': false}};
+          return _json(cert[at]);
         }
         final cancel = RegExp(r'^/v1/attendance-adjustments/([0-9a-f-]+)/cancel$').firstMatch(path);
         if (r.method == 'POST' && cancel != null) {

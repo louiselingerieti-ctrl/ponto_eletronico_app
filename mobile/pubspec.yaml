@@ -7,7 +7,7 @@ description: >-
   apresentação, isolado e sem servidor.
 publish_to: 'none'
 # O número do build vem do CI (--build-number); o +1 vale só para build local.
-version: 0.17.0+1
+version: 0.18.0+1
 
 environment:
   sdk: ^3.13.7
@@ -46,6 +46,9 @@ dependencies:
   # Atualização do app (só em lib/integration/update): confere o SHA-256 do
   # APK baixado antes de abrir o instalador. Mesma versão já no lock (e no tablet).
   crypto: 3.0.8
+  # Atestado em PDF (só em lib/integration/device): o seletor de arquivos do
+  # próprio Android, sem permissão de armazenamento. Plugin oficial do Flutter.
+  file_selector: 1.1.0
 
 dev_dependencies:
   flutter_test:

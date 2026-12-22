@@ -10,6 +10,7 @@ import '../features/punch/punch_controller.dart';
 import '../features/presence/presence_controller.dart';
 import '../features/presence/presence_models.dart';
 import '../features/punch/punch_models.dart' show LinkAttendance, PunchFailure;
+import '../features/records/certificate_models.dart';
 import '../features/records/records_models.dart';
 import '../features/punch/punch_registration.dart';
 import '../features/registration/registration_controller.dart';
@@ -27,7 +28,7 @@ enum AppMode { ponto, management }
 /// Em ambos, detecções, áreas e solicitações continuam SIMULADAS (o backend
 /// ainda não tem essas rotas) e a tela avisa isso no modo real.
 class AppServices extends ChangeNotifier {
-  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.portalUrl, this.openUrl, this.openAuthenticator, LocalPreferences? preferences, ({GeofenceDevice device, PresenceGateway gateway})? presence, ManagementGateway? management, ({BiometricKey key, DeviceKeyGateway gateway})? deviceKey})
+  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.certificatePicker, this.portalUrl, this.openUrl, this.openAuthenticator, LocalPreferences? preferences, ({GeofenceDevice device, PresenceGateway gateway})? presence, ManagementGateway? management, ({BiometricKey key, DeviceKeyGateway gateway})? deviceKey})
       : _now = now,
         _prefs = preferences ?? MemoryPreferences(),
         records = auth != null ? records : null,
@@ -137,6 +138,9 @@ class AppServices extends ChangeNotifier {
 
   /// Histórico, comprovantes e solicitações do servidor. Só no modo real.
   final RecordsGateway? records;
+
+  /// Câmera, galeria e arquivos para o atestado. null = o envio não aparece.
+  final CertificatePicker? certificatePicker;
 
   /// Vínculos (empresa/estabelecimento) da pessoa, vindos de /v1/me/attendance.
   List<LinkAttendance> get links => punch?.attendance?.links ?? const [];
