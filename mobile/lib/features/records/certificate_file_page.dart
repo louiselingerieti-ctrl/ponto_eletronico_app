@@ -48,7 +48,7 @@ class _CertificateFilePageState extends State<CertificateFilePage> {
     final error = _error;
     return Scaffold(
       body: PageBody(children: [
-        PageIntro('Atestado médico', widget.certificate.sentPeriod),
+        PageIntro(widget.certificate.sentKindLabel, widget.certificate.sentPeriod),
         if (error != null) ...[
           StatusBadge(error.message, tone: BadgeTone.pending, icon: Lucide.circleAlert),
           SecondaryButton('Tentar de novo', onPressed: _load),
@@ -63,7 +63,7 @@ class _CertificateFilePageState extends State<CertificateFilePage> {
             borderRadius: BorderRadius.circular(12),
             child: InteractiveViewer(
               maxScale: 5,
-              child: Image.memory(file.bytes, fit: BoxFit.contain, semanticLabel: 'Atestado que você enviou', errorBuilder: (_, _, _) => const Note('Não foi possível mostrar esta foto.')),
+              child: Image.memory(file.bytes, fit: BoxFit.contain, semanticLabel: 'Documento que você enviou', errorBuilder: (_, _, _) => const Note('Não foi possível mostrar esta foto.')),
             ),
           ),
         SecondaryButton('Voltar', onPressed: () => Navigator.of(context).pop()),

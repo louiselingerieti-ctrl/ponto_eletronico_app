@@ -139,7 +139,7 @@ class AppServices extends ChangeNotifier {
   /// Histórico, comprovantes e solicitações do servidor. Só no modo real.
   final RecordsGateway? records;
 
-  /// Câmera, galeria e arquivos para o atestado. null = o envio não aparece.
+  /// Câmera, galeria e arquivos para o documento. null = o envio não aparece.
   final CertificatePicker? certificatePicker;
 
   /// Vínculos (empresa/estabelecimento) da pessoa, vindos de /v1/me/attendance.

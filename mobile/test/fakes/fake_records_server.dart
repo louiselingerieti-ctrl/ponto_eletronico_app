@@ -173,9 +173,11 @@ class FakeRecordsServer {
   final certificatesCancelled = <String>[];
 
   static Map<String, Object?> certificate(int n, {String status = 'pending', String startsOn = '2026-11-10', String endsOn = '2026-11-11',
-          String? approvedStartsOn, String? approvedEndsOn, String? decisionNote, bool leaveCancelled = false}) =>
+          String? approvedStartsOn, String? approvedEndsOn, String? decisionNote, bool leaveCancelled = false, String? kind = 'sick_leave', String? approvedKind}) =>
       {
         'id': id(n),
+        // kind null = servidor de antes dos motivos: os dois campos não existem.
+        if (kind != null) ...{'kind': kind, 'approvedKind': status == 'approved' ? approvedKind ?? kind : null},
         'companyId': id(900),
         'employmentLinkId': link,
         'establishmentId': null,

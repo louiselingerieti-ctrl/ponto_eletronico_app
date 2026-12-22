@@ -7,7 +7,7 @@ import 'package:image_picker/image_picker.dart' show ImagePicker, ImageSource;
 import '../../features/records/certificate_models.dart';
 import 'photo_metadata.dart';
 
-/// O atestado pela câmera, pela galeria ou por um PDF do aparelho.
+/// O documento pela câmera, pela galeria ou por um PDF do aparelho.
 ///
 /// - A foto sai reduzida (lado maior até 2400, a letra continua legível) e sem
 ///   os dados embutidos (localização, modelo do celular).
@@ -37,7 +37,7 @@ class DeviceCertificatePicker implements CertificatePicker {
       });
     }
     if (photo == null) return null;
-    return PickedCertificate(bytes: stripJpegMetadata(await _read(photo)), name: 'atestado.jpg');
+    return PickedCertificate(bytes: stripJpegMetadata(await _read(photo)), name: 'documento.jpg');
   }
 
   @override
@@ -52,7 +52,7 @@ class DeviceCertificatePicker implements CertificatePicker {
     final bytes = await _read(file);
     // "%PDF-": o nome do arquivo não garante o conteúdo (o servidor confere de novo).
     if (String.fromCharCodes(bytes.take(5)) != '%PDF-') throw const CertificatePickException(CertificatePickProblem.unreadable);
-    return PickedCertificate(bytes: bytes, name: 'atestado.pdf');
+    return PickedCertificate(bytes: bytes, name: 'documento.pdf');
   }
 
   Future<Uint8List> _read(XFile file) async {

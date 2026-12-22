@@ -10,7 +10,7 @@ import 'history_model.dart' show dateTimeSp;
 import 'new_certificate_page.dart';
 import 'records_models.dart';
 
-/// Em Minhas solicitações: o botão "Enviar atestado" e os atestados que a
+/// Em Minhas solicitações: o botão "Enviar documento" e os documentos que a
 /// própria pessoa enviou. Busca separada das correções: se uma falha, a outra
 /// continua. Com o servidor ainda sem a rota, não mostra nada.
 class OwnCertificates extends StatefulWidget {
@@ -85,12 +85,13 @@ class _OwnCertificatesState extends State<OwnCertificates> {
     }
   }
 
-  Future<void> _new() async {
+  /// [again] = o envio recusado que a pessoa vai refazer.
+  Future<void> _new([Certificate? again]) async {
     final sent = await Navigator.of(context).push<bool>(
-        MaterialPageRoute(builder: (_) => NewCertificatePage(employmentLinkId: widget.employmentLinkId, today: widget.today)));
+        MaterialPageRoute(builder: (_) => NewCertificatePage(employmentLinkId: widget.employmentLinkId, today: widget.today, again: again)));
     if (!mounted || sent != true) return;
     setState(() {
-      _notice = 'Atestado enviado. Você acompanha a decisão do RH aqui.';
+      _notice = 'Documento enviado. Você acompanha a decisão do RH aqui.';
       _problem = null;
     });
     await _reload();
@@ -119,7 +120,7 @@ class _OwnCertificatesState extends State<OwnCertificates> {
     final error = _error;
     if (_available == false || (_available == null && error == null) || _s.certificatePicker == null) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (_available == true) SecondaryButton('Enviar atestado', top: 8, onPressed: _new),
+      if (_available == true) SecondaryButton('Enviar documento', top: 8, onPressed: () => _new()),
       if (_notice case final n?)
         Padding(
           padding: const EdgeInsets.only(top: 12),
@@ -132,8 +133,8 @@ class _OwnCertificatesState extends State<OwnCertificates> {
         ),
       if (error != null) ...[
         const SizedBox(height: 12),
-        const StatusBadge('Não foi possível carregar os seus atestados agora.', tone: BadgeTone.pending, icon: Lucide.circleAlert),
-        SecondaryButton('Buscar os atestados de novo', top: 8, onPressed: _reload),
+        const StatusBadge('Não foi possível carregar os seus documentos agora.', tone: BadgeTone.pending, icon: Lucide.circleAlert),
+        SecondaryButton('Buscar os documentos de novo', top: 8, onPressed: _reload),
       ],
       for (final a in _items)
         _CertificateCard(
@@ -141,9 +142,9 @@ class _OwnCertificatesState extends State<OwnCertificates> {
           cancelling: _cancelling == a.id,
           onCancel: _cancelling == null ? () => _cancel(a) : null,
           onOpen: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => CertificateFilePage(certificate: a))),
-          onResend: _new,
+          onResend: () => _new(a),
         ),
-      if (_next != null && error == null) SecondaryButton('Carregar mais atestados', onPressed: _loadingMore ? null : () => _load(_next)),
+      if (_next != null && error == null) SecondaryButton('Carregar mais documentos', onPressed: _loadingMore ? null : () => _load(_next)),
     ]);
   }
 }
@@ -165,7 +166,7 @@ class _CertificateCard extends StatelessWidget {
       margin: const EdgeInsets.only(top: 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Expanded(child: Text('Atestado médico', style: cdfText(15, weight: 700, color: c.ink))),
+          Expanded(child: Text(a.validKindLabel, style: cdfText(15, weight: 700, color: c.ink))),
           StatusBadge(a.statusLabel, tone: a.status == CertificateStatus.approved ? BadgeTone.ok : BadgeTone.pending, small: true),
         ]),
         const SizedBox(height: 8),
@@ -174,7 +175,7 @@ class _CertificateCard extends StatelessWidget {
         Text('Enviado em ${dateTimeSp(a.createdAt)}', style: cdfText(12, color: c.sub)),
         if (decidedAt != null)
           Text('${a.status.label}${a.decidedByName == null ? '' : ' por ${a.decidedByName}'} em ${dateTimeSp(decidedAt)}', style: cdfText(12, color: c.sub)),
-        if (a.adjusted) text('O RH ajustou as datas. Você enviou ${a.sentPeriod}.'),
+        if (a.adjusted) text('O RH aprovou com ajuste. Você enviou ${[if (a.kindAdjusted) a.sentKindLabel, if (a.periodAdjusted) a.sentPeriod].join(', ')}.'),
         if (a.decisionNote case final n?) text(n),
         if (a.leaveCancelled) text('Depois, o RH cancelou este afastamento. Os dias voltaram a contar no seu ponto.'),
         Wrap(spacing: 16, children: [

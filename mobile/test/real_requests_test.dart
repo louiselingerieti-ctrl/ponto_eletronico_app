@@ -24,7 +24,7 @@ void main() {
     });
     await tapNav(t, 'Solicitações');
     expect(find.text('Minhas solicitações'), findsOneWidget);
-    expect(find.text('Peça a correção do seu ponto e acompanhe a decisão.'), findsOneWidget);
+    expect(find.text('Corrija o seu ponto ou envie um documento que justifica a ausência.'), findsOneWidget);
     expect(find.text('ter, 10/11'), findsOneWidget);
     expect(find.text('Pendente'), findsOneWidget);
     expect(find.text('Incluir batida às 18:00'), findsNWidgets(2));

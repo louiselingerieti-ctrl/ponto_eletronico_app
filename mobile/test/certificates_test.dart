@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:casa_futuro_colaborador/features/records/certificate_kinds.dart';
 import 'package:casa_futuro_colaborador/features/records/certificate_models.dart';
 import 'package:casa_futuro_colaborador/integration/device/photo_metadata.dart';
 import 'package:flutter/material.dart';
@@ -10,7 +11,7 @@ import 'fakes/fake_records_server.dart';
 import 'fakes/real_app.dart';
 import 'support.dart';
 
-/// Atestado enviado pelo próprio colaborador. Dados 100% fictícios.
+/// Documento enviado pelo próprio colaborador. Dados 100% fictícios.
 class FakePicker implements CertificatePicker {
   CertificatePickProblem? problem;
   PickedCertificate? next = PickedCertificate(bytes: base64Decode(FakeRecordsServer.pngBase64), name: 'atestado.jpg');
@@ -31,11 +32,27 @@ class FakePicker implements CertificatePicker {
 
 /// O botão laranja do formulário (o título da tela tem o mesmo texto).
 Future<void> tapSend(WidgetTester t) async {
-  final button = find.widgetWithText(FilledButton, 'Enviar atestado');
+  final button = find.widgetWithText(FilledButton, 'Enviar documento');
   await t.ensureVisible(button);
   await t.pumpAndSettle();
   await t.tap(button);
   await settleSimulated(t);
+}
+
+/// Escolhe o motivo na lista (que rola).
+Future<void> chooseKind(WidgetTester t, String label) async {
+  await tapFinder(t, find.byKey(const ValueKey('certificate-kind')));
+  await t.scrollUntilVisible(find.text(label).last, 120, scrollable: find.byType(Scrollable).last);
+  await t.pumpAndSettle();
+  await t.tap(find.text(label).last);
+  await t.pumpAndSettle();
+}
+
+Future<void> tapFinder(WidgetTester t, Finder f) async {
+  await t.ensureVisible(f);
+  await t.pumpAndSettle();
+  await t.tap(f);
+  await t.pumpAndSettle();
 }
 
 void main() {
@@ -58,7 +75,7 @@ void main() {
 
   testWidgets('servidor sem a rota: o envio não aparece e as correções seguem iguais', (t) async {
     await open(t, certificates: null);
-    expect(find.text('Enviar atestado'), findsNothing);
+    expect(find.text('Enviar documento'), findsNothing);
     expect(find.text('Pedir correção'), findsOneWidget);
     expect(find.text('Nenhuma solicitação ainda'), findsOneWidget);
   });
@@ -66,12 +83,15 @@ void main() {
   testWidgets('enviar: exige o arquivo, manda multipart com o período e avisa', (t) async {
     final (app, _) = await open(t);
     expect(app.records.requests.where((r) => r.url.path == '/v1/me/medical-certificates'), hasLength(1), reason: 'uma busca só ao abrir');
-    await tapText(t, 'Enviar atestado');
+    await tapText(t, 'Enviar documento');
     await tapSend(t);
-    expect(find.text('Inclua a foto ou o PDF do atestado.'), findsOneWidget);
+    expect(find.text('Inclua a foto ou o PDF do documento.'), findsOneWidget);
+    expect(find.text('Escolha o motivo da ausência.'), findsOneWidget);
+    await chooseKind(t, 'Atestado médico');
+    expect(find.text('Escolha o motivo da ausência.'), findsNothing);
     await tapText(t, 'Tirar foto');
-    expect(find.text('Foto do atestado'), findsOneWidget);
-    expect(find.text('Inclua a foto ou o PDF do atestado.'), findsNothing);
+    expect(find.text('Foto do documento'), findsOneWidget);
+    expect(find.text('Inclua a foto ou o PDF do documento.'), findsNothing);
     await t.enterText(find.byKey(const ValueKey('certificate-note')), 'Entrego o original na segunda.');
     await tapSend(t);
 
@@ -82,23 +102,25 @@ void main() {
     expect(body, contains('name="endsOn"\r\n\r\n2026-11-11'));
     expect(body, contains('name="employmentLinkId"\r\n\r\n${FakeRecordsServer.link}'));
     expect(body, contains('name="note"'));
+    expect(body, isNot(contains('name="kind"')), reason: 'atestado sai igual para o servidor de antes');
     expect(body, contains('name="file"; filename="atestado.jpg"'));
-    expect(find.text('Atestado enviado. Você acompanha a decisão do RH aqui.'), findsOneWidget);
+    expect(find.text('Documento enviado. Você acompanha a decisão do RH aqui.'), findsOneWidget);
     expect(find.text('Em análise'), findsOneWidget);
     expect(find.text('Nenhuma solicitação ainda'), findsNothing);
   });
 
   testWidgets('câmera negada e dias repetidos: o erro aparece no lugar certo e nada se perde', (t) async {
     final (app, picker) = await open(t, setup: (r) => r.certificateError = (409, 'certificate_overlap'));
-    await tapText(t, 'Enviar atestado');
+    await tapText(t, 'Enviar documento');
+    await chooseKind(t, 'Atestado médico');
     picker.problem = CertificatePickProblem.cameraDenied;
     await tapText(t, 'Tirar foto');
     expect(find.textContaining('sem permissão para usar a câmera'), findsOneWidget);
     await tapText(t, 'Escolher PDF');
-    expect(find.text('PDF do atestado'), findsOneWidget);
+    expect(find.text('PDF do documento'), findsOneWidget);
     await tapSend(t);
-    expect(find.text('Você já enviou um atestado para estes dias. Para trocar, cancele o outro antes.'), findsOneWidget);
-    expect(find.text('PDF do atestado'), findsOneWidget);
+    expect(find.text('Você já enviou um documento para estes dias. Para trocar, cancele o outro antes.'), findsOneWidget);
+    expect(find.text('PDF do documento'), findsOneWidget);
     expect(app.records.certificates, isEmpty);
   });
 
@@ -109,17 +131,55 @@ void main() {
     ]);
     expect(find.text('Aprovado com ajuste'), findsOneWidget);
     expect(find.text('10/11/2026 · 1 dia'), findsOneWidget);
-    expect(find.text('O RH ajustou as datas. Você enviou 10/11/2026 a 11/11/2026 · 2 dias.'), findsOneWidget);
+    expect(find.text('O RH aprovou com ajuste. Você enviou 10/11/2026 a 11/11/2026 · 2 dias.'), findsOneWidget);
     expect(find.text('A foto ficou cortada.'), findsOneWidget);
     expect(find.text('Cancelar envio'), findsNothing);
     await tapText(t, 'Enviar de novo');
     expect(find.text('Tirar foto'), findsOneWidget);
   });
 
+  testWidgets('outro motivo: pede o documento certo, avisa o prazo sem impedir e manda o motivo', (t) async {
+    final (app, _) = await open(t, certificates: [
+      FakeRecordsServer.certificate(3, kind: 'bereavement', status: 'rejected', startsOn: '2026-11-03', endsOn: '2026-11-05', decisionNote: 'Falta o verso.'),
+    ]);
+    // "Enviar de novo" já traz o motivo e as datas
+    await tapText(t, 'Enviar de novo');
+    expect(find.text('Certidão de óbito'), findsOneWidget);
+    expect(find.text('03/11/2026'), findsOneWidget);
+    expect(find.textContaining('A CLT garante até 2 dias seguidos', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Você pediu mais que isso', findRichText: true), findsOneWidget);
+    await chooseKind(t, 'Casamento');
+    expect(find.text('Certidão de casamento'), findsOneWidget);
+    expect(find.textContaining('Você pediu mais que isso', findRichText: true), findsNothing);
+    await tapText(t, 'Tirar foto');
+    await tapSend(t);
+    final body = latin1.decode(app.records.requests.lastWhere((r) => r.method == 'POST').bodyBytes);
+    expect(body, contains('name="kind"\r\n\r\nmarriage'));
+    expect(body, contains('name="endsOn"\r\n\r\n2026-11-05'));
+  });
+
+  testWidgets('motivo trocado pelo RH, servidor antigo e motivo que o app não conhece', (t) async {
+    await open(t, certificates: [
+      FakeRecordsServer.certificate(1, kind: 'bereavement', approvedKind: 'marriage', status: 'approved', approvedStartsOn: '2026-11-10', approvedEndsOn: '2026-11-11', decisionNote: 'A certidão é de casamento.'),
+      FakeRecordsServer.certificate(2, kind: null, startsOn: '2026-10-13', endsOn: '2026-10-13'),
+      FakeRecordsServer.certificate(3, kind: 'novo_motivo', startsOn: '2026-10-14', endsOn: '2026-10-14'),
+    ]);
+    expect(find.text('Casamento'), findsOneWidget);
+    expect(find.text('Aprovado com ajuste'), findsOneWidget);
+    expect(find.text('O RH aprovou com ajuste. Você enviou Falecimento de familiar.'), findsOneWidget);
+    expect(find.text('Atestado médico'), findsOneWidget);
+    expect(find.text('Documento'), findsOneWidget);
+  });
+
+  test('a licença-paternidade segue a data em que começa', () {
+    expect([for (final d in ['2026-12-31', '2027-01-01', '2028-01-01']) CertificateKind.paternity.termFor(d)!.days], [5, 10, 15]);
+    expect(CertificateKind.sickLeave.termFor('2026-12-31'), isNull);
+  });
+
   testWidgets('cancelar o envio e ver o arquivo (foto no app, PDF pelo portal)', (t) async {
     final (app, _) = await open(t, certificates: [FakeRecordsServer.certificate(1)]);
     await tapText(t, 'Ver arquivo');
-    expect(find.bySemanticsLabel('Atestado que você enviou'), findsOneWidget);
+    expect(find.bySemanticsLabel('Documento que você enviou'), findsOneWidget);
     await tapText(t, 'Voltar');
     app.records.certificateFile = {'mime': 'application/pdf', 'dataBase64': base64Encode(utf8.encode('%PDF-1.4'))};
     await tapText(t, 'Ver arquivo');
@@ -162,13 +222,17 @@ void main() {
     });
   });
 
-  testWidgets('capturas do atestado', (t) async {
+  testWidgets('capturas do envio de documento', (t) async {
     await open(t, certificates: [
       FakeRecordsServer.certificate(1),
       FakeRecordsServer.certificate(2, status: 'rejected', startsOn: '2026-10-13', endsOn: '2026-10-13', decisionNote: 'A foto ficou cortada. Envie de novo.'),
     ], setup: (r) => r.adjustments.add(FakeRecordsServer.adjustment(10)));
-    await capture(t, 'atestado-lista');
-    await tapText(t, 'Enviar atestado');
-    await capture(t, 'atestado-envio');
+    await capture(t, 'documento-lista');
+    await tapText(t, 'Enviar documento');
+    await capture(t, 'documento-envio');
+    await chooseKind(t, 'Falecimento de familiar');
+    await capture(t, 'documento-motivo');
+    await tapFinder(t, find.byKey(const ValueKey('certificate-kind')));
+    await capture(t, 'documento-lista-motivos');
   });
 }

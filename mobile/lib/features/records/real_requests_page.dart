@@ -13,8 +13,8 @@ import 'records_models.dart';
 
 /// As solicitações do PRÓPRIO colaborador (como "Minhas solicitações" do
 /// portal): pedir a correção de um dia e acompanhar a decisão do RH ou da
-/// gestão. Os registros originais nunca mudam. Aqui também se envia o atestado
-/// médico, que só o RH decide ([OwnCertificates]).
+/// gestão. Os registros originais nunca mudam. Aqui também se envia o
+/// documento que justifica a ausência, que só o RH decide ([OwnCertificates]).
 class RealRequestsPage extends StatefulWidget {
   const RealRequestsPage({super.key});
 
@@ -34,7 +34,7 @@ class _RealRequestsPageState extends State<RealRequestsPage> {
   String? _cancelling;
   int? _sent;
 
-  /// Atestados na tela: com algum, não se diz "Nenhuma solicitação".
+  /// Documentos na tela: com algum, não se diz "Nenhuma solicitação".
   int _certificates = 0;
 
   AppServices get _s => AppScope.of(context);
@@ -128,7 +128,7 @@ class _RealRequestsPageState extends State<RealRequestsPage> {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final children = <Widget>[
-      const PageIntro('Minhas solicitações', 'Peça a correção do seu ponto e acompanhe a decisão.'),
+      const PageIntro('Minhas solicitações', 'Corrija o seu ponto ou envie um documento que justifica a ausência.'),
       const LinkPicker(),
     ];
     final notice = _notice;

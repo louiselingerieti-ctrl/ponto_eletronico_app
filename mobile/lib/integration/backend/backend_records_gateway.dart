@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../../features/profile/email_alerts.dart' show EmailAlert;
 import '../../features/punch/punch_models.dart' show BankDayOff, BreakPlan, DayKind, LocationVerdict, PunchKind;
+import '../../features/records/certificate_kinds.dart';
 import '../../features/records/certificate_models.dart';
 import '../../features/records/hour_bank_model.dart';
 import '../../features/records/records_models.dart';
@@ -221,7 +222,7 @@ class BackendRecordsGateway implements RecordsGateway {
   Future<Adjustment> cancelAdjustment(String tenantId, String adjustmentId) async =>
       _adjustment(await _post(tenantId, '/v1/attendance-adjustments/${Uri.encodeComponent(adjustmentId)}/cancel', null, 200));
 
-  // ------------------------------------------------------------- atestados
+  // ------------------------------------------------------------- documentos
 
   static const _certificatesPath = '/v1/me/medical-certificates';
 
@@ -242,12 +243,19 @@ class BackendRecordsGateway implements RecordsGateway {
 
   @override
   Future<Certificate> sendCertificate(String tenantId,
-      {required String employmentLinkId, required PickedCertificate file, required String startsOn, required String endsOn, String? note}) async {
+      {required String employmentLinkId, required CertificateKind kind, required PickedCertificate file, required String startsOn, required String endsOn, String? note}) async {
     // O content-type (com o separador) é do próprio multipart.
     final headers = await _headers(tenantId, write: true)..remove('content-type');
     final request = http.MultipartRequest('POST', _u(_certificatesPath))
       ..headers.addAll(headers)
-      ..fields.addAll({'employmentLinkId': employmentLinkId, 'startsOn': startsOn, 'endsOn': endsOn, 'note': ?note})
+      ..fields.addAll({
+        'employmentLinkId': employmentLinkId,
+        // Sem o motivo, o servidor entende atestado médico: assim ele também sai
+        // para um servidor que ainda não conhece os outros motivos.
+        if (kind != CertificateKind.sickLeave) 'kind': kind.wire,
+        'startsOn': startsOn, 'endsOn': endsOn,
+        'note': ?note,
+      })
       ..files.add(http.MultipartFile.fromBytes('file', file.bytes, filename: file.name));
     return _certificate(_check(await _send(() async => http.Response.fromStream(await _client.send(request)), limit: _uploadLimit), 201));
   }
@@ -556,6 +564,9 @@ class BackendRecordsGateway implements RecordsGateway {
     String? text(String key) => m[key] is String ? m[key] as String : null;
     return Certificate(
       id: _str(m, 'id'),
+      // Servidor antigo não informa o motivo: só havia atestado médico.
+      kind: CertificateKind.parse(text('kind') ?? CertificateKind.sickLeave.wire),
+      approvedKind: switch (text('approvedKind')) { final k? => CertificateKind.parse(k), null => null },
       startsOn: _str(m, 'startsOn'),
       endsOn: _str(m, 'endsOn'),
       approvedStartsOn: text('approvedStartsOn'),
