@@ -8,11 +8,13 @@ import 'adjustment_model.dart';
 import 'history_model.dart';
 import 'link_picker.dart';
 import 'new_adjustment_page.dart';
+import 'own_certificates.dart';
 import 'records_models.dart';
 
 /// As solicitações do PRÓPRIO colaborador (como "Minhas solicitações" do
 /// portal): pedir a correção de um dia e acompanhar a decisão do RH ou da
-/// gestão. Os registros originais nunca mudam.
+/// gestão. Os registros originais nunca mudam. Aqui também se envia o atestado
+/// médico, que só o RH decide ([OwnCertificates]).
 class RealRequestsPage extends StatefulWidget {
   const RealRequestsPage({super.key});
 
@@ -31,6 +33,9 @@ class _RealRequestsPageState extends State<RealRequestsPage> {
   String? _problem;
   String? _cancelling;
   int? _sent;
+
+  /// Atestados na tela: com algum, não se diz "Nenhuma solicitação".
+  int _certificates = 0;
 
   AppServices get _s => AppScope.of(context);
 
@@ -146,9 +151,15 @@ class _RealRequestsPageState extends State<RealRequestsPage> {
       ]);
     } else {
       children.add(PrimaryButton('Pedir correção', top: 0, onPressed: _new));
+      children.add(OwnCertificates(
+        employmentLinkId: s.link!.employmentLinkId,
+        today: s.punch!.attendance!.today,
+        round: _gen,
+        onCount: (n) => setState(() => _certificates = n),
+      ));
       children.add(const SizedBox(height: 8));
       final error = _error;
-      if (_loaded && _items.isEmpty && error == null) {
+      if (_loaded && _items.isEmpty && error == null && _certificates == 0) {
         children.add(const _Empty('Nenhuma solicitação ainda', 'Se uma batida ficou faltando ou saiu errada, use “Pedir correção”.'));
       }
       for (final a in _items) {
