@@ -73,13 +73,16 @@ enum OccurrenceKind {
 }
 
 class Occurrence {
-  const Occurrence({required this.date, required this.kind, required this.excused, this.lateMin});
+  const Occurrence({required this.date, required this.kind, required this.excused, this.lateMin, this.points});
   final String date;
   final OccurrenceKind kind;
   final int? lateMin;
 
   /// Justificado pelo RH: atraso não tira pontos; batida esquecida vale meio dia. O motivo não vem.
   final bool excused;
+
+  /// Quanto tirou na regra por pontos da companhia; null = regra padrão.
+  final double? points;
 
   String get label => switch (kind) {
         OccurrenceKind.absence => 'Falta',
@@ -88,6 +91,30 @@ class Occurrence {
         OccurrenceKind.breakMissing => 'Intervalo não batido',
         OccurrenceKind.included => 'Batida incluída ou corrigida por ajuste',
       };
+
+  /// 03/12.
+  String get shortDate => '${date.substring(8, 10)}/${date.substring(5, 7)}';
+}
+
+/// Regra da nota da companhia (23/12/2026). points null = padrão, a conta
+/// 40/40/20; com pontos, a nota começa em 100 e cada coisa desconta o valor dela.
+class ScoreRule {
+  const ScoreRule({this.points, this.manualMax = 20});
+  final Map<OccurrenceKind, double>? points;
+
+  /// Máximo que as perdas lançadas pelo RH tiram por mês.
+  final double manualMax;
+
+  /// O que desconta, do maior para o menor.
+  List<MapEntry<OccurrenceKind, double>> get ranked =>
+      [...?points?.entries.where((e) => e.value > 0)]..sort((a, b) => b.value != a.value ? b.value.compareTo(a.value) : a.key.index - b.key.index);
+}
+
+/// Perda de pontos lançada pelo RH, com o texto escrito para o colaborador ler.
+class PointDeduction {
+  const PointDeduction({required this.date, required this.name, required this.points, required this.note});
+  final String date, name, note;
+  final double points;
 
   /// 03/12.
   String get shortDate => '${date.substring(8, 10)}/${date.substring(5, 7)}';
@@ -129,6 +156,9 @@ class MonthScore {
     this.justifiedDays = 0,
     required this.achievements,
     required this.occurrences,
+    this.rule = const ScoreRule(),
+    this.manualLoss = 0,
+    this.deductions = const [],
   });
   final String from, to;
 
@@ -143,6 +173,13 @@ class MonthScore {
   final int justifiedDays;
   final List<String> achievements;
   final List<Occurrence> occurrences;
+
+  /// Servidor antigo não manda os três: regra padrão, nenhuma perda.
+  final ScoreRule rule;
+
+  /// Pontos tirados pelas perdas do RH, já com o limite do mês.
+  final double manualLoss;
+  final List<PointDeduction> deductions;
 }
 
 class AttendanceScore {
@@ -179,6 +216,9 @@ String scorePart(double v) {
   final r = (v * 10).round() / 10;
   return r == r.roundToDouble() ? r.toInt().toString() : r.toStringAsFixed(1).replaceAll('.', ',');
 }
+
+/// "1,8" / "0,45" (até duas casas, vírgula): valor de um desconto.
+String pointsText(double v) => v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '').replaceAll('.', ',');
 
 /// Nome do mês da data AAAA-MM-DD, em minúsculas.
 String monthName(String date) => const [

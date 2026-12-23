@@ -7,7 +7,8 @@ import 'streak_models.dart';
 
 /// "Como a nota é calculada": a regra do score de assiduidade por extenso e a
 /// conta da própria pessoa no mês. Sobe de baixo; com movimento reduzido só
-/// aparece. Mesma regra do servidor e do portal (pesos 40/40/20, tolerância de
+/// aparece. Mesma regra do servidor e do portal (com regra por
+/// pontos da companhia, o valor de cada coisa; senão, pesos 40/40/20, tolerância de
 /// 5 min, só dias de trabalho da escala até ontem).
 Future<void> showScoreRules(BuildContext context, MonthScore month) {
   final reduce = MediaQuery.disableAnimationsOf(context);
@@ -34,6 +35,7 @@ class _ScoreRules extends StatelessWidget {
     final c = context.cdf;
     final m = month;
     final parts = m.parts;
+    final byPoints = m.rule.points != null;
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .88),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -54,6 +56,12 @@ class _ScoreRules extends StatelessWidget {
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (byPoints) ...[
+                Text('Você começa cada mês com 100 pontos e cada coisa abaixo desconta o valor dela. Contam só os dias de trabalho da sua escala, do dia 1º até ontem.',
+                    style: cdfText(14, color: c.sub, height: 1.5)),
+                const SizedBox(height: 12),
+                for (final e in m.rule.ranked) _Cost(_costLabel(e.key), e.value),
+              ] else ...[
               Text('A nota vai de 0 a 100 e soma três partes. Contam só os dias de trabalho da sua escala, do dia 1º até ontem.',
                   style: cdfText(14, color: c.sub, height: 1.5)),
               const SizedBox(height: 12),
@@ -69,9 +77,11 @@ class _ScoreRules extends StatelessWidget {
                   _CalcRow(
                       'Ponto completo: ${m.completeDays}${m.justifiedDays > 0 ? ' + ${m.justifiedDays} justificado${m.justifiedDays == 1 ? '' : 's'} × ½' : ''} de ${m.presentDays} dias com ponto × 20',
                       scorePart(parts.complete)),
+                  if (m.manualLoss > 0) _CalcRow('Perdas lançadas pelo RH', '−${pointsText(m.manualLoss)}'),
                   Container(height: 1, color: c.line, margin: const EdgeInsets.symmetric(vertical: 6)),
                   _CalcRow('Nota (arredondada)', '${m.score}', strong: true),
                 ]),
+              ],
               const _Box(title: 'Não contam (não tiram nem dão pontos)', children: [
                 _Bullet('Folga, feriado e dia sem escala'),
                 _Bullet('Férias, atestado, licenças e outros afastamentos'),
@@ -93,8 +103,13 @@ class _ScoreRules extends StatelessWidget {
               ]),
               _Box(title: 'Teve um motivo?', children: [
                 Text(
-                    'Se o atraso ou a batida esquecida ou errada teve motivo (consulta, tablet fora do ar, falha do sistema), o RH pode justificar o dia. O atraso justificado deixa de tirar pontos; a batida esquecida justificada vale meio dia. '
+                    'Se o atraso ou a batida esquecida ou errada teve motivo (consulta, tablet fora do ar, falha do sistema), o RH pode justificar o dia. O atraso justificado deixa de tirar pontos; a batida esquecida justificada ${byPoints ? 'desconta só metade' : 'vale meio dia'}. '
                     'Horário errado no registro? Peça um ajuste em Solicitações: o ponto precisa estar certo.',
+                    style: cdfText(13, color: c.sub, height: 1.5)),
+              ]),
+              _Box(title: 'Perdas lançadas pelo RH', children: [
+                Text(
+                    'O RH também pode lançar uma perda de pontos, sempre com o dia, o motivo e uma explicação que você lê em "O que tirou pontos". Elas tiram no máximo ${pointsText(m.rule.manualMax)} pontos por mês.',
                     style: cdfText(13, color: c.sub, height: 1.5)),
               ]),
               const Note('Só você e o RH veem a sua nota. Não há ranking entre colegas.'),
@@ -107,6 +122,37 @@ class _ScoreRules extends StatelessWidget {
           child: PrimaryButton('Entendi', top: 12, onPressed: () => Navigator.of(context).pop()),
         ),
       ]),
+    );
+  }
+}
+
+String _costLabel(OccurrenceKind k) => switch (k) {
+      OccurrenceKind.absence => 'Falta sem justificativa',
+      OccurrenceKind.lateEntry => 'Atraso na entrada',
+      OccurrenceKind.missingExit => 'Saída não batida',
+      OccurrenceKind.breakMissing => 'Intervalo não batido',
+      OccurrenceKind.included => 'Batida incluída ou corrigida por ajuste',
+    };
+
+/// Uma linha da regra por pontos: o que é e quanto desconta.
+class _Cost extends StatelessWidget {
+  const _Cost(this.label, this.points);
+  final String label;
+  final double points;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cdf;
+    return MergeSemantics(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: c.line))),
+        child: Row(children: [
+          Expanded(child: Text(label, style: cdfText(15, weight: 700, color: c.ink))),
+          const SizedBox(width: 10),
+          Text('−${pointsText(points)}', style: cdfText(15, weight: 800, color: c.ink)),
+        ]),
+      ),
     );
   }
 }

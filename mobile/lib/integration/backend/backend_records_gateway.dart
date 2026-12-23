@@ -470,7 +470,28 @@ class BackendRecordsGateway implements RecordsGateway {
         justifiedDays: switch (month['justifiedDays']) { final num v => v.round(), _ => 0 },
         achievements: [for (final a in _list(month['achievements'])) if (a is String) a],
         occurrences: occurrences,
+        rule: _scoreRule(month['rule']),
+        manualLoss: switch (month['manualLoss']) { final num v => v.toDouble(), _ => 0 },
+        deductions: [
+          for (final raw in _list(month['deductions'] ?? const <Object?>[]))
+            if (_map(raw) case final d) PointDeduction(date: _str(d, 'date'), name: _str(d, 'name'), points: _num(d, 'points'), note: _str(d, 'note')),
+        ],
       ),
+    );
+  }
+
+  /// Servidor antigo, sem a regra: a padrão.
+  static ScoreRule _scoreRule(Object? raw) {
+    if (raw is! Map<String, Object?>) return const ScoreRule();
+    final points = raw['points'];
+    return ScoreRule(
+      manualMax: _num(raw, 'manualMax'),
+      points: points is Map<String, Object?>
+          ? {
+              for (final e in points.entries)
+                ?OccurrenceKind.parse(e.key): _num(points, e.key),
+            }
+          : null,
     );
   }
 
@@ -481,7 +502,7 @@ class BackendRecordsGateway implements RecordsGateway {
     final kind = OccurrenceKind.parse(o['kind']);
     if (kind == null) return null;
     final lateMin = o['lateMin'];
-    return Occurrence(date: _str(o, 'date'), kind: kind, excused: o['excused'] == true, lateMin: lateMin is num ? lateMin.round() : null);
+    return Occurrence(date: _str(o, 'date'), kind: kind, excused: o['excused'] == true, lateMin: lateMin is num ? lateMin.round() : null, points: switch (o['points']) { final num v => v.toDouble(), _ => null });
   }
 
   static int _int(Map<String, Object?> m, String key) {
