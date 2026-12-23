@@ -98,18 +98,19 @@ class AppShellState extends State<AppShell> {
       _tab = t;
       _nestedCanPop = _keys[t]!.currentState?.canPop() ?? false;
     });
-    _registerFollows(from, t, tapped: false);
+    _registerFollows(from, t, tapped: false, swiped: true);
   }
 
   /// + Registrar começa pela localização ao entrar e descarta a sessão ao
   /// sair (uma gravação em curso termina e o resultado fica guardado).
-  void _registerFollows(AppTab from, AppTab to, {required bool tapped}) {
+  /// [swiped]: chegou deslizando, o que ainda não é querer bater o ponto.
+  void _registerFollows(AppTab from, AppTab to, {required bool tapped, bool swiped = false}) {
     final r = AppScope.of(context).registration;
     if (from == AppTab.register && to != AppTab.register) r.leave();
     if (to != AppTab.register) return;
     // Tocar no + recomeça a validação; chegar deslizando só começa se nada
     // estiver em andamento.
-    if (tapped || r.step == RegStep.idle) r.begin();
+    if (tapped || r.step == RegStep.idle) r.begin(deliberate: !swiped);
   }
 
   /// Leva o PageView até a área: animação curta para a vizinha; troca direta
@@ -179,15 +180,16 @@ class AppShellState extends State<AppShell> {
   }
 
   /// "Relatar um problema" (e o aviso de batida esquecida do histórico, já
-  /// com o dia [workDate] e a dica [hint]): nova solicitação, dentro de Solicitações.
-  void openNewRequest({String? workDate, String? hint}) {
+  /// com o dia [workDate] e a dica [hint], ou o de ponto não finalizado, com a
+  /// hora [time]): nova solicitação, dentro de Solicitações.
+  void openNewRequest({String? workDate, String? hint, String? time}) {
     final s = AppScope.of(context);
     final link = s.link;
     if (s.realMode) {
       // Sem vínculo carregado, a lista mostra o motivo; a tela de
       // solicitação da demonstração nunca abre no modo real.
       if (link == null) return goTab(AppTab.requests);
-      return _openIn(AppTab.requests, NewAdjustmentPage(employmentLinkId: link.employmentLinkId, workDate: workDate, hint: hint));
+      return _openIn(AppTab.requests, NewAdjustmentPage(employmentLinkId: link.employmentLinkId, workDate: workDate, hint: hint, time: time));
     }
     _openIn(AppTab.requests, const NewRequestPage());
   }

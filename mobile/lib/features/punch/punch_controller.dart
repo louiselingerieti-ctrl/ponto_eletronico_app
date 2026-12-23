@@ -627,7 +627,7 @@ class PunchController extends ChangeNotifier {
     await load(t);
     final a = _attendance;
     if (a == null || _error != null) {
-      return LocationCheck.failed(_error == PunchFailure.sessionExpired ? LocationFailure.sessionExpired : LocationFailure.network);
+      return LocationCheck.failed(_error == PunchFailure.sessionExpired ? LocationFailure.sessionExpired : LocationFailure.network, offline: _error == PunchFailure.network);
     }
     if (a.links.isEmpty) return const LocationCheck.failed(LocationFailure.noLink);
     final links = a.links.where((l) => l.canPunch).toList();
@@ -730,7 +730,8 @@ class PunchController extends ChangeNotifier {
             _provisional.remove(draft.attemptId);
             return CommitOutcome.failed(e.failure.message, CommitRecovery.retakePhoto);
           }(),
-        PunchFailure.network || PunchFailure.server => CommitOutcome.failed('${e.failure.message} O ponto ainda não foi registrado.', CommitRecovery.retry),
+        PunchFailure.network || PunchFailure.server => CommitOutcome.failed('${e.failure.message} O ponto ainda não foi registrado.', CommitRecovery.retry,
+            offline: e.failure == PunchFailure.network),
         _ => CommitOutcome.failed(e.failure.message, CommitRecovery.none),
       };
     }

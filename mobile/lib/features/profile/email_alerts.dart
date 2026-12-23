@@ -25,6 +25,7 @@ bool emailAlertChoosable(EmailAlert a) => !a.mandatory && a.audience != 'hr';
 /// Uma frase curta do que é cada aviso (KIND_HINT do portal).
 const _hints = <String, String>{
   'punch.receipt': 'A confirmação das batidas registradas: uma por batida ou um resumo no fim do dia, conforme a empresa.',
+  'punch.unfinished': 'Quando você começa a bater o ponto no app ou no portal e não termina. Sai 10 minutos depois, se não houver ponto.',
   'punch.code_used': 'Quando alguém bate o ponto com o seu código no tablet. Se não foi você, avise o RH.',
   'punch.late_sync': 'Quando uma batida feita no tablet chega ao sistema bem depois do horário em que foi feita.',
   'attendance.missed_entry': 'Quando passa o horário de entrada e ainda não há batida.',

@@ -1,6 +1,7 @@
 import 'package:casa_futuro_colaborador/app/app.dart';
 import 'package:casa_futuro_colaborador/app/app_services.dart';
 import 'package:casa_futuro_colaborador/app/local_preferences.dart';
+import 'package:casa_futuro_colaborador/features/attempts/attempt_models.dart' show AttemptGateway;
 import 'package:casa_futuro_colaborador/features/management/management_models.dart';
 import 'package:casa_futuro_colaborador/features/punch/punch_controller.dart';
 import 'package:casa_futuro_colaborador/integration/backend/backend_auth_gateway.dart';
@@ -28,7 +29,7 @@ class RealApp {
 }
 
 Future<RealApp> pumpRealApp(WidgetTester t,
-    {void Function(FakeBackend, FakePunchServer, FakeRecordsServer)? setup, FakeLocation? location, FakeCamera? camera, CertificatePicker? certificatePicker, Uri? portalUrl, Future<bool> Function(Uri)? openUrl, Future<bool> Function(Uri)? openAuthenticator, ManagementGateway? management, Size size = const Size(400, 1400), bool dark = false, LocalPreferences? preferences}) async {
+    {void Function(FakeBackend, FakePunchServer, FakeRecordsServer)? setup, FakeLocation? location, FakeCamera? camera, CertificatePicker? certificatePicker, Uri? portalUrl, Future<bool> Function(Uri)? openUrl, Future<bool> Function(Uri)? openAuthenticator, ManagementGateway? management, AttemptGateway? attempts, Size size = const Size(400, 1400), bool dark = false, LocalPreferences? preferences}) async {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -54,6 +55,7 @@ Future<RealApp> pumpRealApp(WidgetTester t,
     openUrl: openUrl,
     openAuthenticator: openAuthenticator,
     management: management,
+    attempts: attempts,
     preferences: preferences,
   );
   addTearDown(s.dispose);

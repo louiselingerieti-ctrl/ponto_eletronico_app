@@ -7,6 +7,9 @@ import '../demo/demo_registration.dart';
 import '../features/management/management_controller.dart';
 import '../features/management/management_models.dart';
 import '../features/punch/punch_controller.dart';
+import '../features/attempts/attempt_models.dart' show AttemptGateway;
+import '../features/attempts/attempt_trail.dart';
+import '../features/attempts/unfinished_controller.dart';
 import '../features/presence/presence_controller.dart';
 import '../features/presence/presence_models.dart';
 import '../features/punch/punch_models.dart' show LinkAttendance, PunchFailure;
@@ -28,7 +31,7 @@ enum AppMode { ponto, management }
 /// Em ambos, detecções, áreas e solicitações continuam SIMULADAS (o backend
 /// ainda não tem essas rotas) e a tela avisa isso no modo real.
 class AppServices extends ChangeNotifier {
-  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, RecordsGateway? records, this.certificatePicker, this.portalUrl, this.openUrl, this.openAuthenticator, LocalPreferences? preferences, ({GeofenceDevice device, PresenceGateway gateway})? presence, ManagementGateway? management, ({BiometricKey key, DeviceKeyGateway gateway})? deviceKey})
+  AppServices({DateTime Function()? now, bool signedIn = false, this.auth, this.google, PunchDeps? punch, AttemptGateway? attempts, RecordsGateway? records, this.certificatePicker, this.portalUrl, this.openUrl, this.openAuthenticator, LocalPreferences? preferences, ({GeofenceDevice device, PresenceGateway gateway})? presence, ManagementGateway? management, ({BiometricKey key, DeviceKeyGateway gateway})? deviceKey})
       : _now = now,
         _prefs = preferences ?? MemoryPreferences(),
         records = auth != null ? records : null,
@@ -41,7 +44,12 @@ class AppServices extends ChangeNotifier {
         ? DeviceLoginController(key: deviceKey.key, gateway: deviceKey.gateway, preferences: _prefs)
         : null;
     deviceLogin?.addListener(notifyListeners);
+    final trail = this.punch == null || attempts == null
+        ? null
+        : AttemptTrail(gateway: attempts, preferences: _prefs, owner: _attemptOwner, linkId: () => links.length == 1 ? links.first.employmentLinkId : null, now: punch!.now);
+    unfinished = trail == null ? null : UnfinishedController(trail);
     _backend = DemoBackend(now: now)..addListener(notifyListeners);
+    if (unfinished != null) registration.addListener(_watchRegistration);
     this.punch?.addListener(_watchPunch);
     this.presence?.addListener(notifyListeners);
     this.management?.addListener(notifyListeners);
@@ -312,6 +320,7 @@ class AppServices extends ChangeNotifier {
   void adjustmentSent() {
     _adjustmentsSent++;
     notifyListeners();
+    unawaited(unfinished?.refresh());
   }
 
   /// Chama o servidor pela organização atual. Organização suspensa leva à
@@ -340,6 +349,7 @@ class AppServices extends ChangeNotifier {
     unawaited(_loadPhoto());
     unawaited(_loadScore());
     _attachPresence();
+    _refreshUnfinished();
   }
 
   /// Organizações suspensas que impedem o uso do app (tela "Acesso
@@ -375,6 +385,34 @@ class AppServices extends ChangeNotifier {
     unawaited(p.attach(tenantId: m.tenantId, employmentLinkId: l.employmentLinkId, areas: l.areas, today: today));
   }
 
+  /// Ponto começado e não terminado: anota as etapas do + Registrar e lembra a
+  /// pessoa no início. null na demonstração.
+  late final UnfinishedController? unfinished;
+
+  AttemptOwner? _attemptOwner() {
+    final u = _user, m = _membership;
+    return u == null || m == null || !m.isEmployee ? null : (accountId: u.accountId, tenantId: m.tenantId);
+  }
+
+  RegStep _lastRegStep = RegStep.idle;
+  Object? _attemptsReadFor;
+
+  /// Saiu do + Registrar ou gravou o ponto: confere se algo ficou pela metade.
+  void _watchRegistration() {
+    final step = registration.step;
+    if (step == _lastRegStep) return;
+    _lastRegStep = step;
+    if (step == RegStep.idle || step == RegStep.done) unawaited(unfinished?.refresh());
+  }
+
+  /// A cada leitura nova da jornada, fora de um registro em andamento.
+  void _refreshUnfinished() {
+    final a = punch?.attendance;
+    if (a == null || identical(a, _attemptsReadFor) || registration.step != RegStep.idle) return;
+    _attemptsReadFor = a;
+    unawaited(unfinished?.refresh());
+  }
+
   /// + Registrar: localização → foto → confirmação (o tipo vem do servidor). Real com
   /// [punch]; simulado na demonstração; indisponível (porta null) no modo
   /// real sem os adaptadores do aparelho. Nunca mistura os dois.
@@ -384,6 +422,7 @@ class AppServices extends ChangeNotifier {
       (true, final PunchController p?) => PunchRegistrationPort(p, now: p.now),
       (true, null) => null,
     },
+    trail: unfinished?.trail,
   );
 
   final DateTime Function()? _now;
@@ -799,6 +838,8 @@ class AppServices extends ChangeNotifier {
     await punch?.reset();
     await presence?.reset();
     management?.reset();
+    unfinished?.reset();
+    _attemptsReadFor = null;
     _mode = AppMode.ponto;
     _backend
       ..removeListener(notifyListeners)
@@ -831,6 +872,7 @@ class AppServices extends ChangeNotifier {
     punch?.dispose();
     management?.dispose();
     presence?.dispose();
+    unfinished?.dispose();
     deviceLogin?.dispose();
     _backend.dispose();
     super.dispose();
