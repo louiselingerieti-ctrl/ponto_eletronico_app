@@ -10,8 +10,9 @@ import 'history_model.dart' show addDays;
 import 'records_models.dart';
 
 /// O próprio colaborador envia o documento que justifica a ausência: o motivo,
-/// a foto (ou o PDF) e o período. O RH confere e, ao aprovar, o servidor lança
-/// o afastamento. Devolve true ao enviar.
+/// a foto (ou o PDF) e o período, em dias inteiros ou em algumas horas de um
+/// dia. O RH confere e, ao aprovar, o servidor lança o afastamento ou abona as
+/// horas. Devolve true ao enviar.
 class NewCertificatePage extends StatefulWidget {
   const NewCertificatePage({super.key, required this.employmentLinkId, required this.today, this.again});
   final String employmentLinkId;
@@ -30,6 +31,9 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
   late CertificateKind? _kind = widget.again?.kind;
   late String _startsOn = widget.again?.startsOn ?? widget.today;
   late String _endsOn = widget.again?.endsOn ?? widget.today;
+  late bool _wantsHours = widget.again?.hours != null;
+  late String? _startsAt = widget.again?.hours?.startsAt;
+  late String? _endsAt = widget.again?.hours?.endsAt;
   PickedCertificate? _file;
   final _note = TextEditingController();
   String? _kindError;
@@ -40,6 +44,15 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
   bool _sending = false;
 
   bool get _busy => _picking || _sending;
+
+  /// Algumas horas só vale para os motivos que permitem; trocar o motivo volta para dia inteiro.
+  bool get _partial => _wantsHours && (_kind?.allowsHours ?? false);
+
+  /// null = falta uma das horas, ou a volta não é depois da saída.
+  CertificateHours? get _hours => switch ((_startsAt, _endsAt)) {
+        (final from?, final until?) when until.compareTo(from) > 0 => (startsAt: from, endsAt: until),
+        _ => null,
+      };
 
   @override
   void dispose() {
@@ -77,7 +90,7 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
       initialDate: _within(_date(start ? _startsOn : _endsOn), first, last),
       firstDate: first,
       lastDate: last,
-      helpText: start ? 'Primeiro dia da ausência' : 'Último dia da ausência',
+      helpText: _partial ? 'Dia da ausência' : (start ? 'Primeiro dia da ausência' : 'Último dia da ausência'),
     );
     if (picked == null || !mounted) return;
     String two(int v) => v.toString().padLeft(2, '0');
@@ -94,6 +107,32 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
     });
   }
 
+  /// Seletor de horário do aparelho, sempre em 24 h.
+  Future<void> _pickHour({required bool start}) async {
+    final current = (start ? _startsAt : _endsAt) ?? _startsAt;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: current == null ? const TimeOfDay(hour: 9, minute: 0) : TimeOfDay(hour: int.parse(current.substring(0, 2)), minute: int.parse(current.substring(3, 5))),
+      helpText: start ? 'Hora em que você saiu' : 'Hora em que você voltou',
+      cancelText: 'Cancelar',
+      confirmText: 'OK',
+      builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true), child: child!),
+    );
+    if (picked == null || !mounted) return;
+    String two(int v) => v.toString().padLeft(2, '0');
+    final time = '${two(picked.hour)}:${two(picked.minute)}';
+    setState(() {
+      _periodError = null;
+      start ? _startsAt = time : _endsAt = time;
+    });
+  }
+
+  String? _periodProblem() {
+    if (!_partial) return _endsOn.compareTo(_startsOn) < 0 ? 'O último dia não pode ser antes do primeiro.' : null;
+    if (_startsAt == null || _endsAt == null) return 'Informe o dia, a hora de saída e a de volta.';
+    return _hours == null ? 'A hora de volta precisa ser depois da de saída.' : null;
+  }
+
   Future<void> _send() async {
     final kind = _kind;
     final file = _file;
@@ -102,14 +141,15 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
       _problem = null;
       _kindError = kind == null ? 'Escolha o motivo da ausência.' : null;
       _fileError = file == null ? 'Inclua a foto ou o PDF do documento.' : null;
-      _periodError = _endsOn.compareTo(_startsOn) < 0 ? 'O último dia não pode ser antes do primeiro.' : null;
+      _periodError = _periodProblem();
     });
     if (kind == null || file == null || _periodError != null) return;
     setState(() => _sending = true);
     final note = _note.text.trim();
+    final hours = _partial ? _hours : null;
     try {
       await AppScope.of(context).callRecords((g, t) => g.sendCertificate(t,
-          employmentLinkId: widget.employmentLinkId, kind: kind, file: file, startsOn: _startsOn, endsOn: _endsOn, note: note.isEmpty ? null : note));
+          employmentLinkId: widget.employmentLinkId, kind: kind, file: file, startsOn: _startsOn, endsOn: hours == null ? _endsOn : _startsOn, hours: hours, note: note.isEmpty ? null : note));
       if (mounted) Navigator.of(context).pop(true);
     } on RecordsException catch (e) {
       if (!mounted) return;
@@ -117,7 +157,8 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
         switch (e.failure) {
           case RecordsFailure.certificateFileTooLarge || RecordsFailure.certificateFileInvalid:
             _fileError = e.failure.message;
-          case RecordsFailure.certificateOverlap || RecordsFailure.certificateLeaveOverlap || RecordsFailure.certificateOutsideEmployment || RecordsFailure.certificatePeriodTooLong:
+          case RecordsFailure.certificateOverlap || RecordsFailure.certificateLeaveOverlap || RecordsFailure.certificateOutsideEmployment || RecordsFailure.certificatePeriodTooLong ||
+                RecordsFailure.certificateHoursInvalid || RecordsFailure.certificateHoursOverlap || RecordsFailure.certificateNeedsFullDays:
             _periodError = e.failure.message;
           case RecordsFailure.network:
             _problem = 'Não foi possível enviar agora. Nada foi perdido: confira a internet e toque em Enviar de novo.';
@@ -135,19 +176,30 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
         child: Semantics(liveRegion: true, child: Text(text, style: cdfText(13, color: context.cdf.danger, height: 1.4))),
       );
 
+  /// Um campo escolhido no seletor do aparelho; null = ainda vazio.
+  Widget _pickRow(String label, String? value, String action, VoidCallback onPick) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        FieldLabel(label),
+        Row(children: [
+          Expanded(child: Text(value ?? '--:--', style: cdfText(16, weight: 600, color: value == null ? context.cdf.sub : context.cdf.ink))),
+          TextAction(action, onPressed: _sending ? null : onPick),
+        ]),
+      ]);
+
   @override
   Widget build(BuildContext context) {
     final c = context.cdf;
     final file = _file;
     final problem = _problem;
+    final partial = _partial;
+    final hours = _hours;
     final days = certificateDays(_startsOn, _endsOn);
     final term = _kind?.termFor(_startsOn);
-    final aboveTerm = days > (term?.days ?? days);
+    final aboveTerm = !partial && days > (term?.days ?? days);
     return PopScope(
       canPop: !_sending,
       child: Scaffold(
         body: PageBody(children: [
-          const PageIntro('Enviar documento', 'O RH confere e, se aprovar, os dias deixam de contar como falta.'),
+          PageIntro('Enviar documento', partial ? 'O RH confere e, se aprovar, essas horas não são descontadas.' : 'O RH confere e, se aprovar, os dias deixam de contar como falta.'),
           if (problem != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -177,10 +229,11 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
                 : (v) => setState(() {
                       _kind = v;
                       _kindError = null;
+                      _periodError = null;
                     }),
           ),
           if (_kindError case final e?) _error(e),
-          FieldLabel(_kind?.document ?? 'Documento'),
+          FieldLabel(_kind?.documentFor(partial: partial) ?? 'Documento'),
           if (file != null)
             Surface(
               child: Row(children: [
@@ -205,21 +258,33 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
             SecondaryButton('Tirar foto', top: 0, onPressed: _busy ? null : () => _pick((p) => p.takePhoto())),
             SecondaryButton('Escolher foto', top: 8, onPressed: _busy ? null : () => _pick((p) => p.choosePhoto())),
             SecondaryButton('Escolher PDF', top: 8, onPressed: _busy ? null : () => _pick((p) => p.choosePdf())),
-            Note(_picking ? 'Preparando o arquivo.' : _kind?.help ?? 'Escolha o motivo para ver qual documento enviar.'),
+            Note(_picking ? 'Preparando o arquivo.' : _kind?.helpFor(partial: partial) ?? 'Escolha o motivo para ver qual documento enviar.'),
           ],
           if (_fileError case final e?) _error(e),
-          const FieldLabel('Primeiro dia'),
-          Row(children: [
-            Expanded(child: Text(civilBr(_startsOn), style: cdfText(16, weight: 600, color: c.ink))),
-            TextAction('Trocar o primeiro dia', onPressed: _sending ? null : () => _pickDay(start: true)),
-          ]),
-          const FieldLabel('Último dia'),
-          Row(children: [
-            Expanded(child: Text(civilBr(_endsOn), style: cdfText(16, weight: 600, color: c.ink))),
-            TextAction('Trocar o último dia', onPressed: _sending ? null : () => _pickDay(start: false)),
-          ]),
+          if (_kind?.allowsHours ?? false) ...[
+            const FieldLabel('Quanto tempo você ficou fora?'),
+            _DurationChoice(
+              partial: partial,
+              onChanged: _sending
+                  ? null
+                  : (v) => setState(() {
+                        _wantsHours = v;
+                        _periodError = null;
+                      }),
+            ),
+          ],
+          if (partial) ...[
+            _pickRow('Dia', civilBr(_startsOn), 'Trocar o dia', () => _pickDay(start: true)),
+            _pickRow('Das', _startsAt, _startsAt == null ? 'Escolher a hora de saída' : 'Trocar a hora de saída', () => _pickHour(start: true)),
+            _pickRow('Até as', _endsAt, _endsAt == null ? 'Escolher a hora de volta' : 'Trocar a hora de volta', () => _pickHour(start: false)),
+          ] else ...[
+            _pickRow('Primeiro dia', civilBr(_startsOn), 'Trocar o primeiro dia', () => _pickDay(start: true)),
+            _pickRow('Último dia', civilBr(_endsOn), 'Trocar o último dia', () => _pickDay(start: false)),
+          ],
           if (_periodError case final e?)
             _error(e)
+          else if (partial)
+            Text('${hours == null ? '' : '${certificateHoursText(hours)}. '}Use o horário escrito no documento e bata o ponto na saída e na volta.', style: cdfText(13, color: c.sub, height: 1.4))
           else if (days > 0)
             Text(days == 1 ? '1 dia.' : '$days dias corridos, contando o primeiro e o último.', style: cdfText(13, color: c.sub)),
           if (term != null)
@@ -245,11 +310,47 @@ class _NewCertificatePageState extends State<NewCertificatePage> {
             style: cdfText(15, color: c.ink),
             decoration: cdfInput(context),
           ),
-          const Note('Só o RH e a administração veem o arquivo e a observação. O seu gestor vê apenas que você está afastado.'),
+          Note('Só o RH e a administração veem o arquivo e a observação. ${partial ? 'O seu gestor vê apenas que há horas abonadas no dia.' : 'O seu gestor vê apenas que você está afastado.'}'),
           PrimaryButton(_sending ? 'Enviando…' : 'Enviar documento', onPressed: _busy ? null : _send),
           SecondaryButton('Cancelar', onPressed: _sending ? null : () => Navigator.of(context).pop(false)),
         ]),
       ),
     );
+  }
+}
+
+/// Dia inteiro ou algumas horas: muda quais campos de data e hora aparecem.
+class _DurationChoice extends StatelessWidget {
+  const _DurationChoice({required this.partial, required this.onChanged});
+  final bool partial;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cdf;
+    Widget option(String text, bool value) {
+      final selected = partial == value;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: selected,
+          inMutuallyExclusiveGroup: true,
+          child: Material(
+            color: selected ? c.paper : Colors.transparent,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: selected ? c.ink : Colors.transparent)),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onChanged == null || selected ? null : () => onChanged!(value),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Center(child: Padding(padding: const EdgeInsets.all(8), child: Text(text, textAlign: TextAlign.center, style: cdfText(15, weight: 700, color: selected ? c.ink : c.sub)))),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Surface(child: Row(children: [option('Dia inteiro', false), const SizedBox(width: 4), option('Algumas horas', true)]));
   }
 }

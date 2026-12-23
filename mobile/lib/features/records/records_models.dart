@@ -272,6 +272,9 @@ enum RecordsFailure {
   certificateLeaveOverlap('Já existe um afastamento lançado neste período. Confira com o RH.'),
   certificateOutsideEmployment('O período está fora do seu vínculo (antes da admissão ou depois do desligamento).'),
   certificatePeriodTooLong('O período é longo demais. Confira o ano das duas datas.'),
+  certificateHoursInvalid('A hora de volta precisa ser depois da de saída.'),
+  certificateHoursOverlap('Já existem horas abonadas neste dia que batem com este período.'),
+  certificateNeedsFullDays('Este motivo vale por dias inteiros.'),
   certificateClosed('Este documento já foi decidido ou cancelado. A lista foi atualizada.'),
   certificateNotFound('Este documento não está mais disponível.'),
   alertMandatory('Este aviso é obrigatório e não pode ser desligado.'),
@@ -310,7 +313,7 @@ abstract interface class RecordsGateway {
   Future<CertificatePage?> certificates(String tenantId, String employmentLinkId, {String? cursor});
 
   Future<Certificate> sendCertificate(String tenantId,
-      {required String employmentLinkId, required CertificateKind kind, required PickedCertificate file, required String startsOn, required String endsOn, String? note});
+      {required String employmentLinkId, required CertificateKind kind, required PickedCertificate file, required String startsOn, required String endsOn, CertificateHours? hours, String? note});
 
   /// Desiste de um envio ainda sem decisão; o servidor apaga o arquivo.
   Future<Certificate> cancelCertificate(String tenantId, String certificateId);

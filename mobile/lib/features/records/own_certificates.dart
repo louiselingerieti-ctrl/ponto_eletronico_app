@@ -177,7 +177,11 @@ class _CertificateCard extends StatelessWidget {
           Text('${a.status.label}${a.decidedByName == null ? '' : ' por ${a.decidedByName}'} em ${dateTimeSp(decidedAt)}', style: cdfText(12, color: c.sub)),
         if (a.adjusted) text('O RH aprovou com ajuste. Você enviou ${[if (a.kindAdjusted) a.sentKindLabel, if (a.periodAdjusted) a.sentPeriod].join(', ')}.'),
         if (a.decisionNote case final n?) text(n),
-        if (a.leaveCancelled) text('Depois, o RH cancelou este afastamento. Os dias voltaram a contar no seu ponto.'),
+        if (a.status == CertificateStatus.approved && a.validHours != null && !a.leaveCancelled) text('Horas abonadas: não são descontadas do seu banco.'),
+        if (a.leaveCancelled)
+          text(a.validHours != null
+              ? 'Depois, o RH cancelou este abono. As horas voltaram a contar no seu ponto.'
+              : 'Depois, o RH cancelou este afastamento. Os dias voltaram a contar no seu ponto.'),
         Wrap(spacing: 16, children: [
           if (a.hasFile) IntrinsicWidth(child: TextAction('Ver arquivo', onPressed: onOpen)),
           if (a.canCancel) IntrinsicWidth(child: TextAction(cancelling ? 'Cancelando…' : 'Cancelar envio', onPressed: onCancel)),

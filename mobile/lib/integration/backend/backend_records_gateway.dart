@@ -121,6 +121,9 @@ class BackendRecordsGateway implements RecordsGateway {
       'leave_overlap' => RecordsFailure.certificateLeaveOverlap,
       'leave_before_admission' || 'leave_after_termination' => RecordsFailure.certificateOutsideEmployment,
       'certificate_period_too_long' => RecordsFailure.certificatePeriodTooLong,
+      'invalid_hours' => RecordsFailure.certificateHoursInvalid,
+      'hour_leave_overlap' => RecordsFailure.certificateHoursOverlap,
+      'kind_needs_full_days' || 'hours_need_single_day' => RecordsFailure.certificateNeedsFullDays,
       'certificate_already_closed' => RecordsFailure.certificateClosed,
       'medical_certificate_not_found' || 'certificate_file_not_found' => RecordsFailure.certificateNotFound,
       'notification_kind_mandatory' => RecordsFailure.alertMandatory,
@@ -243,7 +246,7 @@ class BackendRecordsGateway implements RecordsGateway {
 
   @override
   Future<Certificate> sendCertificate(String tenantId,
-      {required String employmentLinkId, required CertificateKind kind, required PickedCertificate file, required String startsOn, required String endsOn, String? note}) async {
+      {required String employmentLinkId, required CertificateKind kind, required PickedCertificate file, required String startsOn, required String endsOn, CertificateHours? hours, String? note}) async {
     // O content-type (com o separador) é do próprio multipart.
     final headers = await _headers(tenantId, write: true)..remove('content-type');
     final request = http.MultipartRequest('POST', _u(_certificatesPath))
@@ -254,6 +257,7 @@ class BackendRecordsGateway implements RecordsGateway {
         // para um servidor que ainda não conhece os outros motivos.
         if (kind != CertificateKind.sickLeave) 'kind': kind.wire,
         'startsOn': startsOn, 'endsOn': endsOn,
+        if (hours != null) ...{'startsAt': hours.startsAt, 'endsAt': hours.endsAt},
         'note': ?note,
       })
       ..files.add(http.MultipartFile.fromBytes('file', file.bytes, filename: file.name));
@@ -562,6 +566,11 @@ class BackendRecordsGateway implements RecordsGateway {
     final perms = m['permissions'];
     final decidedBy = m['decidedBy'];
     String? text(String key) => m[key] is String ? m[key] as String : null;
+    // Servidor antigo não informa as horas: dias inteiros.
+    CertificateHours? hours(String from, String until) => switch ((text(from), text(until))) {
+          (final f?, final u?) => (startsAt: f, endsAt: u),
+          _ => null,
+        };
     return Certificate(
       id: _str(m, 'id'),
       // Servidor antigo não informa o motivo: só havia atestado médico.
@@ -569,8 +578,10 @@ class BackendRecordsGateway implements RecordsGateway {
       approvedKind: switch (text('approvedKind')) { final k? => CertificateKind.parse(k), null => null },
       startsOn: _str(m, 'startsOn'),
       endsOn: _str(m, 'endsOn'),
+      hours: hours('startsAt', 'endsAt'),
       approvedStartsOn: text('approvedStartsOn'),
       approvedEndsOn: text('approvedEndsOn'),
+      approvedHours: hours('approvedStartsAt', 'approvedEndsAt'),
       status: switch (m['status']) {
         'pending' => CertificateStatus.pending,
         'approved' => CertificateStatus.approved,
