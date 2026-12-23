@@ -48,6 +48,18 @@ Future<void> chooseKind(WidgetTester t, String label) async {
   await t.pumpAndSettle();
 }
 
+/// Digita a hora no seletor do aparelho.
+Future<void> pickHour(WidgetTester t, String action, String hour, String minute) async {
+  await tapText(t, action);
+  await t.tap(find.byIcon(Icons.keyboard_outlined));
+  await t.pumpAndSettle();
+  final fields = find.descendant(of: find.byType(TimePickerDialog), matching: find.byType(TextField));
+  await t.enterText(fields.first, hour);
+  await t.enterText(fields.last, minute);
+  await t.tap(find.text('OK'));
+  await t.pumpAndSettle();
+}
+
 Future<void> tapFinder(WidgetTester t, Finder f) async {
   await t.ensureVisible(f);
   await t.pumpAndSettle();
@@ -71,6 +83,8 @@ void main() {
   test('período igual ao do portal', () {
     expect(certificatePeriod('2026-12-21', '2026-12-21'), '21/12/2026 · 1 dia');
     expect(certificatePeriod('2026-12-21', '2027-01-02'), '21/12/2026 a 02/01/2027 · 13 dias');
+    expect(certificatePeriod('2026-12-21', '2026-12-21', (startsAt: '09:00', endsAt: '11:30')), '21/12/2026, das 09:00 às 11:30 · 2h30');
+    expect([for (final u in ['09:45', '11:00', '10:05']) certificateHoursText((startsAt: '09:00', endsAt: u))], ['45min', '2h', '1h05']);
   });
 
   testWidgets('servidor sem a rota: o envio não aparece e as correções seguem iguais', (t) async {
@@ -176,6 +190,67 @@ void main() {
     expect(CertificateKind.sickLeave.termFor('2026-12-31'), isNull);
   });
 
+  test('óbito, casamento, paternidade e maternidade valem só por dia inteiro', () {
+    expect([for (final k in CertificateKind.values) if (!k.allowsHours) k.wire], ['bereavement', 'marriage', 'paternity', 'maternity']);
+  });
+
+  testWidgets('algumas horas: exige as duas, em ordem, e manda o horário de um dia só', (t) async {
+    final (app, _) = await open(t);
+    await tapText(t, 'Enviar documento');
+    expect(find.text('Algumas horas'), findsNothing, reason: 'só depois do motivo');
+    await chooseKind(t, 'Atestado médico');
+    await tapText(t, 'Algumas horas');
+    expect(find.text('Atestado ou declaração de comparecimento'), findsOneWidget);
+    expect(find.text('Último dia'), findsNothing);
+    await tapText(t, 'Tirar foto');
+    await tapSend(t);
+    expect(find.text('Informe o dia, a hora de saída e a de volta.'), findsOneWidget);
+
+    await pickHour(t, 'Escolher a hora de saída', '9', '00');
+    await pickHour(t, 'Escolher a hora de volta', '8', '30');
+    await tapSend(t);
+    expect(find.text('A hora de volta precisa ser depois da de saída.'), findsOneWidget);
+    expect(app.records.requests.where((r) => r.method == 'POST'), isEmpty);
+    await pickHour(t, 'Trocar a hora de volta', '11', '30');
+    expect(find.text('2h30. Use o horário escrito no documento e bata o ponto na saída e na volta.'), findsOneWidget);
+    await tapSend(t);
+
+    final body = latin1.decode(app.records.requests.lastWhere((r) => r.method == 'POST').bodyBytes);
+    expect(body, contains('name="startsOn"\r\n\r\n2026-11-11'));
+    expect(body, contains('name="endsOn"\r\n\r\n2026-11-11'));
+    expect(body, contains('name="startsAt"\r\n\r\n09:00'));
+    expect(body, contains('name="endsAt"\r\n\r\n11:30'));
+  });
+
+  testWidgets('trocar para um motivo de dia inteiro não manda as horas', (t) async {
+    final (app, _) = await open(t, certificates: [
+      FakeRecordsServer.certificate(1, status: 'rejected', startsOn: '2026-11-10', endsOn: '2026-11-10', hours: ('09:00', '11:30'), decisionNote: 'Falta o carimbo.'),
+    ]);
+    // "Enviar de novo" já traz o dia e as horas
+    await tapText(t, 'Enviar de novo');
+    expect(find.text('09:00'), findsOneWidget);
+    expect(find.text('11:30'), findsOneWidget);
+    await chooseKind(t, 'Casamento');
+    expect(find.text('Algumas horas'), findsNothing);
+    expect(find.text('Último dia'), findsOneWidget);
+    await tapText(t, 'Tirar foto');
+    await tapSend(t);
+    final body = latin1.decode(app.records.requests.lastWhere((r) => r.method == 'POST').bodyBytes);
+    expect(body, isNot(contains('name="startsAt"')));
+  });
+
+  testWidgets('horas aprovadas, ajustadas e abono cancelado na lista', (t) async {
+    await open(t, certificates: [
+      FakeRecordsServer.certificate(1, status: 'approved', startsOn: '2026-11-10', endsOn: '2026-11-10', approvedStartsOn: '2026-11-10', approvedEndsOn: '2026-11-10', hours: ('09:30', '11:00'), approvedHours: ('09:00', '11:40')),
+      FakeRecordsServer.certificate(2, status: 'approved', startsOn: '2026-11-03', endsOn: '2026-11-03', approvedStartsOn: '2026-11-03', approvedEndsOn: '2026-11-03', hours: ('14:00', '15:00'), approvedHours: ('14:00', '15:00'), leaveCancelled: true),
+    ]);
+    expect(find.text('10/11/2026, das 09:00 às 11:40 · 2h40'), findsOneWidget);
+    expect(find.text('O RH aprovou com ajuste. Você enviou 10/11/2026, das 09:30 às 11:00 · 1h30.'), findsOneWidget);
+    expect(find.text('Horas abonadas: não são descontadas do seu banco.'), findsOneWidget);
+    expect(find.text('Aprovado'), findsOneWidget);
+    expect(find.text('Depois, o RH cancelou este abono. As horas voltaram a contar no seu ponto.'), findsOneWidget);
+  });
+
   testWidgets('cancelar o envio e ver o arquivo (foto no app, PDF pelo portal)', (t) async {
     final (app, _) = await open(t, certificates: [FakeRecordsServer.certificate(1)]);
     await tapText(t, 'Ver arquivo');
@@ -234,5 +309,11 @@ void main() {
     await capture(t, 'documento-motivo');
     await tapFinder(t, find.byKey(const ValueKey('certificate-kind')));
     await capture(t, 'documento-lista-motivos');
+    await t.tap(find.text('Falecimento de familiar').last);
+    await t.pumpAndSettle();
+    await chooseKind(t, 'Consulta de filho de até 6 anos');
+    await tapText(t, 'Algumas horas');
+    await pickHour(t, 'Escolher a hora de saída', '9', '00');
+    await capture(t, 'documento-horas');
   });
 }

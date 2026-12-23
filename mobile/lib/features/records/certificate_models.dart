@@ -18,6 +18,9 @@ enum CertificateStatus {
   final String label;
 }
 
+/// Algumas horas de um dia só: a hora em que saiu e a em que voltou (HH:MM).
+typedef CertificateHours = ({String startsAt, String endsAt});
+
 @immutable
 class Certificate {
   const Certificate({
@@ -29,9 +32,11 @@ class Certificate {
     required this.createdAt,
     required this.hasFile,
     required this.canCancel,
+    this.hours,
     this.approvedKind,
     this.approvedStartsOn,
     this.approvedEndsOn,
+    this.approvedHours,
     this.leaveCancelled = false,
     this.decisionNote,
     this.decidedByName,
@@ -50,9 +55,13 @@ class Certificate {
   final String startsOn;
   final String endsOn;
 
+  /// null = dias inteiros.
+  final CertificateHours? hours;
+
   /// O período que o RH aprovou; diferente do enviado = aprovado com ajuste.
   final String? approvedStartsOn;
   final String? approvedEndsOn;
+  final CertificateHours? approvedHours;
   final CertificateStatus status;
   final DateTime createdAt;
 
@@ -60,14 +69,14 @@ class Certificate {
   final bool hasFile;
   final bool canCancel;
 
-  /// O RH cancelou depois, na ficha, o afastamento que este documento criou.
+  /// O RH cancelou depois, o afastamento ou o abono de horas que este documento criou.
   final bool leaveCancelled;
   final String? decisionNote;
   final String? decidedByName;
   final DateTime? decidedAt;
 
   bool get kindAdjusted => approvedKind != null && approvedKind != kind;
-  bool get periodAdjusted => approvedStartsOn != null && (approvedStartsOn != startsOn || approvedEndsOn != endsOn);
+  bool get periodAdjusted => approvedStartsOn != null && (approvedStartsOn != startsOn || approvedEndsOn != endsOn || approvedHours != hours);
   bool get adjusted => kindAdjusted || periodAdjusted;
   String get statusLabel => adjusted ? 'Aprovado com ajuste' : status.label;
 
@@ -76,8 +85,9 @@ class Certificate {
   String get sentKindLabel => kind?.label ?? 'Documento';
 
   /// O período que vale: o aprovado, quando há; senão o enviado.
-  String get validPeriod => certificatePeriod(approvedStartsOn ?? startsOn, approvedEndsOn ?? endsOn);
-  String get sentPeriod => certificatePeriod(startsOn, endsOn);
+  CertificateHours? get validHours => approvedStartsOn == null ? hours : approvedHours;
+  String get validPeriod => certificatePeriod(approvedStartsOn ?? startsOn, approvedEndsOn ?? endsOn, validHours);
+  String get sentPeriod => certificatePeriod(startsOn, endsOn, hours);
 }
 
 @immutable
@@ -139,8 +149,19 @@ String civilBr(String d) => '${d.substring(8, 10)}/${d.substring(5, 7)}/${d.subs
 /// Dias corridos, contando o primeiro e o último.
 int certificateDays(String startsOn, String endsOn) => _civil(endsOn).difference(_civil(startsOn)).inDays + 1;
 
-/// "21/12/2026 a 22/12/2026 · 2 dias" ou "21/12/2026 · 1 dia" (igual ao portal).
-String certificatePeriod(String startsOn, String endsOn) {
+/// "2h30", "2h" ou "45min".
+String certificateHoursText(CertificateHours h) {
+  int minutes(String t) => int.parse(t.substring(0, 2)) * 60 + int.parse(t.substring(3, 5));
+  final total = minutes(h.endsAt) - minutes(h.startsAt);
+  final rest = total % 60;
+  if (total < 60) return '${total}min';
+  return '${total ~/ 60}h${rest == 0 ? '' : '$rest'.padLeft(2, '0')}';
+}
+
+/// "21/12/2026 a 22/12/2026 · 2 dias", "21/12/2026 · 1 dia" ou
+/// "21/12/2026, das 09:00 às 11:30 · 2h30" (igual ao portal).
+String certificatePeriod(String startsOn, String endsOn, [CertificateHours? hours]) {
+  if (hours != null) return '${civilBr(startsOn)}, das ${hours.startsAt} às ${hours.endsAt} · ${certificateHoursText(hours)}';
   final n = certificateDays(startsOn, endsOn);
   return '${startsOn == endsOn ? civilBr(startsOn) : '${civilBr(startsOn)} a ${civilBr(endsOn)}'} · $n ${n == 1 ? 'dia' : 'dias'}';
 }

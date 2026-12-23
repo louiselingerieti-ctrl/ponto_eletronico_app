@@ -39,6 +39,14 @@ enum CertificateKind {
   final String help;
   final LegalTerm? _term;
 
+  /// Só dia inteiro: a lei dá dias seguidos. Os demais motivos aceitam algumas
+  /// horas (a mesma lista do servidor e do portal).
+  bool get allowsHours => !const {bereavement, marriage, paternity, maternity}.contains(this);
+
+  /// O papel pedido: quem foi ao médico e voltou costuma receber a declaração de comparecimento.
+  String documentFor({required bool partial}) => partial && this == sickLeave ? 'Atestado ou declaração de comparecimento' : document;
+  String helpFor({required bool partial}) => partial && this == sickLeave ? 'A folha inteira, com a data, a hora de entrada e a de saída legíveis.' : help;
+
   /// O que a CLT garante para uma ausência que começa em [startsOn]
   /// (AAAA-MM-DD); null = sem prazo na lei (vale o que o papel diz).
   LegalTerm? termFor(String startsOn) {
