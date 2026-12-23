@@ -100,6 +100,32 @@ Future<List<NightShift>> keepNightShifts(LocalPreferences prefs, Attendance a) a
   }
 }
 
+/// Na hora de tocar: a marcação deste alarme já foi batida em outro lugar (no
+/// tablet, por exemplo)? O celular só sabe disso perguntando ao servidor. Na
+/// dúvida (sem chave, sem rede, servidor fora) responde não, e o alarme toca.
+/// Já batida: apaga os outros avisos dela.
+Future<bool> silenceIfPunched(AlarmScreenData alarm, {required AlarmScheduleGateway gateway, required LocalPreferences prefs, required PunchReminders reminders}) async {
+  final key = AlarmKey.decode(await prefs.read(AlarmKey.storageKey));
+  if (key == null) return false;
+  final Attendance a;
+  try {
+    a = await gateway.schedule(key.key);
+  } on AlarmKeyInvalid {
+    return false; // quem esquece a chave é a conferência de hora em hora
+  } on PunchException {
+    return false;
+  }
+  final punched = alarmPunched(
+    alarm,
+    a,
+    now: a.serverTime.toUtc().subtract(const Duration(hours: 3)),
+    stays: StayPlan.decodeAll(await prefs.read(StayPlan.storageKey)),
+    nights: NightShift.decodeAll(await prefs.read(_nightKey)),
+  );
+  if (punched) await reminders.cancelMark(alarm);
+  return punched;
+}
+
 /// Confere a escala e reagenda os alarmes SEM o app aberto. O app aberto tem o
 /// mesmo caminho em PunchController.refreshAlarms, dentro da fila dele.
 Future<void> refreshAlarmsInBackground({required AlarmScheduleGateway gateway, required LocalPreferences prefs, required PunchReminders reminders}) async {
