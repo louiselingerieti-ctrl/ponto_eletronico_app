@@ -364,6 +364,14 @@ class LocalPunchReminders implements PunchReminders {
   }
 
   @override
+  Future<void> cancelMark(AlarmScreenData alarm) async {
+    await _init();
+    for (final id in alarm.markIds) {
+      await _plugin.cancel(id: id);
+    }
+  }
+
+  @override
   Future<void> snoozeAlarm(AlarmScreenData alarm) async {
     await _init();
     await _snooze(_plugin, alarm);

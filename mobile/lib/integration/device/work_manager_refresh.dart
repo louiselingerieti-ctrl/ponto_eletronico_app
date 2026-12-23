@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:isolate';
 import 'dart:ui' show IsolateNameServer;
 
+import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/widgets.dart' show WidgetsFlutterBinding;
 import 'package:http/http.dart' as http;
 import 'package:workmanager/workmanager.dart';
 
 import '../../features/punch/alarm_refresh.dart';
+import '../../features/punch/punch_models.dart';
 import '../backend/backend_config.dart';
 import '../backend/backend_punch_gateway.dart';
 import '../backend/session_store.dart';
@@ -61,6 +64,36 @@ Future<void> _refreshAlone() async {
   } finally {
     client.close();
   }
+}
+
+/// Chamada pelo Android quando um alarme vai tocar, ANTES do som (AlarmGate.kt,
+/// que guarda este nome e o deste arquivo): responde se a marcação já foi batida.
+/// Qualquer falha responde não, e o alarme toca.
+@pragma('vm:entry-point')
+Future<void> alarmGate() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('br.com.ponto.colaborador/alarm-gate');
+  var punched = false;
+  try {
+    final base = BackendConfig.baseUrl;
+    final alarm = AlarmScreenData.fromPayload(await channel.invokeMethod<String>('payload'));
+    if (base != null && alarm != null) {
+      final client = http.Client();
+      try {
+        punched = await silenceIfPunched(
+          alarm,
+          gateway: BackendPunchGateway(baseUrl: base, store: SecureSessionStore(), client: client),
+          prefs: SecurePreferences(),
+          reminders: LocalPunchReminders(),
+        );
+      } finally {
+        client.close();
+      }
+    }
+  } catch (_) {
+    // toca
+  }
+  await channel.invokeMethod<void>('answer', punched);
 }
 
 /// Conferência da escala de hora em hora pelo WorkManager do Android, só com

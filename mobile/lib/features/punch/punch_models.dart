@@ -438,8 +438,11 @@ const maxReminders = 120;
 @immutable
 class PunchReminder {
   const PunchReminder(
-      {required this.id, required this.date, required this.time, required this.markTime, required this.mark, required this.stage, required this.companyName, this.exit, this.stay});
+      {required this.id, required this.date, required this.time, required this.markTime, required this.mark, required this.stage, required this.companyName, this.exit, this.stay, this.target});
   final int id;
+
+  /// A marcação deste aviso, para conferir na hora de tocar se já foi batida.
+  final AlarmTarget? target;
 
   /// A saída prevista (só nos avisos da saída do expediente).
   final ExitInfo? exit;
@@ -488,6 +491,29 @@ class PunchReminder {
           : null;
 }
 
+/// A marcação a que um alarme se refere. Não usa a posição do dia na lista do
+/// servidor: ela muda de um dia para o outro, e o alarme fica dias agendado.
+@immutable
+class AlarmTarget {
+  const AlarmTarget({required this.linkId, required this.workDate, required this.index, required this.mark});
+  factory AlarmTarget.fromJson(Map<String, dynamic> j) => AlarmTarget(
+        linkId: j['linkId'] as String,
+        workDate: j['workDate'] as String,
+        index: j['index'] as int,
+        mark: PunchMark.values.byName(j['mark'] as String),
+      );
+  final String linkId;
+
+  /// Dia da jornada (AAAA-MM-DD).
+  final String workDate;
+
+  /// Posição da marcação no dia (0 = entrada).
+  final int index;
+  final PunchMark mark;
+
+  Map<String, Object?> toJson() => {'linkId': linkId, 'workDate': workDate, 'index': index, 'mark': mark.name};
+}
+
 /// O que a tela do alarme mostra; vai no payload da notificação.
 @immutable
 class AlarmScreenData {
@@ -501,6 +527,7 @@ class AlarmScreenData {
     this.snoozed = false,
     this.exit,
     this.reason,
+    this.target,
   });
 
   factory AlarmScreenData.fromReminder(PunchReminder r) => AlarmScreenData(
@@ -517,6 +544,7 @@ class AlarmScreenData {
         canSnooze: r.canSnooze,
         exit: r.exit,
         reason: r.stay?.reasonText,
+        target: r.target,
       );
 
   static const _prefix = 'alarme:';
@@ -536,6 +564,7 @@ class AlarmScreenData {
         snoozed: m['snoozed'] as bool? ?? false,
         exit: m['exit'] == null ? null : ExitInfo.fromJson(m['exit'] as Map<String, dynamic>),
         reason: m['reason'] as String?,
+        target: m['target'] == null ? null : AlarmTarget.fromJson(m['target'] as Map<String, dynamic>),
       );
     } catch (_) {
       return null;
@@ -558,6 +587,16 @@ class AlarmScreenData {
   /// O motivo que a pessoa deu para ficar (só no lembrete que ela pediu).
   final String? reason;
 
+  /// A marcação deste alarme (null no lembrete "Vou ficar" e nos alarmes
+  /// agendados por versões antigas do app).
+  final AlarmTarget? target;
+
+  /// É o lembrete que a pessoa pediu em "Vou ficar até mais tarde".
+  bool get isStay => baseId >= _stayIds;
+
+  /// Todos os avisos desta marcação (5 min antes, na hora, depois e o parado).
+  List<int> get markIds => [for (var i = 0; i < (isStay ? 2 : exit == null ? 4 : 5); i++) baseId + i];
+
   /// Mostra "Vou ficar até mais tarde".
   bool get asksToStay => exit != null && !canSnooze;
 
@@ -577,10 +616,11 @@ class AlarmScreenData {
         'snoozed': snoozed,
         'exit': ?exit?.toJson(),
         'reason': ?reason,
+        'target': ?target?.toJson(),
       });
 
   AlarmScreenData snoozedCopy() =>
-      AlarmScreenData(id: id, followUpId: followUpId, baseId: baseId, title: title, subtitle: subtitle, canSnooze: canSnooze, snoozed: true);
+      AlarmScreenData(id: id, followUpId: followUpId, baseId: baseId, title: title, subtitle: subtitle, canSnooze: canSnooze, snoozed: true, target: target);
 }
 
 /// Um alarme adiado continua agendado ao reagendar só enquanto a marcação
@@ -638,6 +678,9 @@ abstract interface class PunchReminders {
 
   /// Para o alarme (e o aviso parado que viria depois dele).
   Future<void> stopAlarm(AlarmScreenData alarm);
+
+  /// A marcação deste alarme já foi batida: apaga todos os avisos dela.
+  Future<void> cancelMark(AlarmScreenData alarm);
 
   /// Para o alarme e agenda de novo para daqui a [snoozeFor].
   Future<void> snoozeAlarm(AlarmScreenData alarm);
@@ -796,6 +839,31 @@ const _nightIndex = 9;
 /// Começo da faixa de ids dos avisos de uma marcação.
 int _markBaseId(int link, int day, int mark) => 1000 + link * 10000 + day * 100 + mark * 4;
 
+/// A marcação de posição [index] já foi batida? [punches]: os pontos da jornada.
+bool _markDone(List<PunchRecord> punches, DayPlan day, int index, PunchMark mark) =>
+    mark == PunchMark.exit ? !_exitOpen(punches, day) : index < punches.length;
+
+/// A marcação de [alarm] já foi batida, pelo que o servidor acabou de mandar?
+/// Só responde sim com certeza: vínculo, dia ou marcação que não aparecem mais
+/// dão não, e o alarme toca.
+bool alarmPunched(AlarmScreenData alarm, Attendance a, {required DateTime now, List<StayPlan> stays = const [], List<NightShift> nights = const []}) {
+  if (alarm.isStay) {
+    final plan = stays.where((p) => p.exit.linkId == alarm.exit?.linkId && p.exit.workDate == alarm.exit?.workDate).firstOrNull;
+    return plan != null && a.links.any((l) => l.employmentLinkId == plan.exit.linkId && l.canPunch) && stayIsOver(plan, a, now);
+  }
+  final t = alarm.target;
+  final link = a.links.where((l) => l.employmentLinkId == t?.linkId).firstOrNull;
+  if (t == null || link == null) return false;
+  final split = splitNight(a, link, nights);
+  final night = split.night;
+  final (day, punches) = night != null && night.date == t.workDate
+      ? (night, split.ofNight)
+      : (t.workDate == a.today ? link.days.where((d) => d.date == t.workDate).firstOrNull : null, split.today);
+  if (day == null) return false;
+  final marks = plannedMarks(day);
+  return t.index < marks.length && marks[t.index].$1 == t.mark && _markDone(punches, day, t.index, t.mark);
+}
+
 /// Avisos dos próximos dias: para cada marcação prevista, 5 min antes, na
 /// hora e 10 min depois; na saída do expediente, também 5 min depois
 /// (pergunta se vai ficar). Quem já disse até que horas fica ([stays]) recebe
@@ -824,7 +892,7 @@ List<PunchReminder> buildReminders(Attendance a, {required String nowDate, requi
       if (day.notExpected && !(punches?.length.isOdd ?? false)) continue;
       for (final (mi, (mark, at)) in plannedMarks(day).indexed) {
         final isExit = mark == PunchMark.exit;
-        if (punches != null && (isExit ? !_exitOpen(punches, day) : mi < punches.length)) continue;
+        if (punches != null && _markDone(punches, day, mi, mark)) continue;
         if (isExit && stay?.exit.workDate == day.date) continue;
         final exit = isExit ? ExitInfo(linkId: link.employmentLinkId, workDate: day.date, at: at, timeZone: a.timeZone) : null;
         for (final stage in ReminderStage.values) {
@@ -842,6 +910,7 @@ List<PunchReminder> buildReminders(Attendance a, {required String nowDate, requi
               stage: stage,
               companyName: link.companyName,
               exit: exit,
+              target: AlarmTarget(linkId: link.employmentLinkId, workDate: day.date, index: mi, mark: mark),
             ),
           ));
         }

@@ -77,9 +77,24 @@ object AlarmWindow {
     }
 }
 
-/** O aviso agendado de sempre e, se for um alarme, também a tela. */
+/**
+ * O aviso agendado de sempre e, se for um alarme, também a tela. Antes de um
+ * alarme tocar, confere se o ponto já foi batido (ver AlarmGate).
+ */
 class AlarmWindowReceiver : ScheduledNotificationReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val payload = AlarmGate.payloadToCheck(intent) ?: return ring(context, intent)
+        val broadcast = goAsync()
+        AlarmGate.ask(context.applicationContext, payload) { punched ->
+            try {
+                if (!punched) ring(context, intent)
+            } finally {
+                broadcast.finish()
+            }
+        }
+    }
+
+    private fun ring(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         AlarmWindow.open(context, intent)
     }

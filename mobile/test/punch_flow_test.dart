@@ -282,6 +282,9 @@ class FakeReminders implements PunchReminders {
     stopped.add(a.id);
     ringing = null;
   }
+  final cancelled = <int>[];
+  @override
+  Future<void> cancelMark(AlarmScreenData a) async => cancelled.addAll(a.markIds);
   @override
   Future<void> snoozeAlarm(AlarmScreenData a) async {
     snoozed.add(a.id);
