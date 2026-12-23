@@ -69,14 +69,18 @@ class LocationCheck {
   const LocationCheck.ok(ValidatedLocation this.location)
       : failure = null,
         areaName = null,
-        distanceM = null;
-  const LocationCheck.failed(LocationFailure this.failure, {this.areaName, this.distanceM}) : location = null;
+        distanceM = null,
+        offline = false;
+  const LocationCheck.failed(LocationFailure this.failure, {this.areaName, this.distanceM, this.offline = false}) : location = null;
   final ValidatedLocation? location;
   final LocationFailure? failure;
 
   /// Fora da área: a mais próxima e a distância até o centro dela.
   final String? areaName;
   final int? distanceM;
+
+  /// O celular não alcançou o servidor (false: ele respondeu com erro).
+  final bool offline;
 }
 
 /// Foto tirada nesta sessão. [bytes] null = ilustração da demonstração.
@@ -165,11 +169,15 @@ enum CommitRecovery {
 class CommitOutcome {
   const CommitOutcome.ok(RegistrationReceipt this.receipt)
       : message = null,
-        recovery = CommitRecovery.none;
-  const CommitOutcome.failed(String this.message, this.recovery) : receipt = null;
+        recovery = CommitRecovery.none,
+        offline = false;
+  const CommitOutcome.failed(String this.message, this.recovery, {this.offline = false}) : receipt = null;
   final RegistrationReceipt? receipt;
   final String? message;
   final CommitRecovery recovery;
+
+  /// O celular não alcançou o servidor (false: ele respondeu com erro).
+  final bool offline;
 }
 
 /// O que o registro precisa do mundo de fora. Implementações:

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'app/app.dart';
 import 'app/app_services.dart';
+import 'integration/backend/backend_attempt_gateway.dart';
 import 'integration/backend/backend_auth_gateway.dart';
 import 'features/punch/punch_controller.dart';
 import 'integration/backend/backend_config.dart';
@@ -62,6 +63,8 @@ void main() {
             alarms: punchGateway,
             background: WorkManagerRefresh(),
           ),
+    // Ponto começado e não terminado: as etapas ficam anotadas.
+    attempts: base == null ? null : BackendAttemptGateway(baseUrl: base, store: store, client: client),
     google: googleClientId == null ? null : PluginGoogleIdTokenSource(serverClientId: googleClientId),
     records: base == null ? null : BackendRecordsGateway(baseUrl: base, store: store, client: client),
     certificatePicker: DeviceCertificatePicker(),

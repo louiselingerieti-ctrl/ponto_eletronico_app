@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../attempts/attempt_models.dart';
+import '../attempts/attempt_trail.dart';
 import '../punch/punch_models.dart';
 import 'registration_models.dart';
 
@@ -37,10 +39,17 @@ enum RegStep {
 /// respostas que chegam depois de cancelar, sair ou recomeçar são ignoradas,
 /// então uma foto ou localização de outra tentativa nunca libera o ponto.
 class RegistrationController extends ChangeNotifier {
-  RegistrationController(this.port, {String Function()? newId}) : _newId = newId ?? const Uuid().v4;
+  RegistrationController(this.port, {String Function()? newId, this.trail}) : _newId = newId ?? const Uuid().v4;
 
   /// null = registro indisponível nesta versão (modo real sem os adaptadores).
   final RegistrationPort? port;
+
+  /// Anota as etapas, para o caso de a pessoa não terminar (null na
+  /// demonstração). Nunca interfere no ponto.
+  final AttemptTrail? trail;
+
+  /// Chegou aqui só deslizando entre as áreas: ainda não é bater o ponto.
+  bool _passing = false;
   final String Function() _newId;
 
   int _session = 0;
@@ -91,20 +100,26 @@ class RegistrationController extends ChangeNotifier {
   }
 
   /// Começa (ou recomeça) pela localização. Nunca interrompe uma gravação.
-  Future<void> begin() async {
+  /// [deliberate] false: a pessoa só passou por aqui deslizando.
+  Future<void> begin({bool deliberate = true}) async {
     final p = port;
     if (p == null || _step == RegStep.committing) return;
     _reset();
     final session = _session;
+    _passing = !deliberate;
+    if (deliberate) trail?.begin();
     _step = RegStep.locating;
     notifyListeners();
     final r = await p.validateLocation();
     if (session != _session) return;
     if (r.location != null) {
       _location = r.location;
+      trail?.mark(AttemptStep.located, area: AttemptArea.inside, linkId: r.location!.linkId);
       _step = RegStep.photo;
     } else {
       _failure = r;
+      final (problem, area) = _locationProblem(r);
+      trail?.problem(problem, area: area);
       _step = RegStep.locationFailed;
     }
     notifyListeners();
@@ -115,17 +130,22 @@ class RegistrationController extends ChangeNotifier {
   /// pessoa voltar.
   void leave() {
     if (_step == RegStep.committing || _step == RegStep.idle) return;
+    trail?.end();
     _reset();
     _step = RegStep.idle;
     notifyListeners();
   }
 
-  /// "Cancelar registro".
-  void cancel() => leave();
+  /// "Cancelar registro": desistiu de propósito.
+  void cancel() {
+    if (_step != RegStep.committing) trail?.cancel();
+    leave();
+  }
 
   /// Saída da conta: descarta tudo, inclusive o resultado de uma gravação
   /// em curso (ele não aparece para a próxima pessoa).
   void discard() {
+    trail?.end();
     _reset();
     _step = RegStep.idle;
     notifyListeners();
@@ -136,6 +156,7 @@ class RegistrationController extends ChangeNotifier {
     final l = _location;
     if (p == null || l == null) return true;
     if (p.now().difference(l.at) <= p.evidenceValidity) return false;
+    trail?.problem(AttemptProblem.expired);
     _reset();
     _failure = const LocationCheck.failed(LocationFailure.expired);
     _step = RegStep.locationFailed;
@@ -148,6 +169,12 @@ class RegistrationController extends ChangeNotifier {
     final p = port;
     if (p == null || (_step != RegStep.photo && _step != RegStep.review)) return;
     if (_expired()) return;
+    if (_passing) {
+      _passing = false;
+      trail
+        ?..begin()
+        ..mark(AttemptStep.located, area: AttemptArea.inside, linkId: _location!.linkId);
+    }
     final session = _session;
     _photo = null;
     _photoProblem = null;
@@ -158,11 +185,13 @@ class RegistrationController extends ChangeNotifier {
     if (session != _session) return;
     if (r.photo != null) {
       _photo = r.photo;
+      trail?.mark(AttemptStep.photo);
       _step = RegStep.review;
     } else {
       // Desistir da câmera não é erro: só volta para tirar a foto.
       _photoProblem = r.problem == SelfieProblem.cancelled ? null : r.problem;
       _photoDetail = _photoProblem == null ? null : r.detail;
+      if (_photoProblem case final p?) trail?.problem(_selfieProblem(p));
       _step = RegStep.photo;
     }
     notifyListeners();
@@ -177,6 +206,7 @@ class RegistrationController extends ChangeNotifier {
   void usePhoto() {
     if (_step != RegStep.review || _photo == null || _expired()) return;
     _commitError = null;
+    trail?.mark(AttemptStep.review);
     _step = RegStep.confirm;
     notifyListeners();
   }
@@ -191,16 +221,24 @@ class RegistrationController extends ChangeNotifier {
     final session = _session;
     _attemptId ??= _newId();
     _commitError = null;
+    trail?.mark(AttemptStep.submitted);
     _step = RegStep.committing;
     notifyListeners();
     final r = await p.commit(RegistrationDraft(attemptId: _attemptId!, location: l, photo: ph));
     if (session != _session) return;
     if (r.receipt != null) {
       _receipt = r.receipt;
+      trail?.end();
       _step = RegStep.done;
       notifyListeners();
       return;
     }
+    trail?.problem(switch (r.recovery) {
+      CommitRecovery.restart => AttemptProblem.expired,
+      CommitRecovery.retakePhoto => AttemptProblem.noFace,
+      CommitRecovery.retry => r.offline ? AttemptProblem.offline : AttemptProblem.server,
+      CommitRecovery.none => AttemptProblem.other,
+    });
     switch (r.recovery) {
       case CommitRecovery.restart:
         _reset();
@@ -220,4 +258,21 @@ class RegistrationController extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  static (AttemptProblem, AttemptArea?) _locationProblem(LocationCheck c) => switch (c.failure!) {
+        LocationFailure.outside => (AttemptProblem.outsideArea, AttemptArea.outside),
+        LocationFailure.denied || LocationFailure.blocked => (AttemptProblem.locationDenied, AttemptArea.unavailable),
+        LocationFailure.serviceOff || LocationFailure.unavailable => (AttemptProblem.locationOff, AttemptArea.unavailable),
+        LocationFailure.imprecise => (AttemptProblem.locationImprecise, AttemptArea.unavailable),
+        LocationFailure.noArea => (AttemptProblem.noArea, AttemptArea.unavailable),
+        LocationFailure.network => (c.offline ? AttemptProblem.offline : AttemptProblem.server, null),
+        LocationFailure.expired => (AttemptProblem.expired, null),
+        LocationFailure.noLink || LocationFailure.companyInactive || LocationFailure.sessionExpired => (AttemptProblem.other, null),
+      };
+
+  static AttemptProblem _selfieProblem(SelfieProblem p) => switch (p) {
+        SelfieProblem.cameraDenied || SelfieProblem.noCamera || SelfieProblem.unavailable => AttemptProblem.cameraDenied,
+        SelfieProblem.noFace || SelfieProblem.manyFaces => AttemptProblem.noFace,
+        _ => AttemptProblem.other,
+      };
 }

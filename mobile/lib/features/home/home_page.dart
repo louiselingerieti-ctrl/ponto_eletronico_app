@@ -8,6 +8,7 @@ import '../../shared/icons/lucide.dart';
 import '../../shared/layout/cdf_layout.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
+import '../attempts/unfinished_card.dart';
 import '../delivery/delivery_widgets.dart';
 import '../delivery/sync_page.dart';
 import '../permissions/permissions_page.dart';
@@ -37,6 +38,7 @@ class HomePage extends StatelessWidget {
       // Modo real: o ponto de hoje e as áreas, só do servidor. Detecções e
       // fila de envio são da demonstração e não aparecem aqui.
       if (punch != null) ...[
+        if (s.unfinished case final u?) UnfinishedCard(controller: u),
         PendingExitCard(controller: punch),
         PunchTodayCard(controller: punch),
         NextDaysCard(controller: punch),

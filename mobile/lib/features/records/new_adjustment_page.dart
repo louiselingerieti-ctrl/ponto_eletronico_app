@@ -16,7 +16,7 @@ import 'records_models.dart';
 /// esqueceu, com o motivo. Quem decide é o RH ou a gestão; os registros
 /// originais nunca mudam. Devolve true ao enviar.
 class NewAdjustmentPage extends StatefulWidget {
-  const NewAdjustmentPage({super.key, required this.employmentLinkId, this.workDate, this.hint});
+  const NewAdjustmentPage({super.key, required this.employmentLinkId, this.workDate, this.hint, this.time});
   final String employmentLinkId;
 
   /// Dia já escolhido (vindo do aviso de batida esquecida no histórico).
@@ -24,6 +24,10 @@ class NewAdjustmentPage extends StatefulWidget {
 
   /// O que faltou nesse dia, para a dica (só enquanto o dia é [workDate]).
   final String? hint;
+
+  /// Hora (HH:MM) em que a pessoa começou um ponto e não terminou: já entra
+  /// como batida a incluir. O RH vê a tentativa ao decidir.
+  final String? time;
 
   @override
   State<NewAdjustmentPage> createState() => _NewAdjustmentPageState();
@@ -64,6 +68,7 @@ class _NewAdjustmentPageState extends State<NewAdjustmentPage> {
     if (today == null) return;
     _today = today;
     _workDate = widget.workDate ?? today;
+    if (widget.time case final t?) _include.add(_IncludeField(_nextKey++)..controller.text = t);
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadDay());
   }
 
@@ -202,6 +207,11 @@ class _NewAdjustmentPageState extends State<NewAdjustmentPage> {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: StatusBadge('${widget.hint} Inclua o horário em que você realmente bateu.', tone: BadgeTone.pending, icon: Lucide.circleAlert),
+          ),
+        if (widget.time != null && day != null && day == widget.workDate)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: StatusBadge('Já incluímos ${widget.time}, a hora em que você começou o ponto. Confira e conte o que aconteceu.', tone: BadgeTone.pending, icon: Lucide.circleAlert),
           ),
         if (_arrival case final a?) _arrivalCard(a),
         const SizedBox(height: 8),
