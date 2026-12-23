@@ -240,6 +240,9 @@ class _Month extends StatelessWidget {
             _ScoreHelpButton(month: month),
           ]),
           const SizedBox(height: 8),
+          if (month.rule.points != null)
+            const Muted('Você começa cada mês com 100 pontos. Cada item de "O que tirou pontos" desconta o valor dele.', top: 4)
+          else ...[
           _Part(label: 'No horário', value: parts.onTime, max: 40, hint: '${month.onTimeDays} de ${month.presentDays} entradas dentro da tolerância de 5 min'),
           _Part(label: 'Sem falta', value: parts.presence, max: 40, hint: month.absences == 0 ? 'Nenhuma falta' : (month.absences == 1 ? '1 falta' : '${month.absences} faltas')),
           _Part(
@@ -247,6 +250,8 @@ class _Month extends StatelessWidget {
               value: parts.complete,
               max: 20,
               hint: month.completeDays == month.presentDays ? 'Todas as batidas no dia' : '${month.presentDays - month.completeDays} com batida esquecida ou corrigida'),
+          ],
+          if (month.manualLoss > 0) _ManualLoss(month.manualLoss),
           if (month.achievements.isNotEmpty) ...[
             const SizedBox(height: 10),
             Wrap(spacing: 6, runSpacing: 6, children: [
@@ -353,6 +358,28 @@ class _Part extends StatelessWidget {
   }
 }
 
+/// Total tirado pelas perdas lançadas pelo RH.
+class _ManualLoss extends StatelessWidget {
+  const _ManualLoss(this.points);
+  final double points;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cdf;
+    return MergeSemantics(
+      child: Container(
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: c.line))),
+        child: Row(children: [
+          Expanded(child: Text('Perdas lançadas pelo RH', style: cdfText(14, weight: 700, color: c.ink))),
+          Text('−${pointsText(points)}', style: cdfText(14, weight: 800, color: c.ink)),
+        ]),
+      ),
+    );
+  }
+}
+
 class _Occurrences extends StatelessWidget {
   const _Occurrences({required this.month});
   final MonthScore month;
@@ -364,9 +391,9 @@ class _Occurrences extends StatelessWidget {
     return Surface(
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const H2('O que tirou pontos'),
-        if (items.isEmpty)
+        if (items.isEmpty && month.deductions.isEmpty)
           const Muted('Nada tirou pontos neste mês.', top: 4)
-        else
+        else ...[
           for (final o in items)
             MergeSemantics(
               child: Container(
@@ -380,9 +407,33 @@ class _Occurrences extends StatelessWidget {
                             color: o.excused ? c.sub : c.ink, decoration: o.excused ? TextDecoration.lineThrough : null)),
                   ),
                   if (o.excused) const StatusBadge('Justificado pelo RH', tone: BadgeTone.ok, small: true, alignment: Alignment.centerRight),
+                  if ((o.points ?? 0) > 0) ...[
+                    const SizedBox(width: 8),
+                    Text('−${pointsText(o.points!)}', style: cdfText(14, weight: 800, color: c.ink)),
+                  ],
                 ]),
               ),
             ),
+          for (final d in month.deductions)
+            MergeSemantics(
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(border: Border(top: BorderSide(color: c.line))),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  SizedBox(width: 50, child: Text(d.shortDate, style: cdfText(14, weight: 800, color: c.ink))),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(d.name, style: cdfText(14, color: c.ink)),
+                      const SizedBox(height: 2),
+                      Text('“${d.note}” · lançado pelo RH', style: cdfText(12, color: c.sub, height: 1.4)),
+                    ]),
+                  ),
+                  const SizedBox(width: 8),
+                  Text('−${pointsText(d.points)}', style: cdfText(14, weight: 800, color: c.ink)),
+                ]),
+              ),
+            ),
+        ],
         const Muted('Algo errado? Peça um ajuste em Solicitações. Afastamentos (atestado, férias) não contam e não aparecem aqui.', top: 10),
       ]),
     );

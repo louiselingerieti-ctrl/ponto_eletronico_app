@@ -120,6 +120,65 @@ void main() {
     });
   });
 
+  group('regra por pontos e perdas lançadas pelo RH', () {
+    Map<String, Object?> custom() {
+      final body = scoreBody();
+      return body
+        ..['month'] = {
+          ...(body['month']! as Map<String, Object?>),
+          'score': 91,
+          'rule': {
+            'points': {'absence': 12, 'late': 4.5, 'missing_exit': 0.9, 'break_missing': 0, 'included': 1, 'algo_novo': 7},
+            'manualMax': 15,
+          },
+          'manualLoss': 3,
+          'occurrences': [
+            {'date': '2026-11-03', 'kind': 'late', 'lateMin': 12, 'excused': false, 'points': 4.5},
+            {'date': '2026-11-04', 'kind': 'missing_exit', 'lateMin': null, 'excused': true, 'points': 0.45},
+          ],
+          'deductions': [
+            {'date': '2026-11-06', 'name': 'Uniforme incompleto', 'points': 3, 'note': 'Sem o avental no turno.'},
+          ],
+        };
+    }
+
+    test('lê a regra e as perdas; servidor antigo, sem os campos: regra padrão', () async {
+      final server = FakeRecordsServer();
+      final gw = BackendRecordsGateway(baseUrl: Uri.parse('https://api.exemplo.test'), store: MemorySessionStore()..value = server.cookie, client: server.client);
+      server.score = custom();
+      final m = (await gw.myAttendanceScore(tenant, link))!.month;
+      expect(m.rule.ranked.map((e) => e.key).toList(), [OccurrenceKind.absence, OccurrenceKind.lateEntry, OccurrenceKind.included, OccurrenceKind.missingExit]);
+      expect(m.rule.manualMax, 15);
+      expect(m.manualLoss, 3);
+      expect(m.deductions.single.note, 'Sem o avental no turno.');
+      server.score = scoreBody();
+      final old = (await gw.myAttendanceScore(tenant, link))!.month;
+      expect(old.rule.points, isNull);
+      expect(old.deductions, isEmpty);
+      expect([pointsText(12), pointsText(1.8), pointsText(0.45), pointsText(20)], ['12', '1,8', '0,45', '20']);
+    });
+
+    testWidgets('a tela mostra o valor de cada coisa e o texto do RH, sem "de 40"; o "?" explica a regra da companhia', (t) async {
+      await pumpRealApp(t, setup: (_, _, records) => records.score = custom());
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('sun-chip')));
+      await t.pumpAndSettle();
+      expect(find.textContaining('de 40'), findsNothing);
+      expect(find.text('−4,5'), findsOneWidget);
+      expect(find.text('−0,45'), findsOneWidget);
+      expect(find.text('Uniforme incompleto'), findsOneWidget);
+      expect(find.text('“Sem o avental no turno.” · lançado pelo RH'), findsOneWidget);
+      await t.ensureVisible(find.byKey(const ValueKey('score-help')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('score-help')));
+      await t.pumpAndSettle();
+      expect(find.text('Falta sem justificativa'), findsOneWidget);
+      expect(find.text('Intervalo não batido'), findsNothing);
+      expect(find.textContaining('× 40'), findsNothing);
+      expect(find.textContaining('no máximo 15 pontos por mês'), findsOneWidget);
+    });
+  });
+
   group('tela', () {
     testWidgets('o sol fica no cabeçalho ao lado da foto, em todas as áreas, e não sobre a própria ofensiva', (t) async {
       await pumpRealApp(t, setup: (_, _, records) => records.score = scoreBody());
