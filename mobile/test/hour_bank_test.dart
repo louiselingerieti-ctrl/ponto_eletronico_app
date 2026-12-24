@@ -184,4 +184,65 @@ void main() {
     await tapText(t, 'Tentar de novo');
     expect(find.text('+3h20'), findsOneWidget);
   });
+
+  group('o RH aprovou a correção com o app aberto', () {
+    Map<String, Object?> late() => link(balance: -7, pending: 0, days: [day('2026-11-09', balance: -7)]);
+    Map<String, Object?> fixed() => link(balance: 0, pending: 0);
+
+    void expectFixed() {
+      expect(find.text('-0h07'), findsNothing);
+      expect(find.byKey(const ValueKey('bank-day-2026-11-09')), findsNothing);
+      expect(find.text('0h00'), findsOneWidget);
+    }
+
+    testWidgets('sair da área e voltar ao banco mostra o saldo novo', (t) async {
+      final app = await openBank(t, late());
+      expect(find.byKey(const ValueKey('bank-day-2026-11-09')), findsOneWidget);
+      await tapNav(t, 'Início');
+      app.records.hourBank = {'links': [fixed()]};
+      await tapNav(t, 'Histórico');
+      expectFixed();
+    });
+
+    testWidgets('trocar para o calendário e voltar ao banco mostra o saldo novo', (t) async {
+      final app = await openBank(t, late());
+      await t.tap(find.byKey(const ValueKey('history-view-history')));
+      await t.pumpAndSettle();
+      app.records.hourBank = {'links': [fixed()]};
+      await t.tap(find.byKey(const ValueKey('history-view-bank')));
+      await t.pumpAndSettle();
+      expectFixed();
+    });
+
+    testWidgets('voltar ao app com o banco na tela mostra o saldo novo', (t) async {
+      final app = await openBank(t, late());
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      app.records.hourBank = {'links': [fixed()]};
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expectFixed();
+    });
+
+    testWidgets('o saldo na linha do Mais também acompanha', (t) async {
+      final app = await openBank(t, late());
+      await tapNav(t, 'Mais');
+      expect(find.text('-0h07').hitTestable(), findsOneWidget);
+      await tapNav(t, 'Início');
+      app.records.hourBank = {'links': [fixed()]};
+      await tapNav(t, 'Mais');
+      expect(find.text('-0h07').hitTestable(), findsNothing);
+      expect(find.text('0h00').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('fora do banco, trocar de área não busca o saldo à toa', (t) async {
+      final app = await openBank(t, late());
+      await t.tap(find.byKey(const ValueKey('history-view-history')));
+      await t.pumpAndSettle();
+      int calls() => app.records.requests.where((r) => r.url.path == '/v1/me/hour-bank').length;
+      final before = calls();
+      await tapNav(t, 'Início');
+      await tapNav(t, 'Histórico');
+      expect(calls(), before);
+    });
+  });
 }
