@@ -67,6 +67,7 @@ class MonthCalendar extends StatelessWidget {
     required this.onSelect,
     required this.onPrev,
     required this.onNext,
+    this.bankDaysOff = const {},
   });
 
   final String month;
@@ -76,6 +77,9 @@ class MonthCalendar extends StatelessWidget {
   final ValueChanged<String> onSelect;
   final VoidCallback? onPrev;
   final VoidCallback? onNext;
+
+  /// Dias inteiros de folga do banco de horas.
+  final Set<String> bankDaysOff;
 
   static const _week = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 
@@ -134,7 +138,7 @@ class MonthCalendar extends StatelessWidget {
         child: Semantics(
           button: !future,
           selected: isSel,
-          label: '${shortDay(date)}${isToday ? ', hoje' : ''}: ${mark.spoken}',
+          label: '${shortDay(date)}${isToday ? ', hoje' : ''}: ${mark == DayMark.empty && bankDaysOff.contains(date) ? 'folga do banco' : mark.spoken}',
           excludeSemantics: true,
           child: Padding(
             padding: const EdgeInsets.all(2),
