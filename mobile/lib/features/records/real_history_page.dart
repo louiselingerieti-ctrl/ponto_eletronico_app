@@ -66,8 +66,16 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
     _setView(HistoryView.bank);
   }
 
+  /// O RH pode ter aprovado algo desde a última busca: ao voltar para a tela
+  /// com o banco aberto, o saldo é buscado de novo.
+  AppShellState? _shell;
+  void _onAreaShown() {
+    if (mounted && _shell?.tab == AppTab.history && _view == HistoryView.bank && !_bLoading) _loadBank();
+  }
+
   @override
   void dispose() {
+    _shell?.areaShown.removeListener(_onAreaShown);
     _bankRequest?.removeListener(_takeBankRequest);
     super.dispose();
   }
@@ -75,7 +83,12 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final request = context.findAncestorStateOfType<AppShellState>()?.bankRequest;
+    final shell = context.findAncestorStateOfType<AppShellState>();
+    if (!identical(shell, _shell)) {
+      _shell?.areaShown.removeListener(_onAreaShown);
+      _shell = shell?..areaShown.addListener(_onAreaShown);
+    }
+    final request = shell?.bankRequest;
     if (!identical(request, _bankRequest)) {
       _bankRequest?.removeListener(_takeBankRequest);
       _bankRequest = request?..addListener(_takeBankRequest);
@@ -183,10 +196,11 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
 
   void _setView(HistoryView view) {
     setState(() => _view = view);
-    if (view == HistoryView.bank && !_bLoaded && !_bLoading) _loadBank();
+    if (view == HistoryView.bank && !_bLoading) _loadBank();
   }
 
-  /// Busca o banco de horas (todos os vínculos de uma vez).
+  /// Busca o banco de horas (todos os vínculos de uma vez). O que já estava
+  /// na tela continua até a resposta chegar.
   Future<void> _loadBank() async {
     if (_linkId == null || !mounted) return;
     final gen = ++_bGen;
@@ -249,7 +263,7 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
         TextAction('Tentar de novo', onPressed: _bLoading ? null : _loadBank),
       ];
     }
-    if (_bLoading || !_bLoaded) return const [Padding(padding: EdgeInsets.only(top: 4), child: Note('Buscando o seu banco de horas.'))];
+    if (!_bLoaded) return const [Padding(padding: EdgeInsets.only(top: 4), child: Note('Buscando o seu banco de horas.'))];
     return [HourBankView(link: _bank?.where((l) => l.employmentLinkId == linkId).firstOrNull)];
   }
 

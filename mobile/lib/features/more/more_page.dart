@@ -32,9 +32,26 @@ class _MorePageState extends State<MorePage> {
 
   AppServices get _s => AppScope.of(context);
 
+  /// Ao voltar para o Mais, o saldo é buscado de novo: o RH pode ter aprovado algo.
+  AppShellState? _shell;
+  void _onAreaShown() {
+    if (mounted && _shell?.tab == AppTab.more) _loadBalance();
+  }
+
+  @override
+  void dispose() {
+    _shell?.areaShown.removeListener(_onAreaShown);
+    super.dispose();
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final shell = context.findAncestorStateOfType<AppShellState>();
+    if (!identical(shell, _shell)) {
+      _shell?.areaShown.removeListener(_onAreaShown);
+      _shell = shell?..areaShown.addListener(_onAreaShown);
+    }
     final link = _s.realMode && _s.hasPonto ? _s.link : null;
     if (link != null && link.employmentLinkId != _linkId) {
       _linkId = link.employmentLinkId;

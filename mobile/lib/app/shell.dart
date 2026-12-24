@@ -39,9 +39,24 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => AppShellState();
 }
 
-class AppShellState extends State<AppShell> {
+class AppShellState extends State<AppShell> with WidgetsBindingObserver {
   AppTab _tab = AppTab.home;
   AppTab get tab => _tab;
+
+  /// As áreas ficam vivas fora da tela: a que mostra dado que o RH pode mudar
+  /// (o banco de horas) escuta aqui para buscar de novo quando volta à tela.
+  final areaShown = AreaShown();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) areaShown.notify();
+  }
 
   final _keys = {for (final t in AppTab.values) t: GlobalKey<NavigatorState>()};
   late final _observers = {for (final t in AppTab.values) t: _StackObserver(_onStackChanged)};
@@ -86,6 +101,8 @@ class AppShellState extends State<AppShell> {
     _punch?.removeListener(_openRegisterIfAsked);
     _pages.dispose();
     bankRequest.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    areaShown.dispose();
     super.dispose();
   }
 
@@ -99,6 +116,7 @@ class AppShellState extends State<AppShell> {
       _nestedCanPop = _keys[t]!.currentState?.canPop() ?? false;
     });
     _registerFollows(from, t, tapped: false, swiped: true);
+    areaShown.notify();
   }
 
   /// + Registrar começa pela localização ao entrar e descarta a sessão ao
@@ -152,6 +170,7 @@ class AppShellState extends State<AppShell> {
     });
     _showPage(t);
     _registerFollows(from, t, tapped: tapped);
+    if (from != t) areaShown.notify();
   }
 
   /// Toque no item do menu (inclusive o +).
@@ -315,6 +334,12 @@ class AppShellState extends State<AppShell> {
                 ],
               );
   }
+}
+
+/// Avisa que uma área entrou na tela (menu, deslize ou volta ao app); quem
+/// escuta confere em [AppShellState.tab] se é a sua.
+class AreaShown extends ChangeNotifier {
+  void notify() => notifyListeners();
 }
 
 /// Menu da Gestão: Painel, Equipe, Pedidos e Mais (mesmo estilo do menu do app).
