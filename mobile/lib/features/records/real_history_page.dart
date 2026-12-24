@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
@@ -42,6 +44,8 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
   final _mPunches = <OwnPunch>[];
   final _mIncluded = <IncludedEffect>[];
   final _mDisregarded = <DisregardedEffect>[];
+  /// As folgas do banco do mês, por dia (da Minha escala).
+  Map<String, BankDayOff> _mBankOffs = const {};
   bool _mLoading = false;
   bool _mLoaded = false;
   int _mGen = 0;
@@ -158,6 +162,19 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
     _mPunches.clear();
     _mIncluded.clear();
     _mDisregarded.clear();
+    _mBankOffs = const {};
+  }
+
+  /// As folgas do banco do mês. Melhor esforço: sem a escala (servidor antigo
+  /// ou falha), o histórico segue igual, só sem a folga.
+  Future<void> _loadBankOffs(String linkId, String month, int gen) async {
+    try {
+      final schedule = await _s.callRecords((g, t) => g.mySchedule(t, linkId, month: month.substring(0, 7)));
+      if (!mounted || gen != _mGen || schedule == null) return;
+      setState(() => _mBankOffs = {for (final d in schedule.days) d.date: ?d.bankOff});
+    } on Object {
+      // Sem a escala: o dia fica como antes.
+    }
   }
 
   /// Busca o mês inteiro, do dia 1 até o último dia ou hoje (o servidor aceita até 31 dias).
@@ -175,6 +192,7 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
       _mError = null;
       _clearMonth();
     });
+    unawaited(_loadBankOffs(linkId, month, gen));
     try {
       final (punches, effects) = await _s.callRecords((g, t) async {
         final r = await Future.wait<Object>([g.punches(t, linkId, from: month, to: to), g.effects(t, linkId, from: month, to: to)]);
@@ -283,6 +301,7 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
         today: today,
         days: _mLoaded ? days : const {},
         selected: _selected,
+        bankDaysOff: {for (final MapEntry(key: date, value: off) in _mBankOffs.entries) if (off.full) date},
         onSelect: (d) => setState(() => _selected = d),
         onPrev: _mLoading ? null : () => _goMonth(addMonths(month, -1), today),
         onNext: _mLoading || month.compareTo(monthOf(today)) >= 0 ? null : () => _goMonth(addMonths(month, 1), today),
@@ -306,8 +325,11 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
     out.add(SectionTitle(sel == today ? 'Hoje · ${shortDay(sel)}' : shortDay(sel), action: day == null || day.entries.isEmpty ? null : Text(daySummary(day), style: cdfText(13, weight: 700, color: context.cdf.sub))));
     final gap = day?.gap;
     if (gap != null) out.add(_GapCard(date: sel, gap: gap, requested: day!.requested));
-    if (day == null || day.entries.isEmpty) {
-      if (gap == null) out.add(const Note('Nenhuma batida neste dia.'));
+    final off = _mBankOffs[sel];
+    final noPunch = day == null || day.entries.isEmpty;
+    if (off != null) out.add(_BankOffCard(off: off, worked: !noPunch));
+    if (noPunch) {
+      if (gap == null && !(off?.full ?? false)) out.add(const Note('Nenhuma batida neste dia.'));
     } else {
       for (final e in day.entries) {
         out.add(_EntryRow(entry: e));
@@ -344,6 +366,44 @@ class _EntryRow extends StatelessWidget {
         TextAction('Ver comprovante',
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReceiptPage(punchId: receipt)))),
     ]);
+  }
+}
+
+/// A folga do banco combinada com o RH ("Pagar horas"): o dia inteiro, ou a
+/// entrada ou a saída em outro horário. Na folga trabalhada ([worked]) não diz
+/// quantas horas usa: o banco segue as batidas.
+class _BankOffCard extends StatelessWidget {
+  const _BankOffCard({required this.off, required this.worked});
+  final BankDayOff off;
+  final bool worked;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.cdf;
+    final uses = 'Usa ${formatMinutes(off.usesMinutes)} do seu banco de horas.';
+    final (title, text) = switch (off.kind) {
+      BankDayOffKind.full => ('Folga do banco', worked ? 'Combinada com o RH.' : 'Combinada com o RH. Não conta como falta. $uses'),
+      BankDayOffKind.lateEntry => ('Entrada combinada às ${off.at}', 'Combinada com o RH. $uses'),
+      BankDayOffKind.earlyExit => ('Saída combinada às ${off.at}', 'Combinada com o RH. $uses'),
+    };
+    return Container(
+      key: const ValueKey('history-bank-off'),
+      margin: const EdgeInsets.only(top: 6, bottom: 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: c.paper, border: Border.all(color: c.line), borderRadius: BorderRadius.circular(16)),
+      child: MergeSemantics(
+        child: Row(children: [
+          Icon(Lucide.piggyBank, size: 22, color: c.success),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: cdfText(14, weight: 800, color: c.success)),
+              Text(text, style: cdfText(13, color: c.ink, height: 1.4)),
+            ]),
+          ),
+        ]),
+      ),
+    );
   }
 }
 

@@ -78,6 +78,55 @@ void main() {
     expect(find.text('Comprovante emitido pelo sistema de ponto (REP-P), ainda sem assinatura digital.'), findsOneWidget);
   });
 
+  group('folga do banco ("Pagar horas")', () {
+    Map<String, Object?> plan(String date, Map<String, Object?>? bankOff, {Object? leave}) => {
+          'date': date, 'kind': 'work', 'startsAt': '08:00', 'endsAt': '17:00', 'breaks': <Object>[], 'breakMinutes': 60, 'minutes': 480, //
+          'leave': leave, 'holiday': null, 'floating': null, 'usual': null, 'bankOff': bankOff,
+        };
+    Map<String, Object?> month(List<Object> days) => {'month': '2026-11', 'today': '2026-11-11', 'days': days, 'minutes': 0, 'workDays': 0, 'daysOff': 0, 'undefinedWeeks': 0};
+    const full = {'kind': 'full', 'at': null, 'usesMinutes': 480};
+    const card = ValueKey('history-bank-off');
+
+    testWidgets('dia inteiro sem batida: diz que é folga do banco; o dia comum continua como era', (t) async {
+      await pumpRealApp(t, setup: (_, _, r) => r.schedule = (_) => month([plan('2026-11-06', full), plan('2026-11-05', null), plan('2026-11-04', full, leave: {'kind': 'vacation'})]));
+      await tapNav(t, 'Histórico');
+      expect(find.bySemanticsLabel('sex, 06/11: folga do banco'), findsOneWidget);
+      await pickDay(t, '2026-11-06');
+      expect(find.text('Folga do banco'), findsOneWidget);
+      expect(find.text('Combinada com o RH. Não conta como falta. Usa 8h do seu banco de horas.'), findsOneWidget);
+      expect(find.text('Nenhuma batida neste dia.'), findsNothing);
+      for (final date in ['2026-11-05', '2026-11-04']) {
+        await pickDay(t, date);
+        expect(find.byKey(card), findsNothing);
+        expect(find.text('Nenhuma batida neste dia.'), findsOneWidget);
+      }
+    });
+
+    testWidgets('parte do dia e folga trabalhada: aparecem junto das batidas', (t) async {
+      await pumpRealApp(t, setup: (_, _, r) {
+        r.punches.addAll([FakeRecordsServer.punch(1, '2026-11-10T13:00:00.000Z'), FakeRecordsServer.punch(2, '2026-11-09T11:00:00.000Z')]);
+        r.schedule = (_) => month([plan('2026-11-10', {'kind': 'late_entry', 'at': '10:00', 'usesMinutes': 120}), plan('2026-11-09', full)]);
+      });
+      await tapNav(t, 'Histórico');
+      await pickDay(t, '2026-11-10');
+      expect(find.text('Entrada combinada às 10:00'), findsOneWidget);
+      expect(find.text('Combinada com o RH. Usa 2h do seu banco de horas.'), findsOneWidget);
+      expect(find.text('Válida'), findsOneWidget);
+      await pickDay(t, '2026-11-09');
+      expect(find.text('Folga do banco'), findsOneWidget);
+      expect(find.text('Combinada com o RH.'), findsOneWidget);
+      expect(find.text('Válida'), findsOneWidget);
+    });
+
+    testWidgets('servidor sem a escala: o histórico segue igual', (t) async {
+      await pumpRealApp(t);
+      await tapNav(t, 'Histórico');
+      await pickDay(t, '2026-11-06');
+      expect(find.byKey(card), findsNothing);
+      expect(find.text('Nenhuma batida neste dia.'), findsOneWidget);
+    });
+  });
+
   testWidgets('a seta do mês anterior busca o mês de antes', (t) async {
     final app = await pumpRealApp(t, setup: (_, _, r) => r.punches.add(FakeRecordsServer.punch(9, '2026-10-20T11:00:00.000Z')));
     await tapNav(t, 'Histórico');
