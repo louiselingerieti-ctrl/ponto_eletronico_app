@@ -32,6 +32,9 @@ class FakePunchServer {
   String locationStatus = 'inside';
   int? distanceM = 40;
   String? registerError;
+
+  /// A hora da localização que o servidor devolve (servidor antigo: o campo nem vem).
+  DateTime? locatedAt;
   String? faceError;
   int attendanceStatus = 200;
   String attendanceErrorCode = 'internal_error';
@@ -127,6 +130,7 @@ class FakePunchServer {
             // O SERVIDOR decide o tipo, como no terminal; o pedido não leva tipo.
             'kind': decideKind ?? nextKind,
             'recordedAt': now.toIso8601String(),
+            'locatedAt': ?locatedAt?.toIso8601String(),
             'status': 'pending_face',
             'locationStatus': located ? (hasArea ? locationStatus : 'no_area') : 'unavailable',
             'areaName': located && hasArea ? 'Loja Centro' : null,
@@ -422,6 +426,17 @@ void main() {
       final done = await gw.confirm(_tenant, p.id, Uint8List.fromList([0xff, 0xd8, 0xff]));
       expect(done.confirmed, isTrue);
       expect((jsonDecode(server.requests.last.body) as Map)['dataBase64'], base64Encode([0xff, 0xd8, 0xff]));
+    });
+
+    test('a idade da localização vai em segundos; sem localização ou sem ela, o campo não vai', () async {
+      Map<dynamic, dynamic> sent() => jsonDecode(server.requests.last.body) as Map;
+      const loc = DeviceLocation(latitude: -23.4996, longitude: -46.6, accuracyM: 12);
+      await gw.register(_tenant, employmentLinkId: _link, clientEventId: 'a1', location: loc, locationAge: const Duration(seconds: 95, milliseconds: 400));
+      expect(sent()['locationAgeSeconds'], 95);
+      await gw.register(_tenant, employmentLinkId: _link, clientEventId: 'a2', location: null, locationAge: const Duration(seconds: 95));
+      expect(sent().containsKey('locationAgeSeconds'), isFalse);
+      await gw.register(_tenant, employmentLinkId: _link, clientEventId: 'a3', location: loc);
+      expect(sent().containsKey('locationAgeSeconds'), isFalse);
     });
 
     test('sem localização o corpo leva null e o ponto volta sinalizado', () async {

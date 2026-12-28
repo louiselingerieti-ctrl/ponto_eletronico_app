@@ -10,6 +10,7 @@ import '../punch/punch_models.dart';
 import '../punch/leave_early.dart';
 import '../punch/punch_roles.dart';
 import '../punch/punch_widgets.dart' show punchRoleIcon;
+import '../records/arrival_card.dart';
 import 'registration_controller.dart';
 import 'registration_models.dart';
 
@@ -242,6 +243,7 @@ class RegisterPage extends StatelessWidget {
           rc.received
               ? const StatusBadge('Recebido pelo servidor', tone: BadgeTone.ok, icon: Lucide.check, alignment: Alignment.center)
               : const StatusBadge('Aguardando envio', tone: BadgeTone.pending, icon: Lucide.cloudOff, alignment: Alignment.center),
+          if (rc.arrivalCheck case final a?) ArrivalNotice(key: ValueKey(rc.recordedAt), linkId: a.linkId, date: a.date),
           if (rc.role == PunchRole.lunchOut && rc.nextPlanned != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),

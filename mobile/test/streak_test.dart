@@ -89,6 +89,14 @@ void main() {
           throwsA(isA<RecordsException>().having((e) => e.failure, 'failure', RecordsFailure.noLink)));
     });
 
+    test('chegada na área a tempo: o dia e a hora; servidor antigo não manda', () async {
+      server.score = scoreBody()..['month'] = {...(scoreBody()['month']! as Map<String, Object?>), 'arrivals': [{'date': '2026-11-10', 'locatedAt': '2026-11-10T11:04:00.000Z'}]};
+      final a = (await gw.myAttendanceScore(tenant, link))!.month.arrivals.single;
+      expect([a.date, a.locatedAt], ['2026-11-10', DateTime.utc(2026, 11, 10, 11, 4)]);
+      server.score = scoreBody();
+      expect((await gw.myAttendanceScore(tenant, link))!.month.arrivals, isEmpty);
+    });
+
     test('mês sem dias contados: score e partes nulos', () async {
       // servidor antigo: sem justifiedDays
       server.score = scoreBody()..['month'] = ({...(scoreBody()['month']! as Map<String, Object?>), 'score': null, 'tier': null, 'parts': null}..remove('justifiedDays'));
