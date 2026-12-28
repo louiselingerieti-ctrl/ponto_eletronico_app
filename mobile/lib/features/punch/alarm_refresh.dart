@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show immutable;
 
 import '../../app/local_preferences.dart';
 import 'leave_early.dart';
+import 'lunch_return.dart';
 import 'night_shift.dart';
 import 'punch_models.dart';
 import 'stay_later.dart';
@@ -101,6 +102,15 @@ Future<List<NightShift>> keepNightShifts(LocalPreferences prefs, Attendance a) a
   }
 }
 
+/// A volta do almoço que a pessoa contou: com ela, a saída já batida não toca mais.
+Future<List<ReturnNote>> _returns(LocalPreferences prefs) async {
+  try {
+    return ReturnNote.decodeAll(await prefs.read(ReturnNote.storageKey));
+  } catch (_) {
+    return const [];
+  }
+}
+
 /// Na hora de tocar: a marcação deste alarme já foi batida em outro lugar (no
 /// tablet, por exemplo)? O celular só sabe disso perguntando ao servidor. Na
 /// dúvida (sem chave, sem rede, servidor fora) responde não, e o alarme toca.
@@ -110,7 +120,7 @@ Future<bool> silenceIfPunched(AlarmScreenData alarm, {required AlarmScheduleGate
   if (key == null) return false;
   final Attendance a;
   try {
-    a = await gateway.schedule(key.key);
+    a = withReturns(await gateway.schedule(key.key), await _returns(prefs));
   } on AlarmKeyInvalid {
     return false; // quem esquece a chave é a conferência de hora em hora
   } on PunchException {
@@ -136,7 +146,7 @@ Future<void> refreshAlarmsInBackground({required AlarmScheduleGateway gateway, r
   if (key == null || !await reminders.enabled()) return;
   final Attendance a;
   try {
-    a = await gateway.schedule(key.key);
+    a = withReturns(await gateway.schedule(key.key), await _returns(prefs));
   } on AlarmKeyInvalid {
     if (await prefs.read(AlarmKey.storageKey) == raw) await prefs.write(AlarmKey.storageKey, null);
     return; // os alarmes já agendados ficam como estão

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show immutable;
 
 import 'leave_early.dart';
+import 'lunch_return.dart';
 import 'night_shift.dart';
 import 'punch_roles.dart';
 import 'stay_later.dart';
@@ -26,6 +27,18 @@ enum PunchKind {
   final String label;
   String get wire => name;
   static PunchKind parse(Object? v) => v == 'exit' ? PunchKind.exit : PunchKind.entry;
+}
+
+/// A volta do intervalo que não foi batida, contada pela própria pessoa.
+enum PunchGap {
+  /// Pedido de correção esperando o RH.
+  awaiting,
+
+  /// Pedido já aprovado pelo RH.
+  approved,
+
+  /// A pessoa bateu a saída e não disse a que horas voltou.
+  missing,
 }
 
 enum PunchStatus { pendingFace, confirmed }
@@ -159,7 +172,30 @@ class PunchRecord {
     this.faceDeadline,
     this.fromTerminal = false,
     this.byCode = false,
+    this.gap,
   });
+
+  /// null = batida de verdade. Senão, é a volta do almoço que a pessoa contou
+  /// (lunch_return.dart): só entra na ordem do dia, na tela e nos alarmes.
+  final PunchGap? gap;
+
+  /// A mesma batida com o tipo pela ordem do dia.
+  PunchRecord withKind(PunchKind k) => k == kind
+      ? this
+      : PunchRecord(
+          id: id,
+          kind: k,
+          recordedAt: recordedAt,
+          status: status,
+          verdict: verdict,
+          areaName: areaName,
+          distanceM: distanceM,
+          mockLocation: mockLocation,
+          faceDeadline: faceDeadline,
+          fromTerminal: fromTerminal,
+          byCode: byCode,
+          gap: gap,
+        );
 
   final String id;
   final PunchKind kind;
@@ -246,6 +282,17 @@ class LinkAttendance {
   bool get hasArea => areas.isNotEmpty;
 
   DayPlan? get today => days.isEmpty ? null : days.first;
+
+  LinkAttendance copyWith({required PunchKind nextKind, required List<PunchRecord> punchesToday}) => LinkAttendance(
+        employmentLinkId: employmentLinkId,
+        companyName: companyName,
+        establishmentName: establishmentName,
+        canPunch: canPunch,
+        nextKind: nextKind,
+        days: days,
+        punchesToday: punchesToday,
+        areas: areas,
+      );
 
   /// Hoje o vínculo está sem escala cadastrada (folga NÃO conta). O ponto
   /// continua liberado (Portaria 671, art. 74: o sistema não pode restringir
@@ -439,8 +486,11 @@ const maxReminders = 120;
 @immutable
 class PunchReminder {
   const PunchReminder(
-      {required this.id, required this.date, required this.time, required this.markTime, required this.mark, required this.stage, required this.companyName, this.exit, this.stay, this.leave, this.target});
+      {required this.id, required this.date, required this.time, required this.markTime, required this.mark, required this.stage, required this.companyName, this.leftAt, this.exit, this.stay, this.leave, this.target});
   final int id;
+
+  /// HH:MM da saída real para o intervalo, quando a volta conta a partir dela.
+  final String? leftAt;
 
   /// A marcação deste aviso, para conferir na hora de tocar se já foi batida.
   final AlarmTarget? target;
@@ -546,6 +596,7 @@ class AlarmScreenData {
           PunchReminder(stay: final s?) => 'Você disse que ficaria até as ${stayClock(s.until)}',
           PunchReminder(leave: final l?) => 'Você avisou que sairia às ${stayClock(l.at)}',
           PunchReminder(asksToStay: true) => 'Sua saída era às ${r.markTime} e ainda não foi batida',
+          PunchReminder(canSnooze: true, leftAt: final left?) => '${r.companyName} · você saiu às $left',
           PunchReminder(canSnooze: true) => '${r.companyName} · escala das ${r.markTime}',
           _ => 'Era às ${r.markTime} · ${r.companyName}',
         },
@@ -914,7 +965,7 @@ bool alarmPunched(AlarmScreenData alarm, Attendance a, {required DateTime now, L
   final leaving = leave == null ? null : leaveState(leave, a, now, nights: nights);
   // O lembrete de "Vou sair mais cedo": quem já está fora não precisa dele.
   if (alarm.isLeave) return leaving == LeaveState.done || punches.lastOrNull?.kind == PunchKind.exit;
-  final marks = plannedMarks(day);
+  final marks = marksAfter(day, punches);
   if (t.index >= marks.length || marks[t.index].$1 != t.mark) return false;
   return _markDone(punches, day, t.index, t.mark) || (leaving != null && leaveSilences(leave, markAt: marks[t.index].$2, when: now));
 }
@@ -950,7 +1001,10 @@ List<PunchReminder> buildReminders(Attendance a, {required String nowDate, requi
       final leave = leaves.where((p) => p.linkId == link.employmentLinkId && p.workDate == day.date).firstOrNull;
       final leaving = leave == null ? null : leaveState(leave, a, now, nights: nights);
       if (leave != null && leave.remind && leaving == LeaveState.planned) out.add((leave.at, _leaveReminder(_leaveIds + li * 10, leave)));
-      for (final (mi, (mark, at)) in plannedMarks(day).indexed) {
+      final planned = plannedMarks(day);
+      for (final (mi, (mark, at)) in marksAfter(day, punches).indexed) {
+        // A volta do intervalo conta da saída real, e não do horário da escala.
+        final moved = at != planned[mi].$2;
         final isExit = mark == PunchMark.exit;
         if (punches != null && _markDone(punches, day, mi, mark)) continue;
         if (isExit && stay?.exit.workDate == day.date) continue;
@@ -970,6 +1024,7 @@ List<PunchReminder> buildReminders(Attendance a, {required String nowDate, requi
               mark: mark,
               stage: stage,
               companyName: link.companyName,
+              leftAt: moved ? _timeOf(civilOf(punches![mi - 1].recordedAt)) : null,
               exit: exit,
               target: AlarmTarget(linkId: link.employmentLinkId, workDate: day.date, index: mi, mark: mark),
             ),

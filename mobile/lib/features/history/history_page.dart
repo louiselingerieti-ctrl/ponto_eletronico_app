@@ -64,7 +64,7 @@ class _RealPunches extends StatelessWidget {
       builder: (context, _) {
         final a = controller.attendance;
         if (a == null) return const SizedBox.shrink();
-        final punches = [for (final l in a.links) ...l.punchesToday.where((p) => p.confirmed)]..sort((x, y) => y.recordedAt.compareTo(x.recordedAt));
+        final punches = [for (final l in a.links) ...l.punchesToday.where((p) => p.confirmed && p.gap == null)]..sort((x, y) => y.recordedAt.compareTo(x.recordedAt));
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const SectionTitle('Seus pontos de hoje', after: SectionAfter.intro),
           if (punches.isEmpty)

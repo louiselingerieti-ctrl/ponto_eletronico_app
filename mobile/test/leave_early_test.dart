@@ -117,7 +117,8 @@ void main() {
       await at(c, '10:20', ['08:00']);
       await c.leaveEarly(link(c), at: _civil('15:00'));
       await at(c, '12:05', ['08:00', '12:01']);
-      expect(alarms(), ['12:55 breakIn', '13:00 breakIn', '13:10 breakIn', '15:00 sair']);
+      // A volta conta da saída real (12:01), e não do horário da escala.
+      expect(alarms(), ['12:56 breakIn', '13:01 breakIn', '13:11 breakIn', '15:00 sair']);
       expect(c.rolesToday(link(c)).values.last, PunchRole.lunchOut);
       expect(c.canStayOut(link(c)), isTrue, reason: 'ainda pode decidir não voltar');
       await at(c, '14:51', ['08:00', '12:01', '13:00', '14:50']);
