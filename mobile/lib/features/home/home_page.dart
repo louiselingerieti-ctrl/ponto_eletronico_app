@@ -12,6 +12,7 @@ import '../attempts/unfinished_card.dart';
 import '../delivery/delivery_widgets.dart';
 import '../delivery/sync_page.dart';
 import '../permissions/permissions_page.dart';
+import '../punch/lunch_return_widgets.dart';
 import '../punch/pending_exit_card.dart';
 import '../punch/punch_controller.dart';
 import '../punch/punch_widgets.dart';
@@ -39,6 +40,7 @@ class HomePage extends StatelessWidget {
       // fila de envio são da demonstração e não aparecem aqui.
       if (punch != null) ...[
         if (s.unfinished case final u?) UnfinishedCard(controller: u),
+        if (s.lunchReturn case final l?) LunchReturnCard(controller: l),
         PendingExitCard(controller: punch),
         PunchTodayCard(controller: punch),
         NextDaysCard(controller: punch),

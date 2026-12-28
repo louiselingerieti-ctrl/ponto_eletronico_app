@@ -280,7 +280,18 @@ class FakeRecordsServer {
           if (e != null) return _error(e.$1, e.$2);
           final b = jsonDecode(r.body) as Map<String, Object?>;
           created.add(b);
-          final a = adjustment(300 + created.length, workDate: b['workDate'] as String, reason: b['reason'] as String);
+          final a = adjustment(300 + created.length, workDate: b['workDate'] as String, reason: b['reason'] as String, items: [
+            for (final (n, i) in (b['items'] as List).cast<Map<String, Object?>>().indexed)
+              if (i['kind'] == 'include')
+                {
+                  'id': id(600 + n),
+                  'kind': 'include',
+                  'at': DateTime.parse('${b['workDate']}T${i['time']}:00Z').add(Duration(hours: i['nextDay'] == true ? 27 : 3)).toIso8601String(),
+                  'punchId': null,
+                }
+              else
+                {'id': id(600 + n), 'kind': 'disregard', 'at': '${b['workDate']}T11:00:00.000Z', 'punchId': i['punchId']}
+          ]);
           adjustments.insert(0, a);
           return _json(a, 201);
         }

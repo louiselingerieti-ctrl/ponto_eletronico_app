@@ -8,6 +8,7 @@ import '../../app/local_preferences.dart';
 import '../registration/registration_models.dart';
 import 'alarm_refresh.dart';
 import 'leave_early.dart';
+import 'lunch_return.dart';
 import 'night_shift.dart';
 import 'punch_models.dart';
 import 'punch_roles.dart';
@@ -344,6 +345,89 @@ class PunchController extends ChangeNotifier {
     _leavePlans = l;
   }
 
+  // ------------------------------------------------- volta do almoço esquecida
+
+  /// A jornada como o servidor mandou; [_attendance] é ela com a volta contada.
+  Attendance? _received;
+  Attendance? get received => _received;
+  List<ReturnNote> _returns = const [];
+
+  bool _returnsRead = false;
+
+  /// Uma vez por conta: depois, quem sabe é a memória.
+  Future<void> _readReturns() async {
+    if (_returnsRead) return;
+    final saved = ReturnNote.decodeAll(await _prefs.read(ReturnNote.storageKey));
+    if (_returnsRead || _tenantId == null) return;
+    _returnsRead = true;
+    _returns = [...saved, ..._returns];
+  }
+
+  ReturnNote? returnNoteOf(String linkId, String workDate) => noteOf(_returns, linkId, workDate);
+
+  /// Troca o que se sabe da volta de um dia ([change] recebe o que havia). A
+  /// tela muda na hora; os alarmes, na fila. Sem conseguir gravar no aparelho,
+  /// vale só até fechar o app.
+  Future<void> updateReturn(String linkId, String workDate, ReturnNote Function(ReturnNote? before) change) async {
+    final a = _received;
+    if (a == null) return;
+    // O que passou de uma semana não serve mais.
+    final oldest = DateTime.parse('${a.today}T00:00:00Z').subtract(const Duration(days: 7)).toIso8601String().substring(0, 10);
+    final notes = _returns = [
+      for (final n in _returns)
+        if (!(n.linkId == linkId && n.workDate == workDate) && n.workDate.compareTo(oldest) >= 0) n,
+      change(returnNoteOf(linkId, workDate)),
+    ];
+    _attendance = withReturns(a, notes);
+    _alarmAttendance = null;
+    notifyListeners();
+    await _inOrder(() async {
+      if (!identical(notes, _returns)) return; // outra resposta (ou a saída da conta) já entrou na fila
+      try {
+        await _prefs.write(ReturnNote.storageKey, ReturnNote.encodeAll(notes));
+      } catch (_) {}
+      await _rescheduleNow();
+    });
+    if (!_disposed) notifyListeners();
+  }
+
+  DateTime? _leaveAt(String linkId) => leaveOf(linkId)?.plan.at;
+
+  /// A volta que falta bater hoje, a qualquer hora depois da saída.
+  OpenReturn? openReturn(LinkAttendance link) {
+    if (!link.canPunch || leaveOf(link.employmentLinkId)?.state == LeaveState.done) return null;
+    return openReturnOf(link.employmentLinkId, link.today, link.punchesToday, leaveAt: _leaveAt(link.employmentLinkId));
+  }
+
+  /// A mesma volta, quando já é hora de o início perguntar por ela. Chegada a
+  /// hora da saída, quem fala é "Vai ficar até mais tarde?".
+  OpenReturn? returnToAsk(LinkAttendance link) {
+    final r = openReturn(link);
+    if (r == null) return null;
+    final now = civilNow();
+    final quiet = returnNoteOf(r.linkId, r.workDate)?.quietUntil;
+    if (now.isBefore(r.backAt.add(returnAskAfter)) || (quiet != null && now.isBefore(quiet))) return null;
+    return openExits.any((e) => e.alarm.exit?.linkId == r.linkId) ? null : r;
+  }
+
+  /// A volta que falta quando a batida de AGORA parece ser a saída: a
+  /// confirmação pergunta a hora antes de gravar.
+  OpenReturn? returnBeforeExit(String? linkId) {
+    final link = _attendance?.links.where((l) => l.employmentLinkId == linkId).firstOrNull;
+    final r = link == null ? null : openReturn(link);
+    return r == null || civilNow().isBefore(r.likelyExit) ? null : r;
+  }
+
+  /// A saída de hoje que entrou no lugar da volta (no tablet, por exemplo).
+  LateReturn? lateReturn(LinkAttendance link) {
+    final raw = _received?.links.where((l) => l.employmentLinkId == link.employmentLinkId).firstOrNull;
+    if (raw == null || !raw.canPunch) return null;
+    final note = returnNoteOf(link.employmentLinkId, _received!.today);
+    if (note?.time != null) return null;
+    final late = lateReturnOf(link.employmentLinkId, raw.today, raw.punchesToday, leaveAt: _leaveAt(link.employmentLinkId));
+    return late == null || note?.backWith == late.punchId ? null : late;
+  }
+
   /// A pessoa está com os avisos desligados neste celular (já conferido).
   bool get remindersKnownOff => _attendance != null && !_remindersOn;
 
@@ -483,7 +567,8 @@ class PunchController extends ChangeNotifier {
       await flags;
       await stays;
       await key;
-      _attendance = a;
+      _received = a;
+      _attendance = withReturns(a, _returns);
       _alarmAttendance = null;
       _loadedAt = _d.now();
       unawaited(_rescheduleLater());
@@ -502,6 +587,7 @@ class PunchController extends ChangeNotifier {
     try {
       _stayPlans = await _stays();
       _leavePlans = await _leaves();
+      await _readReturns();
     } catch (_) {
       // Sem leitura: fica o que já se sabia.
     }
@@ -628,7 +714,7 @@ class PunchController extends ChangeNotifier {
     await _inOrder(() async {
       // Saiu, trocou de conta ou o app leu a jornada nesse meio-tempo.
       if (_askedAt != asked || await _prefs.read(AlarmKey.storageKey) != raw) return;
-      _alarmAttendance = a;
+      _alarmAttendance = withReturns(a, _returns);
       await _rescheduleNow();
     });
     if (!_disposed) notifyListeners();
@@ -718,8 +804,9 @@ class PunchController extends ChangeNotifier {
   /// bater ponto), se fosse feita agora, e o horário previsto na escala.
   /// [skippedLunch]: a escala tem almoço, ele não foi batido e esta saída
   /// já conta como fim do expediente. [leaving]: o horário é o que a pessoa
-  /// avisou em "Vou sair mais cedo", e não o da escala.
-  ({PunchRole role, String? planned, bool skippedLunch, bool leaving})? nextPunch([String? linkId]) {
+  /// avisou em "Vou sair mais cedo", e não o da escala. [fromExit]: é a volta,
+  /// contada da saída real para o intervalo.
+  ({PunchRole role, String? planned, bool skippedLunch, bool leaving, bool fromExit})? nextPunch([String? linkId]) {
     final links = _attendance?.links ?? const <LinkAttendance>[];
     final link = links.where((l) => linkId == null ? l.canPunch : l.employmentLinkId == linkId).firstOrNull;
     if (link == null) return null;
@@ -732,10 +819,19 @@ class PunchController extends ChangeNotifier {
       final planned = plannedTime(link.today, role, pausesDone: pauses);
       final leavesAt = stayClock(leave.plan.at);
       final breakAt = !role.isBreakOut || planned == null ? null : plannedMarks(link.today!).where((m) => m.$1 == PunchMark.breakOut).elementAtOrNull(pauses)?.$2;
-      if (breakAt == null || !breakAt.isBefore(leave.plan.at)) return (role: PunchRole.end, planned: leavesAt, skippedLunch: false, leaving: true);
+      if (breakAt == null || !breakAt.isBefore(leave.plan.at)) return (role: PunchRole.end, planned: leavesAt, skippedLunch: false, leaving: true, fromExit: false);
     }
     final skipped = role == PunchRole.end && pauses == 0 && (link.today?.agreedBreaks.isNotEmpty ?? false);
-    return (role: role, planned: plannedTime(link.today, role, pausesDone: pauses), skippedLunch: skipped, leaving: false);
+    final inPlan = plannedTime(link.today, role, pausesDone: pauses);
+    final back = _backTime(link, role);
+    return (role: role, planned: back ?? inPlan, skippedLunch: skipped, leaving: false, fromExit: back != null && back != inPlan);
+  }
+
+  /// A volta prevista contada da saída real (HH:MM), a mesma hora do alarme.
+  static String? _backTime(LinkAttendance link, PunchRole role) {
+    if (role != PunchRole.lunchIn && role != PunchRole.breakIn) return null;
+    final r = openReturnOf(link.employmentLinkId, link.today, link.punchesToday);
+    return r == null ? null : stayClock(r.backAt);
   }
 
   static List<PunchRecord> _confirmedToday(LinkAttendance link) =>
@@ -839,7 +935,10 @@ class PunchController extends ChangeNotifier {
       return CommitOutcome.ok(RegistrationReceipt(
         kind: done.kind,
         role: role,
-        nextPlanned: role != null && role.isBreakOut ? plannedTime(link?.today, role == PunchRole.lunchOut ? PunchRole.lunchIn : PunchRole.breakIn, pausesDone: pauses) : null,
+        nextPlanned: link != null && role != null && role.isBreakOut
+            ? _backTime(link, PunchRole.lunchIn) ?? plannedTime(link.today, role == PunchRole.lunchOut ? PunchRole.lunchIn : PunchRole.breakIn, pausesDone: pauses)
+            : null,
+        punchId: done.id,
         recordedAt: done.recordedAt,
         areaName: done.areaName ?? draft.location.areaName,
         received: true,
@@ -886,6 +985,9 @@ class PunchController extends ChangeNotifier {
     _tenantId = null;
     _accountId = null;
     _attendance = null;
+    _received = null;
+    _returns = const [];
+    _returnsRead = false;
     _alarmAttendance = null;
     _provisional.clear();
     _error = null;
@@ -908,6 +1010,9 @@ class PunchController extends ChangeNotifier {
       } catch (_) {}
       try {
         await clearNightShifts(_prefs);
+      } catch (_) {}
+      try {
+        await _prefs.write(ReturnNote.storageKey, null);
       } catch (_) {}
       await _dropAlarmKey();
       await _d.reminders.clear();

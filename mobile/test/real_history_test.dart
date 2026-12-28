@@ -48,7 +48,7 @@ void main() {
     expect(find.textContaining('Fora da área de trabalho (a 900 m de Loja Centro)'), findsOneWidget);
     expect(find.textContaining('emonstração'), findsNothing);
     expect(find.textContaining('fictíc'), findsNothing);
-    final q = app.records.requests.firstWhere((r) => r.url.path == '/v1/me/punches').url.queryParameters;
+    final q = app.records.requests.lastWhere((r) => r.url.path == '/v1/me/punches' && r.url.queryParameters['to'] == '2026-11-11').url.queryParameters;
     expect(q['employmentLinkId'], FakeRecordsServer.link);
     expect(q['to'], '2026-11-11');
     expect(q['from'], '2026-11-01');

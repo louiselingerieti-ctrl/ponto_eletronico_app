@@ -6,6 +6,7 @@ import '../demo/demo_backend.dart';
 import '../demo/demo_registration.dart';
 import '../features/management/management_controller.dart';
 import '../features/management/management_models.dart';
+import '../features/punch/lunch_return_controller.dart';
 import '../features/punch/punch_controller.dart';
 import '../features/attempts/attempt_models.dart' show AttemptGateway;
 import '../features/attempts/attempt_trail.dart';
@@ -50,6 +51,8 @@ class AppServices extends ChangeNotifier {
     unfinished = trail == null ? null : UnfinishedController(trail);
     _backend = DemoBackend(now: now)..addListener(notifyListeners);
     if (unfinished != null) registration.addListener(_watchRegistration);
+    final p = this.punch;
+    lunchReturn = p == null ? null : LunchReturnController(punch: p, records: callRecords, onSent: adjustmentSent);
     this.punch?.addListener(_watchPunch);
     this.presence?.addListener(notifyListeners);
     this.management?.addListener(notifyListeners);
@@ -350,6 +353,7 @@ class AppServices extends ChangeNotifier {
     unawaited(_loadScore());
     _attachPresence();
     _refreshUnfinished();
+    unawaited(lunchReturn?.refresh());
   }
 
   /// Organizações suspensas que impedem o uso do app (tela "Acesso
@@ -388,6 +392,9 @@ class AppServices extends ChangeNotifier {
   /// Ponto começado e não terminado: anota as etapas do + Registrar e lembra a
   /// pessoa no início. null na demonstração.
   late final UnfinishedController? unfinished;
+
+  /// A volta do almoço que a pessoa esqueceu de bater. null na demonstração.
+  late final LunchReturnController? lunchReturn;
 
   AttemptOwner? _attemptOwner() {
     final u = _user, m = _membership;
@@ -839,6 +846,7 @@ class AppServices extends ChangeNotifier {
     await presence?.reset();
     management?.reset();
     unfinished?.reset();
+    lunchReturn?.reset();
     _attemptsReadFor = null;
     _mode = AppMode.ponto;
     _backend
@@ -873,6 +881,7 @@ class AppServices extends ChangeNotifier {
     management?.dispose();
     presence?.dispose();
     unfinished?.dispose();
+    lunchReturn?.dispose();
     deviceLogin?.dispose();
     _backend.dispose();
     super.dispose();

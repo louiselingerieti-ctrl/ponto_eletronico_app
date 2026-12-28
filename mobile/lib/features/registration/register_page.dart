@@ -8,6 +8,7 @@ import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
 import '../punch/punch_models.dart';
 import '../punch/leave_early.dart';
+import '../punch/lunch_return_widgets.dart';
 import '../punch/punch_roles.dart';
 import '../punch/punch_widgets.dart' show punchRoleIcon;
 import '../records/arrival_card.dart';
@@ -24,7 +25,7 @@ class RegisterPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final r = AppScope.of(context).registration;
     return ListenableBuilder(
-      listenable: r,
+      listenable: Listenable.merge([r, AppScope.of(context).lunchReturn]),
       builder: (context, _) => PageBody(children: _content(context, r)),
     );
   }
@@ -172,6 +173,17 @@ class RegisterPage extends StatelessWidget {
         final now = r.port!.now();
         final name = AppScope.of(context).fullName;
         final next = AppScope.of(context).punch?.nextPunch(r.location!.linkId);
+        final lunch = AppScope.of(context).lunchReturn;
+        // Falta a volta do almoço e esta batida parece ser a saída: pergunta antes.
+        if (AppScope.of(context).punch?.returnBeforeExit(r.location!.linkId) case final open? when lunch != null) {
+          return [
+            const PageIntro('Confirmar registro', 'Localização e foto conferidas.'),
+            const _Steps(current: 3),
+            ReturnBeforeExit(controller: lunch, registration: r, open: open),
+            if (!busy) _CancelLink(onPressed: () => _cancel(context, r)),
+            const Note('O horário da saída é o do servidor, no momento em que você confirmar.'),
+          ];
+        }
         return [
           const PageIntro('Confirmar registro', 'Confira os dados do seu ponto.'),
           const _Steps(current: 3),
@@ -222,7 +234,10 @@ class RegisterPage extends StatelessWidget {
         final rc = r.receipt!;
         final t = rc.recordedAt.toLocal();
         // O tipo é o que o servidor decidiu (no modo real, vem da resposta).
-        final verb = rc.title;
+        // Se a pessoa disse que era a saída e contou a volta, vale o que ela disse.
+        final lunch = AppScope.of(context).lunchReturn;
+        final answer = lunch?.exitAnswer(rc.punchId);
+        final verb = answer == null ? rc.title : PunchRole.end.label;
         return [
           const SizedBox(height: 24),
           Center(child: Icon(Lucide.circleCheck, size: 44, color: rc.received ? context.cdf.success : context.cdf.sub)),
@@ -243,6 +258,7 @@ class RegisterPage extends StatelessWidget {
           rc.received
               ? const StatusBadge('Recebido pelo servidor', tone: BadgeTone.ok, icon: Lucide.check, alignment: Alignment.center)
               : const StatusBadge('Aguardando envio', tone: BadgeTone.pending, icon: Lucide.cloudOff, alignment: Alignment.center),
+          if (answer != null) ExitAnswerNote(controller: lunch!, answer: answer),
           if (rc.arrivalCheck case final a?) ArrivalNotice(key: ValueKey(rc.recordedAt), linkId: a.linkId, date: a.date),
           if (rc.role == PunchRole.lunchOut && rc.nextPlanned != null)
             Padding(

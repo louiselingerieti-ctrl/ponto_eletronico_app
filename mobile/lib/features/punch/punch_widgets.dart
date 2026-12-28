@@ -110,7 +110,7 @@ class _LinkCard extends StatelessWidget {
           ),
         if (link.canPunch && link.noScheduleToday) const Muted(noScheduleBefore, top: 10),
         if (link.canPunch && link.exemptToday) const Muted(exemptBefore, top: 10),
-        if (next != null && link.hasArea && controller.leaveOf(link.employmentLinkId)?.state != LeaveState.done) _NextPunch(role: next.role, planned: next.planned, leaving: next.leaving),
+        if (next != null && link.hasArea && controller.leaveOf(link.employmentLinkId)?.state != LeaveState.done) _NextPunch(role: next.role, planned: next.planned, leaving: next.leaving, fromExit: next.fromExit),
         if (!link.hasArea)
           const Muted('A empresa ainda não cadastrou a área de trabalho. Sem ela não é possível validar o local nem registrar o ponto. Procure o RH.', top: 10),
         if (link.canPunch)
@@ -210,6 +210,7 @@ class _PunchLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cdf;
+    if (punch.gap case final gap?) return _gapLine(c, gap);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -219,6 +220,30 @@ class _PunchLine extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${role?.label ?? punch.kind.label} às ${DatesPt.hm(punch.recordedAt.toLocal())}${punch.fromTerminal ? ' · tablet' : ''}', style: cdfText(15, weight: 650, color: c.ink)),
             Text(punch.mockLocation ? '${punch.locationText} · localização simulada' : punch.locationText, style: cdfText(13, color: c.sub)),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  /// A volta que a pessoa contou (ainda não é uma batida).
+  Widget _gapLine(CdfColors c, PunchGap gap) {
+    final what = role?.label ?? 'Volta do almoço';
+    final at = DatesPt.hm(punch.recordedAt.toLocal());
+    final (icon, title, text) = switch (gap) {
+      PunchGap.awaiting => (Lucide.hourglass, '$what às $at', 'Aguardando o RH'),
+      PunchGap.approved => (Lucide.check, '$what às $at', 'Incluída por correção aprovada'),
+      PunchGap.missing => (Lucide.circleAlert, what, 'Falta dizer a hora'),
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, size: 18, color: gap == PunchGap.approved ? c.success : c.warn),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: cdfText(15, weight: 650, color: c.ink)),
+            Text(text, style: cdfText(13, color: c.sub)),
           ]),
         ),
       ]),
@@ -280,12 +305,15 @@ class _RemindersRow extends StatelessWidget {
 /// e o horário previsto na escala, para a pessoa não confundir o almoço com
 /// o fim do expediente.
 class _NextPunch extends StatelessWidget {
-  const _NextPunch({required this.role, required this.planned, required this.leaving});
+  const _NextPunch({required this.role, required this.planned, required this.leaving, required this.fromExit});
   final PunchRole role;
   final String? planned;
 
   /// [planned] é a hora que a pessoa avisou, e não a da escala.
   final bool leaving;
+
+  /// [planned] conta da saída real para o intervalo, e não da escala.
+  final bool fromExit;
 
   @override
   Widget build(BuildContext context) {
@@ -302,7 +330,15 @@ class _NextPunch extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Próxima batida: ${role.label}', style: cdfText(14, weight: 700, color: c.orangeStrong)),
-              if (planned != null) Text(leaving ? 'Você avisou que sai às $planned' : 'Previsto $planned pela sua escala', style: cdfText(12, color: c.orangeStrong)),
+              if (planned != null)
+                Text(
+                  leaving
+                      ? 'Você avisou que sai às $planned'
+                      : fromExit
+                          ? 'Previsto $planned, contado da sua saída'
+                          : 'Previsto $planned pela sua escala',
+                  style: cdfText(12, color: c.orangeStrong),
+                ),
             ]),
           ),
         ]),

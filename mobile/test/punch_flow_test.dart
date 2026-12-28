@@ -657,7 +657,7 @@ void main() {
       expect(find.text('Saída para o almoço'), findsOneWidget);
       await press(t, 'Registrar ponto');
       expect(find.text(registered('Saída para o almoço', server.now)), findsOneWidget);
-      expect(find.text('Bom almoço! Volta prevista às 13:00.'), findsOneWidget);
+      expect(find.text('Bom almoço! Volta prevista às 13:02.'), findsOneWidget, reason: 'uma hora depois da saída real');
       expect(server.punches.last['kind'], 'exit', reason: 'para o servidor continua sendo uma saída');
     });
 

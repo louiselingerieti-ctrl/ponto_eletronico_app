@@ -119,7 +119,10 @@ class RegistrationDraft {
 @immutable
 class RegistrationReceipt {
   const RegistrationReceipt(
-      {required this.kind, required this.recordedAt, required this.areaName, required this.received, this.serverNote, this.noSchedule = false, this.role, this.nextPlanned, this.leftToday = false, this.stayOut, this.arrivalCheck});
+      {required this.kind, required this.recordedAt, required this.areaName, required this.received, this.serverNote, this.noSchedule = false, this.role, this.nextPlanned, this.leftToday = false, this.stayOut, this.arrivalCheck, this.punchId});
+
+  /// A batida no servidor (null na demonstração).
+  final String? punchId;
 
   /// Vale perguntar ao servidor se a chegada na área a tempo evitou o atraso
   /// desta entrada; null = não se aplica.
@@ -134,7 +137,7 @@ class RegistrationReceipt {
 
   /// O mesmo recibo depois de "Não volto mais hoje".
   RegistrationReceipt left() => RegistrationReceipt(
-      kind: kind, recordedAt: recordedAt, areaName: areaName, received: received, serverNote: serverNote, noSchedule: noSchedule, role: PunchRole.end, leftToday: true);
+      kind: kind, recordedAt: recordedAt, areaName: areaName, received: received, serverNote: serverNote, noSchedule: noSchedule, role: PunchRole.end, leftToday: true, punchId: punchId);
 
   /// O papel da batida no dia (ex.: Saída para o almoço), calculado com a
   /// escala e os pontos de hoje. null (demonstração): vale só [kind].
