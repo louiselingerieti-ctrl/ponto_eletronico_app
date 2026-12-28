@@ -7,6 +7,7 @@ import '../../shared/icons/lucide.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
 import '../punch/punch_models.dart';
+import '../punch/leave_early.dart';
 import '../punch/punch_roles.dart';
 import '../punch/punch_widgets.dart' show punchRoleIcon;
 import 'registration_controller.dart';
@@ -247,6 +248,12 @@ class RegisterPage extends StatelessWidget {
               child: Text('Bom almoço! Volta prevista às ${rc.nextPlanned}.',
                   textAlign: TextAlign.center, style: cdfText(14, weight: 600, color: context.cdf.ink)),
             ),
+          if (rc.leftToday)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text('Nenhum alarme toca mais hoje. Bom descanso!',
+                  textAlign: TextAlign.center, style: cdfText(14, weight: 600, color: context.cdf.ink)),
+            ),
           if (rc.noSchedule)
             Padding(
               padding: const EdgeInsets.only(top: 12),
@@ -255,7 +262,12 @@ class RegisterPage extends StatelessWidget {
                   child: Text(noScheduleAfter, textAlign: TextAlign.center, style: cdfText(13, color: context.cdf.sub, height: 1.5))),
             ),
           if (rc.serverNote != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(rc.serverNote!, textAlign: TextAlign.center, style: cdfText(13, color: context.cdf.sub, height: 1.5))),
-          PrimaryButton('Ver no histórico', top: 24, onPressed: () {
+          if (rc.stayOut != null)
+            SecondaryButton(stayOutLabel, top: 24, onPressed: () async {
+              final messenger = ScaffoldMessenger.maybeOf(context);
+              if (!await r.stayOut()) messenger?.showSnackBar(const SnackBar(content: Text(leaveFailed)));
+            }),
+          PrimaryButton('Ver no histórico', top: rc.stayOut == null ? 24 : 10, onPressed: () {
             r.leave();
             AppShell.of(context).goTab(AppTab.history);
           }),
