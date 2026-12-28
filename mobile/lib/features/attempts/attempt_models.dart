@@ -1,8 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart' show immutable;
 
 /// Ponto começado e não terminado (servidor: módulo punch-attempts, migração
 /// 0064). É só apoio: não é marcação, não conta horas e só vira batida por
-/// pedido de correção aprovado. Sem foto e sem coordenadas.
+/// pedido de correção aprovado ou, se começou dentro da área, quando a própria
+/// pessoa confirma com uma foto no mesmo dia (0070). Sem foto e sem coordenadas.
 
 /// Até onde a pessoa chegou, em ordem. [field] é o nome no servidor.
 enum AttemptStep {
@@ -83,7 +86,7 @@ class AttemptDraft {
 /// Uma tentativa que o servidor diz que ficou pela metade.
 @immutable
 class UnfinishedAttempt {
-  const UnfinishedAttempt({required this.id, required this.employmentLinkId, required this.workDate, required this.stage, required this.problem, required this.openedAt, required this.lastAt});
+  const UnfinishedAttempt({required this.id, required this.employmentLinkId, required this.workDate, required this.stage, required this.problem, required this.openedAt, required this.lastAt, this.confirmableAt});
   final String id;
 
   /// null = parou antes de saber em qual empresa bateria.
@@ -93,6 +96,10 @@ class UnfinishedAttempt {
   final AttemptProblem? problem;
   final DateTime openedAt;
   final DateTime lastAt;
+
+  /// A hora que passa a valer se a pessoa confirmar com uma foto; null = não
+  /// dá para confirmar (ou servidor antigo): só por pedido de correção.
+  final DateTime? confirmableAt;
 
   /// "na confirmação": até onde a pessoa chegou.
   String get stoppedAt => switch (stage) {
@@ -119,7 +126,10 @@ List<List<UnfinishedAttempt>> groupAttempts(Iterable<UnfinishedAttempt> items) {
 }
 
 class AttemptException implements Exception {
-  const AttemptException({required this.retry});
+  const AttemptException({required this.retry, this.code});
+
+  /// O motivo da recusa, como o servidor o chama.
+  final String? code;
 
   /// false = o servidor recusou de vez (ou não tem este recurso): não insistir.
   final bool retry;
@@ -134,4 +144,8 @@ abstract interface class AttemptGateway {
 
   /// "Não era para bater."
   Future<void> dismiss(String tenantId, String id);
+
+  /// Confirma com uma foto o que começou dentro da área: vale na hora.
+  /// Devolve a hora que valeu (a do servidor), se ela vier na resposta.
+  Future<DateTime?> confirm(String tenantId, String id, Uint8List photo);
 }

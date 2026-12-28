@@ -27,8 +27,8 @@ enum DayMark {
   final String spoken;
 }
 
-const _adjusted = {'Incluída por ajuste', 'Desconsiderada por ajuste'};
-const _counts = {'Válida', 'Incluída por ajuste'};
+const _adjusted = {'Incluída por ajuste', 'Confirmada com foto', 'Desconsiderada por ajuste'};
+const _counts = {'Válida', 'Incluída por ajuste', 'Confirmada com foto'};
 
 DayMark dayMark(String date, HistoryDay? day, {required String today}) {
   if (date.compareTo(today) > 0) return DayMark.future;

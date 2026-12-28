@@ -22,13 +22,13 @@ enum RegStep {
   /// 2. Câmera aberta.
   capturing,
 
-  /// 2. Conferir a foto (usar ou tirar outra).
+  /// 2. Conferir a foto (registrar ou tirar outra).
   review,
 
-  /// 3. Resumo antes de gravar (sem escolha de tipo: o servidor decide).
+  /// 2. Foto aceita e ainda não gravada: falta a pergunta da volta do almoço, ou o envio falhou.
   confirm,
 
-  /// 3. Gravando.
+  /// 2. Gravando.
   committing,
 
   /// Ponto gravado.
@@ -200,10 +200,12 @@ class RegistrationController extends ChangeNotifier {
       trail?.mark(AttemptStep.photo);
       _step = RegStep.review;
     } else {
-      // Desistir da câmera não é erro: só volta para tirar a foto.
-      _photoProblem = r.problem == SelfieProblem.cancelled ? null : r.problem;
-      _photoDetail = _photoProblem == null ? null : r.detail;
-      if (_photoProblem case final p?) trail?.problem(_selfieProblem(p));
+      // Voltar da câmera sem foto não é problema dela: a tela só avisa que o
+      // ponto ainda não foi registrado.
+      final cancelled = r.problem == SelfieProblem.cancelled;
+      _photoProblem = r.problem;
+      _photoDetail = cancelled ? null : r.detail;
+      if (r.problem case final p? when !cancelled) trail?.problem(_selfieProblem(p));
       _step = RegStep.photo;
     }
     notifyListeners();
@@ -213,8 +215,16 @@ class RegistrationController extends ChangeNotifier {
   /// voltar, a pessoa toca em "Tentar novamente".
   Future<void> openAppSettings() async => port?.openAppSettings();
 
-  /// 2. "Usar esta foto": vai direto para a confirmação. A pessoa não
-  /// escolhe Entrada ou Saída; o servidor decide quando aceita o ponto.
+  /// 2. "Registrar ponto" na tela da foto (e "Tentar de novo"): a foto já
+  /// registra, sem outra tela para confirmar.
+  Future<void> register() async {
+    usePhoto();
+    await confirm();
+  }
+
+  /// 2. Aceita a foto sem gravar ainda: só quando falta perguntar algo antes
+  /// (a volta do almoço que não foi batida). A pessoa não escolhe Entrada ou
+  /// Saída; o servidor decide quando aceita o ponto.
   void usePhoto() {
     if (_step != RegStep.review || _photo == null || _expired()) return;
     _commitError = null;
@@ -223,7 +233,7 @@ class RegistrationController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 3. Grava o ponto. Toque duplo não gera dois pontos.
+  /// Grava o ponto. Toque duplo não gera dois pontos.
   Future<void> confirm() async {
     final p = port;
     final l = _location;

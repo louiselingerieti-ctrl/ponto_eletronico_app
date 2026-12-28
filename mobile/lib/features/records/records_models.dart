@@ -72,7 +72,10 @@ class OwnPunch {
 
 @immutable
 class IncludedEffect {
-  const IncludedEffect({this.itemId, required this.adjustmentId, required this.workDate, required this.at, required this.reason, required this.decidedByName});
+  const IncludedEffect({this.itemId, required this.adjustmentId, required this.workDate, required this.at, required this.reason, required this.decidedByName, this.selfConfirmed = false});
+
+  /// A própria pessoa confirmou com foto um ponto começado dentro da área.
+  final bool selfConfirmed;
 
   /// Id do item incluído: outro ajuste pode desconsiderá-lo (correção de uma correção).
   final String? itemId;
@@ -173,6 +176,7 @@ class Adjustment {
     required this.createdByEmployee,
     required this.canCancel,
     this.appliedDirectly = false,
+    this.selfConfirmed = false,
     this.requestedEntry,
     this.requestedExit,
     this.decisionNote,
@@ -191,6 +195,9 @@ class Adjustment {
   final String createdByName;
   final bool createdByEmployee;
   final bool appliedDirectly;
+
+  /// Confirmada com foto pela própria pessoa: vale sem decisão do RH.
+  final bool selfConfirmed;
   final bool canCancel;
 
   /// Pedidos antigos: horários pedidos HH:MM.
@@ -212,6 +219,7 @@ class Adjustment {
   /// Situação para exibir: a correção do RH, o ajuste direto e a recusa corrigida aparecem como tal.
   String get statusLabel {
     if (correctsAdjustmentId != null) return 'Correção do RH';
+    if (selfConfirmed) return 'Confirmada com foto';
     if (appliedDirectly) return 'Ajuste direto';
     if (rejectedAndCorrected) return 'Recusada e corrigida';
     return status.label;

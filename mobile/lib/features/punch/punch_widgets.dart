@@ -226,19 +226,20 @@ class _PunchLine extends StatelessWidget {
     );
   }
 
-  /// A volta que a pessoa contou (ainda não é uma batida).
+  /// A volta que a pessoa contou ou a hora que ela confirmou com foto.
   Widget _gapLine(CdfColors c, PunchGap gap) {
-    final what = role?.label ?? 'Volta do almoço';
+    final what = role?.label ?? (gap == PunchGap.selfConfirmed ? punch.kind.label : 'Volta do almoço');
     final at = DatesPt.hm(punch.recordedAt.toLocal());
     final (icon, title, text) = switch (gap) {
       PunchGap.awaiting => (Lucide.hourglass, '$what às $at', 'Aguardando o RH'),
       PunchGap.approved => (Lucide.check, '$what às $at', 'Incluída por correção aprovada'),
+      PunchGap.selfConfirmed => (Lucide.check, '$what às $at', 'Confirmada por você, com foto'),
       PunchGap.missing => (Lucide.circleAlert, what, 'Falta dizer a hora'),
     };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icon, size: 18, color: gap == PunchGap.approved ? c.success : c.warn),
+        Icon(icon, size: 18, color: gap == PunchGap.approved || gap == PunchGap.selfConfirmed ? c.success : c.warn),
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

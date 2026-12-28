@@ -212,7 +212,7 @@ class _AdjustmentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.cdf;
-    final decided = a.decidedByName != null && a.decidedAt != null && a.status != AdjustmentStatus.pending;
+    final decided = a.decidedByName != null && a.decidedAt != null && a.status != AdjustmentStatus.pending && !a.selfConfirmed;
     final tone = a.status == AdjustmentStatus.approved ? BadgeTone.ok : BadgeTone.pending;
     return Surface(
       margin: const EdgeInsets.only(top: 14),
@@ -226,7 +226,7 @@ class _AdjustmentCard extends StatelessWidget {
         const SizedBox(height: 6),
         Text(a.reason, style: cdfText(14, color: c.sub, height: 1.4)),
         const SizedBox(height: 6),
-        Text('Enviada em ${dateTimeSp(a.createdAt)}${a.createdByEmployee ? '' : ' por ${a.createdByName}'}', style: cdfText(12, color: c.sub)),
+        Text('${a.selfConfirmed ? 'Confirmada' : 'Enviada'} em ${dateTimeSp(a.createdAt)}${a.createdByEmployee ? '' : ' por ${a.createdByName}'}', style: cdfText(12, color: c.sub)),
         if (decided) Text('${a.status.label} por ${a.decidedByName} em ${dateTimeSp(a.decidedAt!)}', style: cdfText(12, color: c.sub)),
         if (a.decisionNote != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(a.decisionNote!, style: cdfText(14, color: c.ink, height: 1.4))),
         if (a.rejectedAndCorrected)

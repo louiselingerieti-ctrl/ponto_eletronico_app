@@ -124,6 +124,37 @@ void main() {
       expect(port.drafts.map((d) => d.attemptId).toSet(), {'tentativa-1'});
     });
 
+    test('"Registrar ponto" na foto já grava, sem outra tela; toque duplo grava uma vez', () async {
+      unawaited(r.begin());
+      port.location!.complete(LocationCheck.ok(okAt(port.clock)));
+      await pumpEventQueue();
+      unawaited(r.takePhoto());
+      port.photo!.complete(PhotoResult.ok(shot(port.clock)));
+      await pumpEventQueue();
+      expect(r.step, RegStep.review);
+      unawaited(r.register());
+      unawaited(r.register());
+      expect(r.step, RegStep.committing);
+      expect(port.drafts, hasLength(1));
+      port.commitCall!.complete(const CommitOutcome.failed('sem rede', CommitRecovery.retry));
+      await pumpEventQueue();
+      unawaited(r.register());
+      expect(port.drafts.map((d) => d.attemptId).toSet(), {'tentativa-1'}, reason: 'tentar de novo é o mesmo ponto');
+    });
+
+    test('foto vencida: "Registrar ponto" volta à localização e não grava', () async {
+      unawaited(r.begin());
+      port.location!.complete(LocationCheck.ok(okAt(port.clock)));
+      await pumpEventQueue();
+      unawaited(r.takePhoto());
+      port.photo!.complete(PhotoResult.ok(shot(port.clock)));
+      await pumpEventQueue();
+      port.clock = port.clock.add(const Duration(minutes: 5, seconds: 1));
+      await r.register();
+      expect(r.locationFailure, LocationFailure.expired);
+      expect(port.drafts, isEmpty);
+    });
+
     test('sair durante a gravação não descarta o resultado; sair da conta descarta', () async {
       await toConfirm();
       unawaited(r.confirm());
@@ -169,8 +200,7 @@ void main() {
       expect(find.text('Tirar foto (simulação)'), findsOneWidget);
       await tapText(t, 'Tirar foto (simulação)');
       expect(find.text('Foto capturada · ilustração'), findsOneWidget);
-      await tapText(t, 'Usar esta foto');
-      expect(find.text('Qual registro deseja fazer?'), findsNothing);
+      expect(find.text('Usar esta foto'), findsNothing);
       await tapText(t, 'Registrar ponto (simulação)');
       expect(find.text('Entrada salva no aparelho'), findsOneWidget);
       expect(find.text('Aguardando envio'), findsOneWidget);
@@ -185,7 +215,6 @@ void main() {
       for (var i = 0; i < 2; i++) {
         await tapNav(t, 'Registrar');
         await tapText(t, 'Tirar foto (simulação)');
-        await tapText(t, 'Usar esta foto');
         await tapText(t, 'Registrar ponto (simulação)');
         if (i == 0) await tapText(t, 'Voltar ao início');
       }
@@ -224,8 +253,6 @@ void main() {
         await capture(t, 'v2-12-foto-$sfx');
         await tapText(t, 'Tirar foto (simulação)');
         await capture(t, 'v2-13-conferir-$sfx');
-        await tapText(t, 'Usar esta foto');
-        await capture(t, 'v2-15-confirmar-$sfx');
         await tapText(t, 'Registrar ponto (simulação)');
         await capture(t, 'v2-16-salva-$sfx');
         await tapText(t, 'Ver no histórico');

@@ -1,5 +1,6 @@
 import 'package:casa_futuro_colaborador/features/punch/punch_models.dart';
 import 'package:casa_futuro_colaborador/features/punch/punch_roles.dart';
+import 'package:casa_futuro_colaborador/features/records/history_calendar.dart';
 import 'package:casa_futuro_colaborador/features/records/history_model.dart';
 import 'package:casa_futuro_colaborador/features/records/records_models.dart';
 import 'package:casa_futuro_colaborador/features/streak/streak_models.dart';
@@ -56,6 +57,17 @@ void main() {
     expect(ten[1].note, 'Aprovada por Pessoa RH: Esqueci.');
     expect(ten[2].situation, 'Desconsiderada por ajuste');
     expect(ten[2].note, 'Desconsiderada por Pessoa RH: Repetida.');
+  });
+
+  test('confirmada com foto pela própria pessoa: conta no dia e não diz que alguém aprovou', () {
+    final effects = AttendanceEffects(included: [
+      IncludedEffect(adjustmentId: 'x', workDate: '2026-11-10', at: DateTime.utc(2026, 11, 10, 15), reason: 'Começou a bater às 12:00 dentro da área e confirmou com foto.', decidedByName: 'Ana', selfConfirmed: true)
+    ]);
+    final day = buildHistory([p('a', DateTime.utc(2026, 11, 10, 11))], effects).single;
+    final e = day.entries.first;
+    expect((e.situation, e.ok, e.note), ('Confirmada com foto', true, 'Começou a bater às 12:00 dentro da área e confirmou com foto.'));
+    expect(dayMark('2026-11-10', day, today: '2026-11-11'), DayMark.corrected);
+    expect(daySummary(day), '2 batidas · 4h00');
   });
 
   test('correção de uma correção: a batida incluída e depois desconsiderada continua, mas não vale', () {

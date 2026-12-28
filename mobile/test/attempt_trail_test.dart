@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:casa_futuro_colaborador/app/local_preferences.dart';
 import 'package:casa_futuro_colaborador/features/attempts/attempt_models.dart';
@@ -22,6 +23,20 @@ class FakeAttemptGateway implements AttemptGateway {
 
   @override
   Future<List<UnfinishedAttempt>> own(String tenantId) async => failure == null ? unfinished : throw failure!;
+
+  final confirmed = <({String id, Uint8List photo})>[];
+
+  /// O que o servidor faz ao aceitar (ex.: a jornada passa a trazer a batida).
+  void Function(String id)? onConfirm;
+
+  @override
+  Future<DateTime?> confirm(String tenantId, String id, Uint8List photo) async {
+    if (failure case final f?) throw f;
+    confirmed.add((id: id, photo: photo));
+    final at = unfinished.firstWhere((a) => a.id == id).confirmableAt;
+    onConfirm?.call(id);
+    return at;
+  }
 
   @override
   Future<void> dismiss(String tenantId, String id) async {

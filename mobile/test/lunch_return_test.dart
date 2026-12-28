@@ -98,7 +98,8 @@ void main() {
   Future<void> toConfirm(WidgetTester t) async {
     await tapNav(t, 'Registrar');
     await tapText(t, 'Tirar foto');
-    await tapText(t, 'Usar esta foto');
+    // Só falta mais uma tela quando a volta do almoço não foi batida.
+    if (find.text('Continuar').evaluate().isNotEmpty) await tapText(t, 'Continuar');
   }
 
   group('alarme da volta pela saída real', () {
@@ -204,9 +205,8 @@ void main() {
       final app = await open(t, '13:20', ['08:00', '12:02']);
       await tapText(t, 'Bater a volta agora');
       await tapText(t, 'Tirar foto');
-      await tapText(t, 'Usar esta foto');
       expect(question, findsNothing);
-      expect(find.text('Volta do almoço'), findsOneWidget);
+      expect(find.textContaining('Volta do almoço, '), findsOneWidget);
       await tapText(t, 'Registrar ponto');
       expect(find.text('Volta do almoço registrada às ${_local('13:20')}'), findsOneWidget);
       expect(app.records.created, isEmpty);
@@ -385,7 +385,7 @@ void main() {
       await open(t, '17:01', ['08:00', '12:02', '13:00']);
       await toConfirm(t);
       expect(question, findsNothing);
-      expect(find.text('Saída do expediente'), findsOneWidget);
+      expect(find.textContaining('Saída do expediente, '), findsOneWidget);
     });
   });
 

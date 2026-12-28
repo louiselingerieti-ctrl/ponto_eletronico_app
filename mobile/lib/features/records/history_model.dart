@@ -185,11 +185,11 @@ List<HistoryDay> buildHistory(List<OwnPunch> punches, AttendanceEffects effects,
     final d = i.itemId == null ? null : disregarded[i.itemId];
     byDay.putIfAbsent(i.workDate, () => []).add(HistoryEntry(
           at: i.at,
-          title: 'Batida incluída',
-          origin: 'Incluída por ajuste',
-          situation: d != null ? 'Desconsiderada por ajuste' : 'Incluída por ajuste',
+          title: i.selfConfirmed ? 'Batida confirmada' : 'Batida incluída',
+          origin: i.selfConfirmed ? 'Confirmada com foto' : 'Incluída por ajuste',
+          situation: d != null ? 'Desconsiderada por ajuste' : (i.selfConfirmed ? 'Confirmada com foto' : 'Incluída por ajuste'),
           ok: d == null,
-          note: d != null ? 'Desconsiderada por ${d.decidedByName}: ${d.reason}' : 'Aprovada por ${i.decidedByName}: ${i.reason}',
+          note: d != null ? 'Desconsiderada por ${d.decidedByName}: ${d.reason}' : (i.selfConfirmed ? i.reason : 'Aprovada por ${i.decidedByName}: ${i.reason}'),
         ));
   }
   // Dia de trabalho sem nenhuma batida: só aparece pelo que o servidor apurou,
@@ -241,7 +241,7 @@ DayGap? _gapOf(String date, List<HistoryEntry> entries, ({Map<String, DayGap> ga
   if (today == null || date.compareTo(today) >= 0 || g.excused.contains(date)) return null;
   if (server != null && server.covers(date)) return g.gaps[date];
   // Fora do que o servidor apurou: só a batida que ficou sem par.
-  final valid = entries.where((e) => e.situation == 'Válida' || e.situation == 'Incluída por ajuste').length;
+  final valid = entries.where((e) => const {'Válida', 'Incluída por ajuste', 'Confirmada com foto'}.contains(e.situation)).length;
   return valid.isOdd ? DayGap.unpaired : null;
 }
 
