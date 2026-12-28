@@ -76,16 +76,22 @@ class _LunchReturnCardState extends State<LunchReturnCard> with WidgetsBindingOb
     );
   }
 
-  Widget _open(BuildContext context, OpenReturn r, String? company) => _HotCard(
-        key: const ValueKey('lunch-return'),
-        title: r.lunch ? 'Você já voltou do almoço?' : 'Você já voltou do intervalo?',
-        text: 'Saiu às ${stayClock(r.leftAt)}. A volta era às ${stayClock(r.backAt)}.${company == null ? '' : ' $company.'}',
-        children: [
+  Widget _open(BuildContext context, OpenReturn r, String? company) {
+    final now = r.canPunchNow(widget.controller.punch.civilNow());
+    return _HotCard(
+      key: const ValueKey('lunch-return'),
+      title: r.lunch ? 'Você já voltou do almoço?' : 'Você já voltou do intervalo?',
+      text: 'Saiu às ${stayClock(r.leftAt)}. A volta era às ${stayClock(r.backAt)}.${now ? '' : ' Se já voltou, diga a hora: o RH é avisado e confere.'}${company == null ? '' : ' $company.'}',
+      children: [
+        if (now) ...[
           PrimaryButton('Bater a volta agora', onPressed: () => AppShell.of(context).goTab(AppTab.register)),
           SecondaryButton('Já voltei e esqueci de bater', top: 10, onPressed: () => _ask(context, r)),
-          TextAction(r.lunch ? 'Ainda estou no almoço' : 'Ainda estou no intervalo', onPressed: () => unawaited(widget.controller.stillOut(r))),
-        ],
-      );
+        ] else
+          PrimaryButton('Já voltei e esqueci de bater', onPressed: () => _ask(context, r)),
+        TextAction(r.lunch ? 'Ainda estou no almoço' : 'Ainda estou no intervalo', onPressed: () => unawaited(widget.controller.stillOut(r))),
+      ],
+    );
+  }
 
   Widget _late(BuildContext context, LateReturn l, {required bool today, String? company}) {
     final r = l.open;
@@ -368,6 +374,56 @@ class _ReturnBeforeExitState extends State<ReturnBeforeExit> {
         ),
         SecondaryButton('Bater a saída sem responder', top: 10, onPressed: busy ? null : () => unawaited(lunch.punchExit(r, open))),
         TextAction('Não é a saída: estou voltando agora', onPressed: busy ? null : () => unawaited(lunch.punchReturn(r, open))),
+      ]),
+    );
+  }
+}
+
+/// Na confirmação do ponto, no meio da tarde, quando a volta do almoço falta há
+/// mais de 30 minutos. Quem já tinha voltado diz a hora e NADA é batido agora;
+/// quem está voltando bate normalmente.
+class ReturnOverdue extends StatefulWidget {
+  const ReturnOverdue({super.key, required this.controller, required this.registration, required this.open, required this.onSent});
+  final LunchReturnController controller;
+  final RegistrationController registration;
+  final OpenReturn open;
+
+  /// O pedido foi enviado: sai do registro sem bater o ponto.
+  final VoidCallback onSent;
+
+  @override
+  State<ReturnOverdue> createState() => _ReturnOverdueState();
+}
+
+class _ReturnOverdueState extends State<ReturnOverdue> {
+  bool _sending = false;
+  String? _problem;
+
+  Future<void> _send(String time, String reason) async {
+    setState(() {
+      _sending = true;
+      _problem = null;
+    });
+    final problem = await widget.controller.send(widget.open, time, reason);
+    if (!mounted) return;
+    if (problem == null) return widget.onSent();
+    setState(() {
+      _sending = false;
+      _problem = problem;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.registration, open = widget.open, punch = widget.controller.punch;
+    final busy = _sending || r.step == RegStep.committing;
+    return Surface(
+      key: const ValueKey('return-overdue'),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        H2('Você já tinha voltado do ${open.what}?', size: 22),
+        BodyText('A volta era às ${stayClock(open.backAt)} e agora são ${stayClock(punch.civilNow())}. Se já tinha voltado, diga a hora: ela vai para o RH aprovar e nada é registrado no horário de agora.', top: 4),
+        ReturnTimeForm(punch: punch, open: open, busy: busy, problem: _problem ?? r.commitError, submit: _sending ? 'Enviando…' : 'Enviar a hora para o RH', onSubmit: _send),
+        SecondaryButton(r.step == RegStep.committing ? 'Registrando…' : 'Estou voltando agora', top: 10, onPressed: busy ? null : () => unawaited(widget.controller.punchReturn(r, open))),
       ]),
     );
   }

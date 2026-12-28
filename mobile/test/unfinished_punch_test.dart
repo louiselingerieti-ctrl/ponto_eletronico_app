@@ -87,9 +87,17 @@ void main() {
 
     testWidgets('"Bater o ponto agora" começa pelo registro normal', (t) async {
       final g = FakeAttemptGateway()..unfinished = [attempt('a')];
-      await pumpRealApp(t, attempts: g);
+      await pumpRealApp(t, attempts: g, setup: (_, p, _) => p.now = DateTime.parse('2026-11-11T10:32:00Z'));
       await tapText(t, 'Bater o ponto agora');
       expect(find.text('Agora, tire sua foto'), findsOneWidget);
+    });
+
+    testWidgets('30 minutos depois da última tentativa deixa de oferecer bater agora', (t) async {
+      final g = FakeAttemptGateway()..unfinished = [attempt('a')];
+      await pumpRealApp(t, attempts: g, setup: (_, p, _) => p.now = DateTime.parse('2026-11-11T10:33:00Z'));
+      expect(card, findsOneWidget);
+      expect(find.text('Bater o ponto agora'), findsNothing);
+      expect(find.text('Pedir correção para 07:02'), findsOneWidget);
     });
   });
 
