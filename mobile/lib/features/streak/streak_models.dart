@@ -141,6 +141,16 @@ class ScoreParts {
   final double onTime, presence, complete;
 }
 
+/// Dia em que a entrada passou da tolerância mas não é atraso nem débito: a
+/// localização foi identificada na área a tempo.
+class Arrival {
+  const Arrival({required this.date, required this.locatedAt});
+  final String date;
+
+  /// Hora do servidor, em UTC. Não é batida.
+  final DateTime locatedAt;
+}
+
 class MonthScore {
   const MonthScore({
     required this.from,
@@ -159,6 +169,7 @@ class MonthScore {
     this.rule = const ScoreRule(),
     this.manualLoss = 0,
     this.deductions = const [],
+    this.arrivals = const [],
   });
   final String from, to;
 
@@ -180,6 +191,9 @@ class MonthScore {
   /// Pontos tirados pelas perdas do RH, já com o limite do mês.
   final double manualLoss;
   final List<PointDeduction> deductions;
+
+  /// Até hoje. Servidor antigo não manda: nenhum.
+  final List<Arrival> arrivals;
 }
 
 class AttendanceScore {

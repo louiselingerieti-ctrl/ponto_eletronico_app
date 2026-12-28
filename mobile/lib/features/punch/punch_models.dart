@@ -159,6 +159,7 @@ class PunchRecord {
     this.faceDeadline,
     this.fromTerminal = false,
     this.byCode = false,
+    this.locatedAt,
   });
 
   final String id;
@@ -181,6 +182,10 @@ class PunchRecord {
 
   /// No terminal, identificado pelo código + foto (e não pelo rosto).
   final bool byCode;
+
+  /// Quando a localização foi validada na área (UTC); null = não há, ou
+  /// servidor antigo. Não é batida.
+  final DateTime? locatedAt;
 
   bool get confirmed => status == PunchStatus.confirmed;
 
@@ -369,8 +374,10 @@ abstract interface class PunchGateway {
 
   /// Etapa 1. [clientEventId] torna o envio repetível sem duplicar o ponto.
   /// O pedido não leva tipo: Entrada/Saída vem decidido na resposta.
+  /// [locationAge] = há quanto tempo a localização foi validada: o tempo da
+  /// foto e da confirmação não conta como atraso (o servidor decide).
   Future<PunchRecord> register(String tenantId,
-      {required String employmentLinkId, required String clientEventId, required DeviceLocation? location});
+      {required String employmentLinkId, required String clientEventId, required DeviceLocation? location, Duration? locationAge});
 
   /// Etapa 2: a selfie (JPEG) confirma o ponto.
   Future<PunchRecord> confirm(String tenantId, String punchId, Uint8List selfie);

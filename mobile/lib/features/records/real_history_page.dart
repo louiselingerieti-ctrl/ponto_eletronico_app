@@ -9,6 +9,8 @@ import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
 import '../punch/punch_models.dart';
 import '../punch/punch_widgets.dart' show punchRoleIcon;
+import '../streak/streak_models.dart' show Arrival;
+import 'arrival_card.dart';
 import 'history_calendar.dart';
 import 'history_model.dart';
 import 'hour_bank_model.dart';
@@ -132,6 +134,9 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
   }
 
   ServerGaps? _server;
+
+  /// Dias em que a chegada na área a tempo evitou o atraso, por dia.
+  Map<String, Arrival> _arrivals = const {};
   Set<String> _requested = const {};
   int _sentSeen = -1;
 
@@ -145,7 +150,10 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
     try {
       final score = await _s.callRecords((g, t) => g.myAttendanceScore(t, linkId));
       if (!mounted || gen != _gen) return;
-      setState(() => _server = score == null ? null : ServerGaps(from: score.month.from, to: score.month.to, occurrences: score.month.occurrences));
+      setState(() {
+        _server = score == null ? null : ServerGaps(from: score.month.from, to: score.month.to, occurrences: score.month.occurrences);
+        _arrivals = {for (final a in score?.month.arrivals ?? const <Arrival>[]) a.date: a};
+      });
     } on Object {
       // Servidor sem a rota ou falha: fica sem o que o servidor apurou.
     }
@@ -328,6 +336,8 @@ class _RealHistoryPageState extends State<RealHistoryPage> {
     final off = _mBankOffs[sel];
     final noPunch = day == null || day.entries.isEmpty;
     if (off != null) out.add(_BankOffCard(off: off, worked: !noPunch));
+    final arrival = _arrivals[sel];
+    if (arrival != null && !noPunch) out.add(ArrivalCard(arrival: arrival));
     if (noPunch) {
       if (gap == null && !(off?.full ?? false)) out.add(const Note('Nenhuma batida neste dia.'));
     } else {

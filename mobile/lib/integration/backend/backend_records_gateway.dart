@@ -476,6 +476,11 @@ class BackendRecordsGateway implements RecordsGateway {
           for (final raw in _list(month['deductions'] ?? const <Object?>[]))
             if (_map(raw) case final d) PointDeduction(date: _str(d, 'date'), name: _str(d, 'name'), points: _num(d, 'points'), note: _str(d, 'note')),
         ],
+        arrivals: [
+          for (final raw in _list(month['arrivals'] ?? const <Object?>[]))
+            if (_map(raw) case final a)
+              if (DateTime.tryParse('${a['locatedAt']}') case final at?) Arrival(date: _str(a, 'date'), locatedAt: at.toUtc()),
+        ],
       ),
     );
   }
