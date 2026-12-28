@@ -7,6 +7,7 @@ import '../../app/shell.dart';
 import '../../shared/icons/lucide.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
+import '../punch/lunch_return.dart' show civilOf, punchNowWindow;
 import '../records/history_model.dart' show clockSp, shortDay;
 import 'unfinished_controller.dart';
 
@@ -19,7 +20,7 @@ class UnfinishedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: controller,
+        listenable: Listenable.merge([controller, AppScope.of(context).punch]),
         builder: (context, _) {
           final s = AppScope.of(context);
           final link = s.link;
@@ -29,6 +30,9 @@ class UnfinishedCard extends StatelessWidget {
           final first = group.first, last = group.last;
           final time = clockSp(first.openedAt);
           final today = first.workDate == s.punch?.attendance?.today;
+          // Passados 30 minutos, bater agora registraria outro horário.
+          final now = s.punch?.civilNow();
+          final canPunchNow = today && link.canPunch && now != null && !now.isAfter(civilOf(last.lastAt).add(punchNowWindow));
           final why = last.problem == null ? '' : '${last.problem!.text}. ';
           return Padding(
             padding: const EdgeInsets.only(bottom: 20),
@@ -66,7 +70,7 @@ class UnfinishedCard extends StatelessWidget {
                       child: StatusBadge('Não foi possível guardar a sua resposta. Tente de novo.', tone: BadgeTone.pending, icon: Lucide.circleAlert),
                     ),
                   PrimaryButton('Pedir correção para $time', onPressed: () => AppShell.of(context).openNewRequest(workDate: first.workDate, time: time)),
-                  if (today && link.canPunch) SecondaryButton('Bater o ponto agora', top: 10, onPressed: () => AppShell.of(context).goTab(AppTab.register)),
+                  if (canPunchNow) SecondaryButton('Bater o ponto agora', top: 10, onPressed: () => AppShell.of(context).goTab(AppTab.register)),
                   TextAction('Não era para bater', onPressed: controller.busy ? null : () => unawaited(controller.dismiss(group))),
                 ]),
               ),

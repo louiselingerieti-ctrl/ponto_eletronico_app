@@ -184,6 +184,24 @@ class RegisterPage extends StatelessWidget {
             const Note('O horário da saída é o do servidor, no momento em que você confirmar.'),
           ];
         }
+        // A volta falta há mais de 30 minutos: o horário de agora pode não ser o dela.
+        if (AppScope.of(context).punch?.returnOverdue(r.location!.linkId) case final open? when lunch != null) {
+          return [
+            const PageIntro('Confirmar registro', 'Localização e foto conferidas.'),
+            const _Steps(current: 3),
+            ReturnOverdue(
+              controller: lunch,
+              registration: r,
+              open: open,
+              onSent: () {
+                final messenger = ScaffoldMessenger.maybeOf(context);
+                _cancel(context, r);
+                messenger?.showSnackBar(SnackBar(content: Text('Pedido enviado. A volta do ${open.what} aguarda o RH.')));
+              },
+            ),
+            if (!busy) _CancelLink(onPressed: () => _cancel(context, r)),
+          ];
+        }
         return [
           const PageIntro('Confirmar registro', 'Confira os dados do seu ponto.'),
           const _Steps(current: 3),

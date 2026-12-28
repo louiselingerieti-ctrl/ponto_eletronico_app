@@ -15,6 +15,10 @@ import 'punch_roles.dart';
 /// Quanto depois da volta prevista o início pergunta.
 const returnAskAfter = Duration(minutes: 10);
 
+/// Até quanto depois da hora esquecida ainda se oferece bater agora. Passado
+/// isso, o horário atual já não é o da batida: vale dizer a hora ao RH.
+const punchNowWindow = Duration(minutes: 30);
+
 /// "Ainda estou no almoço": quanto tempo o aviso fica quieto.
 const returnSnooze = Duration(minutes: 15);
 
@@ -157,6 +161,9 @@ class OpenReturn {
 
   String get what => lunch ? 'almoço' : 'intervalo';
   String get reason => lunch ? returnReason : breakReturnReason;
+
+  /// Bater agora ainda registra uma hora próxima da volta prevista.
+  bool canPunchNow(DateTime now) => !now.isAfter(backAt.add(punchNowWindow));
 
   /// A partir daqui, bater o ponto é mais provável de ser a saída: a última
   /// hora do expediente, ou a metade final quando sobra pouco dele. Só decide

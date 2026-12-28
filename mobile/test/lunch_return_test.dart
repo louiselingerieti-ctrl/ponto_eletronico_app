@@ -65,6 +65,7 @@ final card = find.byKey(const ValueKey('lunch-return'));
 final late = find.byKey(const ValueKey('late-return'));
 final past = find.byKey(const ValueKey('past-return'));
 final question = find.byKey(const ValueKey('return-before-exit'));
+final overdue = find.byKey(const ValueKey('return-overdue'));
 
 void main() {
   setUpAll(loadAppFonts);
@@ -212,6 +213,17 @@ void main() {
       expect(app.records.created, isEmpty);
     });
 
+    testWidgets('30 minutos depois da volta prevista deixa de oferecer bater agora', (t) async {
+      await open(t, '13:32', ['08:00', '12:02']);
+      expect(find.text('Bater a volta agora'), findsOneWidget);
+      await open(t, '13:33', ['08:00', '12:02']);
+      expect(card, findsOneWidget);
+      expect(find.text('Bater a volta agora'), findsNothing);
+      expect(find.text('Já voltei e esqueci de bater'), findsOneWidget);
+      expect(find.textContaining('o RH é avisado e confere'), findsOneWidget);
+      await capture(t, 'v2-66-volta-passou-30-claro');
+    });
+
     testWidgets('"Já voltei e esqueci": hora vazia, valida, envia ao RH e o dia mostra "aguardando"', (t) async {
       final app = await open(t, '13:20', ['08:00', '12:02'], dark: true);
       await tapText(t, 'Já voltei e esqueci de bater');
@@ -297,6 +309,38 @@ void main() {
       await open(t, '13:20', ['08:00', '12:02'], attempts: FakeAttemptGateway()..unfinished = [now]);
       expect(find.byKey(const ValueKey('unfinished-punch')), findsOneWidget);
       expect(card, findsNothing);
+    });
+  });
+
+  group('no registro, volta esquecida há mais de 30 minutos', () {
+    testWidgets('a hora vai ao RH e nada é batido no horário de agora', (t) async {
+      final app = await open(t, '15:12', ['08:00', '12:02'], records: (r) => r.createError = (500, 'internal_error'));
+      await toConfirm(t);
+      expect(question, findsNothing);
+      expect(overdue, findsOneWidget);
+      expect(find.text('Registrar ponto'), findsNothing);
+      await capture(t, 'v2-67-volta-esquecida-registro-claro');
+      await pickTime(t, '13:04');
+      await tapText(t, 'Enviar a hora para o RH');
+      expect(overdue, findsOneWidget, reason: 'falhou: continua na pergunta');
+      app.records.createError = null;
+      await tapText(t, 'Enviar a hora para o RH');
+      expect((app.records.created.single['items'] as List).single, {'kind': 'include', 'time': '13:04', 'nextDay': false});
+      expect(app.punch.punches, hasLength(2), reason: 'nenhuma batida no horário atual');
+      expect(find.text('Aguardando o RH'), findsOneWidget);
+      expect(find.text('Próxima batida: Saída do expediente'), findsOneWidget);
+    });
+
+    testWidgets('volta atrasada de verdade: "Estou voltando agora" bate; até 30 minutos não pergunta', (t) async {
+      await open(t, '13:32', ['08:00', '12:02']);
+      await toConfirm(t);
+      expect(overdue, findsNothing);
+      final app = await open(t, '13:33', ['08:00', '12:02']);
+      await toConfirm(t);
+      await tapText(t, 'Estou voltando agora');
+      expect(find.text('Volta do almoço registrada às ${_local('13:33')}'), findsOneWidget);
+      expect(app.punch.punches, hasLength(3));
+      expect(app.records.created, isEmpty);
     });
   });
 
