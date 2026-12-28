@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
@@ -176,6 +178,26 @@ class RegisterPage extends StatelessWidget {
             const Note('O horário da saída é o do servidor, no momento em que você confirmar.'),
           ];
         }
+        // A volta falta há mais de 30 minutos: o horário de agora pode não ser o dela.
+        final overdue = lunch == null ? null : AppScope.of(context).punch?.returnOverdue(linkId);
+        if (overdue != null && r.step != RegStep.review) {
+          return [
+            const PageIntro('Antes de registrar', 'Localização e foto conferidas.'),
+            const _Steps(current: 2),
+            ReturnOverdue(
+              controller: lunch!,
+              registration: r,
+              open: overdue,
+              onSent: () {
+                final messenger = ScaffoldMessenger.maybeOf(context);
+                _cancel(context, r);
+                messenger?.showSnackBar(SnackBar(content: Text('Pedido enviado. A volta do ${overdue.what} aguarda o RH.')));
+              },
+            ),
+            if (!busy) _CancelLink(onPressed: () => _cancel(context, r)),
+          ];
+        }
+        final asking = open != null || overdue != null;
         final retry = r.commitError != null && r.recovery == CommitRecovery.retry;
         return [
           const PageIntro('Confira sua foto', 'Seu ponto ainda não foi registrado.'),
@@ -189,8 +211,8 @@ class RegisterPage extends StatelessWidget {
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Você vai registrar', style: cdfText(13, color: context.cdf.sub)),
-                    H2('${next?.role.label ?? 'Ponto'}, ${DatesPt.hm(now)}', size: 20),
+                    if (overdue == null) Text('Você vai registrar', style: cdfText(13, color: context.cdf.sub)),
+                    if (overdue == null) H2('${next?.role.label ?? 'Ponto'}, ${DatesPt.hm(now)}', size: 20),
                     Muted(r.location!.areaName, top: 3),
                   ]),
                 ),
@@ -201,12 +223,12 @@ class RegisterPage extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 12),
                   child: Semantics(liveRegion: true, child: StatusBadge(r.commitError!, tone: BadgeTone.pending, icon: Lucide.circleAlert)),
                 ),
-              if (open != null)
+              if (asking)
                 PrimaryButton('Continuar', onPressed: r.usePhoto)
               else
                 PrimaryButton(
                   busy ? 'Registrando…' : '${retry ? 'Tentar de novo: registrar ponto' : 'Registrar ponto'}${sim ? ' (simulação)' : ''}',
-                  onPressed: busy ? null : r.register,
+                  onPressed: busy ? null : () => _register(context, r),
                 ),
               // Depois de um envio que falhou, a foto é a mesma: o ponto pode já existir no servidor.
               if (r.step == RegStep.review) SecondaryButton('Tirar outra foto', top: 10, onPressed: r.takePhoto),
@@ -291,6 +313,16 @@ class RegisterPage extends StatelessWidget {
               : 'Gravação e envio são etapas diferentes. Nenhum ponto real foi registrado nesta prévia.'),
         ];
     }
+  }
+
+  /// Os 30 minutos da volta podem ter passado com a foto na tela: confere de
+  /// novo no toque e, se for o caso, pergunta em vez de registrar.
+  static void _register(BuildContext context, RegistrationController r) {
+    final app = AppScope.of(context);
+    final linkId = r.location?.linkId;
+    final ask = app.lunchReturn != null && (app.punch?.returnBeforeExit(linkId) ?? app.punch?.returnOverdue(linkId)) != null;
+    if (ask && r.step == RegStep.review) return r.usePhoto();
+    unawaited(r.register());
   }
 
   static void _cancel(BuildContext context, RegistrationController r) {

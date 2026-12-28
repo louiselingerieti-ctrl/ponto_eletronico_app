@@ -418,6 +418,16 @@ class PunchController extends ChangeNotifier {
     return r == null || civilNow().isBefore(r.likelyExit) ? null : r;
   }
 
+  /// A volta esquecida há mais de 30 minutos, quando a batida de AGORA ainda não
+  /// parece ser a saída: gravar o horário atual como volta seria errado para
+  /// quem já voltou, então a confirmação pergunta antes.
+  OpenReturn? returnOverdue(String? linkId) {
+    final link = _attendance?.links.where((l) => l.employmentLinkId == linkId).firstOrNull;
+    final r = link == null ? null : openReturn(link);
+    final now = civilNow();
+    return r == null || r.canPunchNow(now) || !now.isBefore(r.likelyExit) ? null : r;
+  }
+
   /// A saída de hoje que entrou no lugar da volta (no tablet, por exemplo).
   LateReturn? lateReturn(LinkAttendance link) {
     final raw = _received?.links.where((l) => l.employmentLinkId == link.employmentLinkId).firstOrNull;
