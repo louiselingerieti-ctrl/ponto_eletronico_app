@@ -196,6 +196,8 @@ class RegistrationController extends ChangeNotifier {
     final r = await p.takePhoto();
     if (session != _session) return;
     if (r.photo != null) {
+      // A câmera pode ter ficado aberta: a localização já não vale para esta foto.
+      if (_expired()) return;
       _photo = r.photo;
       trail?.mark(AttemptStep.photo);
       _step = RegStep.review;

@@ -51,6 +51,24 @@ void main() {
     r.usePhoto();
   }
 
+  test('foto tirada mais de 5 minutos depois da localização: não vira etapa, e localizar de novo atualiza a hora', () async {
+    unawaited(r.begin());
+    await locate();
+    unawaited(r.takePhoto());
+    final located = port.clock;
+    port.clock = port.clock.add(const Duration(minutes: 6));
+    port.photo!.complete(PhotoResult.ok(shot(port.clock)));
+    final late = (await last())!;
+    expect(r.step, RegStep.locationFailed);
+    expect(late.steps, {AttemptStep.located: located.toUtc()});
+    expect((late.problem, late.lastAt), (AttemptProblem.expired, located.toUtc()));
+    unawaited(r.begin());
+    await locate();
+    final again = (await last())!;
+    expect(again.clientAttemptId, late.clientAttemptId);
+    expect(again.steps, {AttemptStep.located: port.clock.toUtc()});
+  });
+
   test('parou na confirmação: ficam as etapas feitas e sair do menu não é desistir', () async {
     await toConfirm();
     r.leave();
