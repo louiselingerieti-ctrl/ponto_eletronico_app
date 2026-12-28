@@ -8,6 +8,8 @@ import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
 import '../records/hour_bank_model.dart' show formatPaid;
 import '../streak/streak_models.dart' show StreakStatus;
+import 'leave_early.dart';
+import 'leave_page.dart';
 import 'punch_controller.dart';
 import 'punch_models.dart';
 import 'punch_roles.dart';
@@ -108,7 +110,7 @@ class _LinkCard extends StatelessWidget {
           ),
         if (link.canPunch && link.noScheduleToday) const Muted(noScheduleBefore, top: 10),
         if (link.canPunch && link.exemptToday) const Muted(exemptBefore, top: 10),
-        if (next != null && link.hasArea) _NextPunch(role: next.role, planned: next.planned),
+        if (next != null && link.hasArea && controller.leaveOf(link.employmentLinkId)?.state != LeaveState.done) _NextPunch(role: next.role, planned: next.planned, leaving: next.leaving),
         if (!link.hasArea)
           const Muted('A empresa ainda não cadastrou a área de trabalho. Sem ela não é possível validar o local nem registrar o ponto. Procure o RH.', top: 10),
         if (link.canPunch)
@@ -118,6 +120,7 @@ class _LinkCard extends StatelessWidget {
           )
         else
           const Muted('A empresa está desativada no sistema. Procure o RH.', top: 10),
+        LeaveButton(controller: controller, link: link),
       ]),
     );
   }
@@ -277,9 +280,12 @@ class _RemindersRow extends StatelessWidget {
 /// e o horário previsto na escala, para a pessoa não confundir o almoço com
 /// o fim do expediente.
 class _NextPunch extends StatelessWidget {
-  const _NextPunch({required this.role, required this.planned});
+  const _NextPunch({required this.role, required this.planned, required this.leaving});
   final PunchRole role;
   final String? planned;
+
+  /// [planned] é a hora que a pessoa avisou, e não a da escala.
+  final bool leaving;
 
   @override
   Widget build(BuildContext context) {
@@ -296,7 +302,7 @@ class _NextPunch extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Próxima batida: ${role.label}', style: cdfText(14, weight: 700, color: c.orangeStrong)),
-              if (planned != null) Text('Previsto $planned pela sua escala', style: cdfText(12, color: c.orangeStrong)),
+              if (planned != null) Text(leaving ? 'Você avisou que sai às $planned' : 'Previsto $planned pela sua escala', style: cdfText(12, color: c.orangeStrong)),
             ]),
           ),
         ]),

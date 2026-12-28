@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../shared/icons/lucide.dart';
 import '../../shared/theme/tokens.dart';
+import 'leave_early.dart';
 import 'punch_controller.dart';
 import 'punch_models.dart';
 
@@ -125,6 +126,16 @@ class _AlarmPageState extends State<AlarmPage> {
                     background: c.paper,
                     foreground: c.ink,
                     onPressed: () => _close(() => widget.controller.alarmStay(a)),
+                  ),
+                ],
+                if (a.asksIfBack) ...[
+                  const SizedBox(height: 12),
+                  _AlarmButton(
+                    key: const ValueKey('alarm-leave'),
+                    label: stayOutLabel,
+                    background: c.paper,
+                    foreground: c.ink,
+                    onPressed: () => _close(() => widget.controller.alarmLeave(a)),
                   ),
                 ],
                 if (a.canSnooze) ...[

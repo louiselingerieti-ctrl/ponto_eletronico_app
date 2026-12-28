@@ -285,6 +285,15 @@ class FakeReminders implements PunchReminders {
   final cancelled = <int>[];
   @override
   Future<void> cancelMark(AlarmScreenData a) async => cancelled.addAll(a.markIds);
+  final dayCancelled = <int>[];
+  @override
+  Future<void> cancelDay(AlarmScreenData a) async {
+    dayCancelled.add(a.id);
+    ringing = null;
+    final ids = a.dayIds!;
+    scheduled = [for (final r in scheduled) if (r.id < ids.from || r.id > ids.to) r];
+  }
+
   @override
   Future<void> snoozeAlarm(AlarmScreenData a) async {
     snoozed.add(a.id);
@@ -299,12 +308,15 @@ class FakeReminders implements PunchReminders {
   @override
   Future<void> leaveLockScreen() async => leaves++;
 
+  bool failSchedule = false;
+
   /// Segura a gravação dos alarmes, como o Android, que demora.
   Completer<void>? slow;
 
   @override
   Future<void> schedule(List<PunchReminder> reminders, {required String timeZone}) async {
     await slow?.future;
+    if (failSchedule) throw StateError('sem alarmes');
     scheduled = reminders;
     this.timeZone = timeZone;
   }
@@ -1164,6 +1176,142 @@ void main() {
         expect(reminders.scheduled.any((r) => r.stay != null), isFalse, reason: 'sem rede: $offline');
         await t.pumpWidget(const SizedBox());
       }
+    });
+
+    /// Escala com almoço, já com a entrada das 8h; [hour]:[minute] em São Paulo.
+    void Function(FakePunchServer, FakeLocation, FakeCamera, FakeReminders) workingAt(int hour, int minute, {int? out}) => (s, _, _, r) {
+          r.on = true;
+          s.breaks = [
+            {'startsAt': '12:00', 'endsAt': '13:00'},
+          ];
+          s.now = DateTime.utc(2026, 11, 11, hour + 3, minute);
+          for (final (i, h) in [8, ?out].indexed) {
+            s.punches.add({
+              'id': 'h$i',
+              'kind': i.isEven ? 'entry' : 'exit',
+              'recordedAt': DateTime.utc(2026, 11, 11, h + 3).toIso8601String(),
+              'status': 'confirmed',
+              'locationStatus': 'inside',
+              'areaName': 'Loja Centro',
+              'distanceM': 40,
+              'mockLocation': false,
+              'faceDeadline': null,
+            });
+          }
+        };
+    List<String> today(FakeReminders r) => [for (final x in r.scheduled.where((x) => x.date == '2026-11-11')) x.time];
+
+    testWidgets('Vou sair mais cedo: escolhe a hora, confirma, muda e desfaz; nada vai ao servidor', (t) async {
+      final (_, server, _, _, reminders) = await pumpReal(t, setup: workingAt(10, 20));
+      final before = today(reminders);
+      await capture(t, 'sair-1-inicio');
+      await tapText(t, 'Vou sair mais cedo');
+      expect(find.text('Sua saída hoje é às 17:00. Os alarmes depois do horário que você escolher não tocam.'), findsOneWidget);
+      expect(find.text('Escolha o horário'), findsOneWidget);
+      await tapText(t, '11:30');
+      await capture(t, 'sair-2-escolha');
+      await tapText(t, 'Vou sair às 11:30');
+      expect(find.text('Combinado! Você sai às'), findsOneWidget);
+      await capture(t, 'sair-3-confirmacao');
+      await tapText(t, 'Entendi');
+      expect(today(reminders), ['11:30']);
+      expect(find.text('Você sai às 11:30'), findsOneWidget);
+      expect(find.text('Próxima batida: Saída do expediente'), findsOneWidget);
+      expect(find.text('Você avisou que sai às 11:30'), findsOneWidget);
+      expect(find.text('Vou sair mais cedo'), findsNothing);
+      await capture(t, 'sair-4-inicio-avisado');
+
+      await tapText(t, 'Mudar horário');
+      await tapText(t, '11:00');
+      await tapText(t, 'Vou sair às 11:00');
+      await tapText(t, 'Entendi');
+      expect(today(reminders), ['11:00']);
+
+      await tapText(t, 'Desfazer');
+      expect(today(reminders), before);
+      expect(find.text('Vou sair mais cedo'), findsOneWidget);
+      expect(writes(server).where((r) => r.url.path.contains('punches')), isEmpty);
+    });
+
+    testWidgets('Vou sair mais cedo, agora: leva ao + Registrar, e o recibo já diz que o dia acabou', (t) async {
+      final (_, server, _, _, reminders) = await pumpReal(t, setup: workingAt(11, 0));
+      await tapText(t, 'Vou sair mais cedo');
+      await tapText(t, 'Agora');
+      await press(t, 'Bater a saída agora');
+      expect(find.text('Agora, tire sua foto').hitTestable(), findsOneWidget);
+      await tapText(t, 'Tirar foto');
+      await tapText(t, 'Usar esta foto');
+      server.now = server.now.add(const Duration(minutes: 1));
+      await press(t, 'Registrar ponto');
+      expect(find.text(registered('Saída do expediente', server.now)), findsOneWidget);
+      expect(find.text('Nenhum alarme toca mais hoje. Bom descanso!'), findsOneWidget);
+      expect(find.text('Não volto mais hoje'), findsNothing);
+      expect(today(reminders), isEmpty);
+    });
+
+    testWidgets('Vou sair mais cedo: o Android recusou os alarmes; avisa e nada muda', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: workingAt(10, 20));
+      await tapText(t, 'Vou sair mais cedo');
+      await tapText(t, '11:00');
+      reminders.failSchedule = true;
+      await tapText(t, 'Vou sair às 11:00');
+      expect(find.text('Não deu para mudar os alarmes. Tente de novo.'), findsOneWidget);
+      expect(find.text('Combinado! Você sai às'), findsNothing);
+    });
+
+    testWidgets('Não volto mais hoje, no recibo da saída', (t) async {
+      final (_, server, _, _, reminders) = await pumpReal(t, setup: workingAt(11, 0));
+      await toConfirm(t);
+      await press(t, 'Registrar ponto');
+      expect(find.text(registered('Saída para o almoço', server.now)), findsOneWidget);
+      expect(today(reminders), isNotEmpty);
+      await capture(t, 'sair-5-recibo');
+      await tapText(t, 'Não volto mais hoje');
+      expect(find.text(registered('Saída do expediente', server.now)), findsOneWidget);
+      expect(find.textContaining('Bom almoço'), findsNothing);
+      expect(today(reminders), isEmpty);
+      await tapText(t, 'Voltar ao início');
+      expect(find.text('Você encerrou por hoje'), findsOneWidget);
+      expect(find.textContaining('Próxima batida'), findsNothing);
+      await capture(t, 'sair-6-inicio-encerrado');
+    });
+
+    testWidgets('Não volto mais hoje, no início: quem bateu a saída no tablet', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: workingAt(11, 5, out: 11), dark: true);
+      expect(find.text('Vou sair mais cedo'), findsNothing);
+      await tapText(t, 'Não volto mais hoje');
+      expect(find.text('Você encerrou por hoje'), findsOneWidget);
+      expect(today(reminders), isEmpty);
+      await capture(t, 'sair-7-inicio-encerrado-escuro');
+    });
+
+    testWidgets('Não volto mais hoje, no alarme da volta: cala o dia sem desbloquear o celular', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: workingAt(12, 58, out: 12));
+      reminders.ring(AlarmScreenData.fromReminder(reminders.scheduled.firstWhere((r) => r.mark == PunchMark.breakIn && r.stage == ReminderStage.onTime)));
+      await t.pumpAndSettle();
+      await capture(t, 'sair-8-alarme');
+      await t.tap(find.byKey(const ValueKey('alarm-leave')));
+      await t.pumpAndSettle();
+      expect([today(reminders), reminders.unlocks, reminders.leaves], [isEmpty, 0, 1]);
+      expect(find.text('Você encerrou por hoje'), findsOneWidget);
+    });
+
+    testWidgets('Vou sair mais cedo e o alarme da volta cabem em celular pequeno com letra grande', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: workingAt(10, 20));
+      t.view.physicalSize = const Size(320, 568);
+      t.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await t.pumpAndSettle();
+      await tapText(t, 'Vou sair mais cedo');
+      await tapText(t, '11:30');
+      await tapText(t, 'Vou sair às 11:30');
+      await tapText(t, 'Entendi');
+      expect(find.text('Você sai às 11:30'), findsOneWidget);
+      await tapText(t, 'Desfazer');
+      reminders.ring(AlarmScreenData.fromReminder(reminders.scheduled.firstWhere((r) => r.mark == PunchMark.breakIn && r.stage == ReminderStage.onTime)));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.byKey(const ValueKey('alarm-leave')));
+      expect(t.takeException(), isNull);
     });
 
     testWidgets('tela do alarme e da escolha cabem em celular pequeno com letra grande', (t) async {

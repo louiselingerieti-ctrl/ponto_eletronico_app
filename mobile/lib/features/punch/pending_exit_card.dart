@@ -6,6 +6,7 @@ import '../../app/shell.dart';
 import '../../shared/icons/lucide.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
+import 'leave_page.dart';
 import 'punch_controller.dart';
 import 'punch_models.dart';
 import 'stay_later.dart';
@@ -13,7 +14,8 @@ import 'stay_later.dart';
 /// Mensagem fixa no início enquanto a saída do expediente está pendente:
 /// "Vai ficar até mais tarde?". É a segunda chance do alarme: aparece mesmo
 /// que ele não tenha tocado ou que falte alguma permissão, e fica até a
-/// pessoa responder ou bater a saída.
+/// pessoa responder ou bater a saída. Mostra também quem avisou que sai mais
+/// cedo ([LeaveCard]).
 class PendingExitCard extends StatefulWidget {
   const PendingExitCard({super.key, required this.controller});
   final PunchController controller;
@@ -59,6 +61,9 @@ class _PendingExitCardState extends State<PendingExitCard> with WidgetsBindingOb
         builder: (context, _) {
           final several = (widget.controller.attendance?.links.length ?? 0) > 1;
           return Column(children: [
+            for (final link in widget.controller.attendance?.links ?? const <LinkAttendance>[])
+              if (widget.controller.leaveOf(link.employmentLinkId) case final l?)
+                LeaveCard(controller: widget.controller, link: link, plan: l.plan, state: l.state, company: several ? ' · ${link.companyName}' : ''),
             for (final e in widget.controller.openExits) _card(context, e, several ? ' · ${e.companyName}' : ''),
           ]);
         },

@@ -83,6 +83,18 @@ class RegistrationController extends ChangeNotifier {
   RegistrationReceipt? _receipt;
   RegistrationReceipt? get receipt => _receipt;
 
+  /// "Não volto mais hoje", no recibo da saída. false = não deu.
+  Future<bool> stayOut() async {
+    final r = _receipt;
+    if (r == null || r.stayOut == null || !await r.stayOut!()) return false;
+    // Outro registro começou enquanto os alarmes eram gravados.
+    if (identical(r, _receipt)) {
+      _receipt = r.left();
+      notifyListeners();
+    }
+    return true;
+  }
+
   bool get busy => _step == RegStep.locating || _step == RegStep.capturing || _step == RegStep.committing;
   bool get simulated => port?.simulated ?? false;
 

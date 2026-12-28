@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../../app/local_preferences.dart';
+import 'leave_early.dart';
 import 'night_shift.dart';
 import 'punch_models.dart';
 import 'stay_later.dart';
@@ -120,6 +121,7 @@ Future<bool> silenceIfPunched(AlarmScreenData alarm, {required AlarmScheduleGate
     a,
     now: a.serverTime.toUtc().subtract(const Duration(hours: 3)),
     stays: StayPlan.decodeAll(await prefs.read(StayPlan.storageKey)),
+    leaves: LeavePlan.decodeAll(await prefs.read(LeavePlan.storageKey)),
     nights: NightShift.decodeAll(await prefs.read(_nightKey)),
   );
   if (punched) await reminders.cancelMark(alarm);
@@ -148,8 +150,14 @@ Future<void> refreshAlarmsInBackground({required AlarmScheduleGateway gateway, r
   } catch (_) {
     stays = const [];
   }
+  List<LeavePlan> leaves;
+  try {
+    leaves = LeavePlan.decodeAll(await prefs.read(LeavePlan.storageKey));
+  } catch (_) {
+    leaves = const [];
+  }
   final nights = await keepNightShifts(prefs, a);
   // A pessoa saiu ou outra entrou enquanto o servidor respondia.
   if (await prefs.read(AlarmKey.storageKey) != raw) return;
-  await reminders.schedule(buildReminders(a, nowDate: a.today, nowTime: localTimeOf(a.serverTime), stays: stays, nights: nights), timeZone: a.timeZone);
+  await reminders.schedule(buildReminders(a, nowDate: a.today, nowTime: localTimeOf(a.serverTime), stays: stays, leaves: leaves, nights: nights), timeZone: a.timeZone);
 }

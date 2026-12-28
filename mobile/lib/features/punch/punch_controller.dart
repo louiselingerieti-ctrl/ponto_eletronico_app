@@ -7,6 +7,8 @@ import 'package:uuid/uuid.dart';
 import '../../app/local_preferences.dart';
 import '../registration/registration_models.dart';
 import 'alarm_refresh.dart';
+import 'leave_early.dart';
+import 'night_shift.dart';
 import 'punch_models.dart';
 import 'punch_roles.dart';
 import 'stay_later.dart';
@@ -141,7 +143,7 @@ class PunchController extends ChangeNotifier {
   /// Saídas pendentes agora: a mensagem do início, que não depende do alarme.
   List<PendingExit> get openExits {
     final a = _attendance;
-    return a == null ? const [] : pendingExits(a, _stayPlans, civilNow());
+    return a == null ? const [] : pendingExits(a, _stayPlans, civilNow(), leaves: [for (final p in _leavePlans) if (_stateOf(p) != null) p]);
   }
 
   /// A pessoa respondeu pela mensagem do início: abre a tela da escolha.
@@ -219,6 +221,8 @@ class PunchController extends ChangeNotifier {
       final plan = StayPlan(exit: exit, until: until, reason: reason, note: note.trim(), createdAt: _serverNow());
       try {
         await _saveStays([...before.where((p) => p.exit.linkId != exit.linkId), plan]);
+        // Vai ficar: o "Vou sair mais cedo" deste vínculo não vale mais.
+        await _saveLeaves([for (final p in await _leaves()) if (p.linkId != exit.linkId) p]);
         try {
           await _d.reminders.scheduleStay(stayReminderFrom(a, plan), replaces: [for (var i = 0; i < 5; i++) a.baseId + i], timeZone: exit.timeZone);
         } catch (_) {
@@ -234,6 +238,110 @@ class PunchController extends ChangeNotifier {
         return false;
       }
     });
+  }
+
+  // ------------------------------ "Vou sair mais cedo" e "Não volto mais hoje"
+
+  List<LeavePlan> _leavePlans = const [];
+
+  /// As jornadas da noite da última conferência dos alarmes.
+  List<NightShift> _nights = const [];
+
+  LeaveState? _stateOf(LeavePlan p) {
+    final a = _attendance;
+    return a == null ? null : leaveState(p, a, civilNow(), nights: _nights);
+  }
+
+  /// O que a pessoa avisou neste vínculo e em que pé está (null = nada valendo).
+  ({LeavePlan plan, LeaveState state})? leaveOf(String linkId) {
+    for (final p in _leavePlans) {
+      if (p.linkId != linkId) continue;
+      if (_stateOf(p) case final s?) return (plan: p, state: s);
+    }
+    return null;
+  }
+
+  /// A saída prevista de hoje, para "Vou sair mais cedo" (ou mudar a hora): só
+  /// para quem está trabalhando agora, antes dela.
+  DateTime? canLeaveEarly(LinkAttendance link) {
+    final day = link.today;
+    if (day == null || !link.canPunch || _confirmedToday(link).lastOrNull?.kind != PunchKind.entry) return null;
+    final end = plannedMarks(day).lastOrNull?.$2;
+    return end != null && civilNow().isBefore(end) ? end : null;
+  }
+
+  /// "Não volto mais hoje": quem bateu uma saída e ainda tem horário da escala
+  /// pela frente (o app não sabe se foi almoço ou o fim do dia).
+  bool canStayOut(LinkAttendance link) {
+    final day = link.today;
+    if (day == null || !link.canPunch || leaveOf(link.employmentLinkId)?.state == LeaveState.done) return false;
+    if (_confirmedToday(link).lastOrNull?.kind != PunchKind.exit) return false;
+    final now = civilNow();
+    return plannedMarks(day).any((m) => m.$2.isAfter(now));
+  }
+
+  /// Guarda o aviso e troca os alarmes. [at] null = já saiu ou sai agora.
+  /// false = não deu (nada muda).
+  Future<bool> leaveEarly(LinkAttendance link, {DateTime? at}) {
+    final day = link.today;
+    final now = civilNow();
+    if (day == null || (at != null && !at.isAfter(now))) return Future.value(false);
+    return _changeLeave(link.employmentLinkId, LeavePlan(linkId: link.employmentLinkId, workDate: day.date, at: at ?? now, remind: at != null));
+  }
+
+  /// "Desfazer": os alarmes da escala voltam.
+  Future<bool> undoLeave(String linkId) => _changeLeave(linkId, null);
+
+  Future<bool> _changeLeave(String linkId, LeavePlan? plan) => _inOrder(() async {
+        final before = await _leaves();
+        final stays = await _stays();
+        try {
+          await _saveLeaves([...before.where((p) => p.linkId != linkId), ?plan]);
+          // Um aviso só por vínculo: quem sai mais cedo não fica até mais tarde.
+          if (plan != null && stays.any((p) => p.exit.linkId == linkId)) await _saveStays([for (final p in stays) if (p.exit.linkId != linkId) p]);
+          if (!await _rescheduleNow()) throw StateError('os alarmes não foram gravados');
+          return true;
+        } catch (_) {
+          try {
+            await _saveLeaves(before);
+            await _saveStays(stays);
+          } catch (_) {}
+          return false;
+        } finally {
+          if (!_disposed) notifyListeners();
+        }
+      });
+
+  /// "Não volto mais hoje" na tela do alarme: funciona só com o que veio nele
+  /// (a jornada pode ainda não ter carregado) e sem desbloquear o celular.
+  Future<void> alarmLeave(AlarmScreenData a) async {
+    final t = a.target;
+    if (t == null) return alarmDismiss(a);
+    try {
+      await _d.reminders.stopAlarm(a);
+      await _inOrder(() async {
+        final plan = LeavePlan(linkId: t.linkId, workDate: t.workDate, at: civilNow(), remind: false);
+        await _saveLeaves([...(await _leaves()).where((p) => p.linkId != t.linkId), plan]);
+        await _d.reminders.cancelDay(a);
+      });
+    } catch (_) {
+      // Sem conseguir guardar, vale como "Dispensar".
+    }
+    if (!_disposed) notifyListeners();
+    await _d.reminders.leaveLockScreen();
+  }
+
+  Future<List<LeavePlan>> _leaves() async {
+    try {
+      return LeavePlan.decodeAll(await _prefs.read(LeavePlan.storageKey));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _saveLeaves(List<LeavePlan> l) async {
+    await _prefs.write(LeavePlan.storageKey, l.isEmpty ? null : LeavePlan.encodeAll(l));
+    _leavePlans = l;
   }
 
   /// A pessoa está com os avisos desligados neste celular (já conferido).
@@ -393,6 +501,7 @@ class PunchController extends ChangeNotifier {
   Future<void> _readStays() async {
     try {
       _stayPlans = await _stays();
+      _leavePlans = await _leaves();
     } catch (_) {
       // Sem leitura: fica o que já se sabia.
     }
@@ -454,31 +563,39 @@ class PunchController extends ChangeNotifier {
 
   Future<void> _reschedule() => _inOrder(_rescheduleNow);
 
-  Future<void> _rescheduleNow() async {
+  /// false = o Android não gravou os avisos.
+  Future<bool> _rescheduleNow() async {
     final a = _forAlarms;
     if (a == null) {
       _scheduled = 0;
-      return;
+      return true;
     }
     final saved = await _stays();
     // Chegou outra jornada (ou a pessoa saiu): quem trocou já pôs o seu na fila.
-    if (!identical(a, _forAlarms)) return;
+    if (!identical(a, _forAlarms)) return true;
     final stays = _stayPlans = [for (final p in saved) if (!stayIsOver(p, a, civilNow())) p];
+    final savedLeaves = await _leaves();
     if (!_remindersOn) {
+      _leavePlans = savedLeaves;
       _scheduled = 0;
-      return;
+      return true;
     }
     // Compara com o relógio do SERVIDOR, no fuso da operação: "hoje" vem dele.
     final t = a.serverTime;
     final nights = await keepNightShifts(_prefs, a);
-    if (!identical(a, _forAlarms)) return;
-    final reminders = buildReminders(a, nowDate: a.today, nowTime: localTimeOf(t), stays: stays, nights: nights);
+    if (!identical(a, _forAlarms)) return true;
+    _nights = nights;
+    final leaves = _leavePlans = [for (final p in savedLeaves) if (leaveState(p, a, civilNow(), nights: nights) != null) p];
+    final reminders = buildReminders(a, nowDate: a.today, nowTime: localTimeOf(t), stays: stays, leaves: leaves, nights: nights);
     _scheduled = reminders.length; // a tela já mostra o total enquanto o Android grava
     try {
       if (stays.length != saved.length) await _saveStays(stays);
+      if (leaves.length != savedLeaves.length) await _saveLeaves(leaves);
       await _d.reminders.schedule(reminders, timeZone: a.timeZone);
+      return true;
     } catch (_) {
       _scheduled = 0;
+      return false;
     }
   }
 
@@ -593,23 +710,32 @@ class PunchController extends ChangeNotifier {
   /// tela: o tipo continua o que o servidor decidiu.
   Map<String, PunchRole> rolesToday(LinkAttendance link) {
     final done = _confirmedToday(link);
-    final roles = dayRoles([for (final p in done) (at: p.recordedAt, kind: p.kind)], plan: link.today);
+    final roles = dayRoles([for (final p in done) (at: p.recordedAt, kind: p.kind)], plan: link.today, closed: leaveOf(link.employmentLinkId)?.state == LeaveState.done);
     return {for (final (i, p) in done.indexed) p.id: roles[i]};
   }
 
   /// A próxima batida de hoje do vínculo [linkId] (ou do primeiro que pode
   /// bater ponto), se fosse feita agora, e o horário previsto na escala.
   /// [skippedLunch]: a escala tem almoço, ele não foi batido e esta saída
-  /// já conta como fim do expediente.
-  ({PunchRole role, String? planned, bool skippedLunch})? nextPunch([String? linkId]) {
+  /// já conta como fim do expediente. [leaving]: o horário é o que a pessoa
+  /// avisou em "Vou sair mais cedo", e não o da escala.
+  ({PunchRole role, String? planned, bool skippedLunch, bool leaving})? nextPunch([String? linkId]) {
     final links = _attendance?.links ?? const <LinkAttendance>[];
     final link = links.where((l) => linkId == null ? l.canPunch : l.employmentLinkId == linkId).firstOrNull;
     if (link == null) return null;
     final done = [for (final p in _confirmedToday(link)) (at: p.recordedAt, kind: p.kind)];
     final role = nextRole(done, link.nextKind, plan: link.today, now: nowUtc());
     final pauses = dayRoles(done, plan: link.today).where((r) => r.isBreakOut).length;
+    // Avisou que sai antes do próximo intervalo: a próxima batida é a do fim do dia.
+    final leave = leaveOf(link.employmentLinkId);
+    if (leave != null && !role.isEntry) {
+      final planned = plannedTime(link.today, role, pausesDone: pauses);
+      final leavesAt = stayClock(leave.plan.at);
+      final breakAt = !role.isBreakOut || planned == null ? null : plannedMarks(link.today!).where((m) => m.$1 == PunchMark.breakOut).elementAtOrNull(pauses)?.$2;
+      if (breakAt == null || !breakAt.isBefore(leave.plan.at)) return (role: PunchRole.end, planned: leavesAt, skippedLunch: false, leaving: true);
+    }
     final skipped = role == PunchRole.end && pauses == 0 && (link.today?.agreedBreaks.isNotEmpty ?? false);
-    return (role: role, planned: plannedTime(link.today, role, pausesDone: pauses), skippedLunch: skipped);
+    return (role: role, planned: plannedTime(link.today, role, pausesDone: pauses), skippedLunch: skipped, leaving: false);
   }
 
   static List<PunchRecord> _confirmedToday(LinkAttendance link) =>
@@ -719,6 +845,8 @@ class PunchController extends ChangeNotifier {
         received: true,
         serverNote: done.flagged ? '${done.locationText}. O ponto fica sinalizado para o RH avaliar.' : null,
         noSchedule: noScheduleToday(linkId),
+        leftToday: leaveOf(linkId)?.state == LeaveState.done,
+        stayOut: link != null && canStayOut(link) ? () => leaveEarly(link) : null,
       ));
     } on PunchException catch (e) {
       return switch (e.failure) {
@@ -761,6 +889,8 @@ class PunchController extends ChangeNotifier {
     _openRegister = false;
     _stay = null;
     _stayPlans = const [];
+    _leavePlans = const [];
+    _nights = const [];
     _openHome = false;
     _loadedAt = null;
     _askedAt = null;
@@ -768,6 +898,9 @@ class PunchController extends ChangeNotifier {
     await _inOrder(() async {
       try {
         await _saveStays(const []);
+      } catch (_) {}
+      try {
+        await _saveLeaves(const []);
       } catch (_) {}
       try {
         await clearNightShifts(_prefs);

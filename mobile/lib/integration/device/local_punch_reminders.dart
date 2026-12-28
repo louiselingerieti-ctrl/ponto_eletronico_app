@@ -372,6 +372,17 @@ class LocalPunchReminders implements PunchReminders {
   }
 
   @override
+  Future<void> cancelDay(AlarmScreenData alarm) async {
+    await _init();
+    await _plugin.cancel(id: alarm.id);
+    final ids = alarm.dayIds;
+    if (ids == null) return;
+    for (final p in await _plugin.pendingNotificationRequests()) {
+      if (p.id >= ids.from && p.id <= ids.to) await _plugin.cancel(id: p.id);
+    }
+  }
+
+  @override
   Future<void> snoozeAlarm(AlarmScreenData alarm) async {
     await _init();
     await _snooze(_plugin, alarm);

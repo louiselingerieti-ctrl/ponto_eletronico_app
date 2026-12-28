@@ -125,11 +125,11 @@ class _StayPageState extends State<StayPage> {
           const SizedBox(height: 16),
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final o in _options)
-              _Choice(stayClock(o), selected: o == until, onTap: () => setState(() {
+              TimeChoice(stayClock(o), selected: o == until, onTap: () => setState(() {
                     _until = o;
                     _error = null;
                   })),
-            _Choice(
+            TimeChoice(
               until == null || _options.contains(until) ? 'Outro horário' : stayClock(until),
               selected: until != null && !_options.contains(until),
               onTap: _pickOther,
@@ -139,7 +139,7 @@ class _StayPageState extends State<StayPage> {
           Semantics(header: true, child: Text('Por quê?', style: cdfText(18, weight: 700, color: c.ink))),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final r in StayReason.values) _Choice(r.label, selected: r == _reason, onTap: () => setState(() => _reason = r)),
+            for (final r in StayReason.values) TimeChoice(r.label, selected: r == _reason, onTap: () => setState(() => _reason = r)),
           ]),
           const SizedBox(height: 14),
           TextField(
@@ -225,8 +225,9 @@ class _StayPageState extends State<StayPage> {
   }
 }
 
-class _Choice extends StatelessWidget {
-  const _Choice(this.label, {required this.selected, required this.onTap});
+/// Opção de toque (horário ou motivo), com a escolhida em destaque.
+class TimeChoice extends StatelessWidget {
+  const TimeChoice(this.label, {super.key, required this.selected, required this.onTap});
   final String label;
   final bool selected;
   final VoidCallback onTap;

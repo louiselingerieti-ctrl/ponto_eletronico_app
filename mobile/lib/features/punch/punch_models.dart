@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show immutable;
 
+import 'leave_early.dart';
 import 'night_shift.dart';
 import 'punch_roles.dart';
 import 'stay_later.dart';
@@ -438,7 +439,7 @@ const maxReminders = 120;
 @immutable
 class PunchReminder {
   const PunchReminder(
-      {required this.id, required this.date, required this.time, required this.markTime, required this.mark, required this.stage, required this.companyName, this.exit, this.stay, this.target});
+      {required this.id, required this.date, required this.time, required this.markTime, required this.mark, required this.stage, required this.companyName, this.exit, this.stay, this.leave, this.target});
   final int id;
 
   /// A marcação deste aviso, para conferir na hora de tocar se já foi batida.
@@ -449,6 +450,12 @@ class PunchReminder {
 
   /// Lembrete que a pessoa pediu em "Vou ficar até mais tarde".
   final StayPlan? stay;
+
+  /// Lembrete da hora escolhida em "Vou sair mais cedo".
+  final LeavePlan? leave;
+
+  /// Lembrete pedido pela própria pessoa: faixa de ids própria, só ele e o aviso parado.
+  bool get _asked => stay != null || leave != null;
 
   /// Pergunta se a pessoa vai ficar: 5 e 10 min depois da saída prevista.
   bool get asksToStay => exit != null && (stage == ReminderStage.ask || stage == ReminderStage.late);
@@ -464,7 +471,7 @@ class PunchReminder {
   final String companyName;
 
   String get title => switch (stage) {
-        _ when stay != null => 'Hora de bater a saída',
+        _ when _asked => 'Hora de bater a saída',
         _ when asksToStay => 'Vai ficar até mais tarde?',
         ReminderStage.before => 'Faltam 5 min para bater ${mark.what}',
         ReminderStage.onTime => 'Hora de bater ${mark.what}',
@@ -479,12 +486,12 @@ class PunchReminder {
 
   /// Id comum aos avisos da mesma marcação (início da faixa dela: 4 ids; na
   /// saída, que é a última do dia, 5).
-  int get baseId => stay != null ? id : id - stage.index;
+  int get baseId => _asked ? id : id - stage.index;
 
   /// Aviso parado quando o ÚLTIMO alarme (10 min depois) para sozinho: a 4ª
   /// posição da faixa da marcação (os três avisos usam as posições 0 a 2).
   /// O alarme da hora não tem: o de 10 min depois ainda vai tocar.
-  int? get followUpId => stay != null
+  int? get followUpId => _asked
       ? id + 1
       : stage == ReminderStage.late
           ? baseId + (exit == null ? 3 : 4)
@@ -537,6 +544,7 @@ class AlarmScreenData {
         title: r.title,
         subtitle: switch (r) {
           PunchReminder(stay: final s?) => 'Você disse que ficaria até as ${stayClock(s.until)}',
+          PunchReminder(leave: final l?) => 'Você avisou que sairia às ${stayClock(l.at)}',
           PunchReminder(asksToStay: true) => 'Sua saída era às ${r.markTime} e ainda não foi batida',
           PunchReminder(canSnooze: true) => '${r.companyName} · escala das ${r.markTime}',
           _ => 'Era às ${r.markTime} · ${r.companyName}',
@@ -592,10 +600,24 @@ class AlarmScreenData {
   final AlarmTarget? target;
 
   /// É o lembrete que a pessoa pediu em "Vou ficar até mais tarde".
-  bool get isStay => baseId >= _stayIds;
+  bool get isStay => baseId >= _stayIds && baseId < _leaveIds;
+
+  /// É o lembrete da hora escolhida em "Vou sair mais cedo".
+  bool get isLeave => baseId >= _leaveIds;
+
+  /// Mostra "Não volto mais hoje": o alarme é da volta do intervalo.
+  bool get asksIfBack => target?.mark == PunchMark.breakIn;
+
+  /// Faixa de ids de todos os avisos da jornada deste alarme.
+  ({int from, int to})? get dayIds {
+    final t = target;
+    if (t == null || isLeave) return null;
+    final from = baseId - t.index * 4;
+    return (from: from, to: from + 99);
+  }
 
   /// Todos os avisos desta marcação (5 min antes, na hora, depois e o parado).
-  List<int> get markIds => [for (var i = 0; i < (isStay ? 2 : exit == null ? 4 : 5); i++) baseId + i];
+  List<int> get markIds => [for (var i = 0; i < (isStay || isLeave ? 2 : exit == null ? 4 : 5); i++) baseId + i];
 
   /// Mostra "Vou ficar até mais tarde".
   bool get asksToStay => exit != null && !canSnooze;
@@ -682,6 +704,9 @@ abstract interface class PunchReminders {
   /// A marcação deste alarme já foi batida: apaga todos os avisos dela.
   Future<void> cancelMark(AlarmScreenData alarm);
 
+  /// "Não volto mais hoje": apaga todos os avisos da jornada deste alarme.
+  Future<void> cancelDay(AlarmScreenData alarm);
+
   /// Para o alarme e agenda de novo para daqui a [snoozeFor].
   Future<void> snoozeAlarm(AlarmScreenData alarm);
 
@@ -735,6 +760,9 @@ List<(PunchMark, DateTime)> plannedMarks(DayPlan d) {
 /// Ids dos lembretes "Vou ficar até mais tarde": faixa própria, 10 por vínculo.
 const _stayIds = 900000;
 
+/// Ids dos lembretes "Vou sair mais cedo": idem.
+const _leaveIds = 950000;
+
 /// O lembrete pedido em [plan], a partir do alarme em que a pessoa respondeu
 /// (dele sai a posição do vínculo, sem depender da jornada já carregada).
 PunchReminder stayReminderFrom(AlarmScreenData a, StayPlan plan) =>
@@ -750,6 +778,19 @@ PunchReminder _stayReminder(int id, StayPlan p) => PunchReminder(
       companyName: '',
       exit: p.exit,
       stay: p,
+    );
+
+PunchReminder _leaveReminder(int id, LeavePlan p) => PunchReminder(
+      id: id,
+      date: _dateOf(p.at),
+      time: _timeOf(p.at),
+      markTime: _timeOf(p.at),
+      mark: PunchMark.exit,
+      stage: ReminderStage.late,
+      companyName: '',
+      leave: p,
+      // Não é uma marcação da escala: serve para conferir, na hora, se já saiu.
+      target: AlarmTarget(linkId: p.linkId, workDate: p.workDate, index: 0, mark: PunchMark.exit),
     );
 
 /// O lembrete não vale mais: a pessoa bateu o ponto depois de avisar (ou já
@@ -796,8 +837,9 @@ class PendingExit {
 
 /// As saídas pendentes agora ([now] na hora civil da operação): passou 5 min
 /// da saída prevista sem bater, ou a pessoa disse que ficaria. Quem não bateu
-/// nenhum ponto hoje não é perguntado.
-List<PendingExit> pendingExits(Attendance a, List<StayPlan> stays, DateTime now) {
+/// nenhum ponto hoje não é perguntado, nem quem avisou que saía mais cedo
+/// ([leaves], só os que ainda valem).
+List<PendingExit> pendingExits(Attendance a, List<StayPlan> stays, DateTime now, {List<LeavePlan> leaves = const []}) {
   final out = <PendingExit>[];
   for (final (li, link) in a.links.indexed) {
     if (!link.canPunch) continue;
@@ -811,6 +853,7 @@ List<PendingExit> pendingExits(Attendance a, List<StayPlan> stays, DateTime now)
     if (done == 0) continue;
     for (final (di, day) in link.days.indexed) {
       if (day.date != a.today || !exitOpen(link, day)) continue;
+      if (leaves.any((p) => p.linkId == link.employmentLinkId && p.workDate == day.date)) continue;
       // Férias, afastamento e feriado: só pergunta a quem está trabalhando.
       if (day.notExpected && done.isEven) continue;
       final marks = plannedMarks(day);
@@ -843,10 +886,20 @@ int _markBaseId(int link, int day, int mark) => 1000 + link * 10000 + day * 100 
 bool _markDone(List<PunchRecord> punches, DayPlan day, int index, PunchMark mark) =>
     mark == PunchMark.exit ? !_exitOpen(punches, day) : index < punches.length;
 
+/// A jornada do dia [workDate] e os pontos dela: a de hoje ou a da noite que
+/// começou ontem ([nights]). null = não é nenhuma das duas.
+({DayPlan day, List<PunchRecord> punches})? shiftOf(Attendance a, LinkAttendance link, String workDate, List<NightShift> nights) {
+  final split = splitNight(a, link, nights);
+  if (split.night case final night? when night.date == workDate) return (day: night, punches: split.ofNight);
+  final day = workDate == a.today ? link.days.where((d) => d.date == workDate).firstOrNull : null;
+  return day == null ? null : (day: day, punches: split.today);
+}
+
 /// A marcação de [alarm] já foi batida, pelo que o servidor acabou de mandar?
 /// Só responde sim com certeza: vínculo, dia ou marcação que não aparecem mais
-/// dão não, e o alarme toca.
-bool alarmPunched(AlarmScreenData alarm, Attendance a, {required DateTime now, List<StayPlan> stays = const [], List<NightShift> nights = const []}) {
+/// dão não, e o alarme toca. Quem avisou que saía mais cedo ([leaves]) também
+/// não é chamado para o que viria depois.
+bool alarmPunched(AlarmScreenData alarm, Attendance a, {required DateTime now, List<StayPlan> stays = const [], List<LeavePlan> leaves = const [], List<NightShift> nights = const []}) {
   if (alarm.isStay) {
     final plan = stays.where((p) => p.exit.linkId == alarm.exit?.linkId && p.exit.workDate == alarm.exit?.workDate).firstOrNull;
     return plan != null && a.links.any((l) => l.employmentLinkId == plan.exit.linkId && l.canPunch) && stayIsOver(plan, a, now);
@@ -854,14 +907,16 @@ bool alarmPunched(AlarmScreenData alarm, Attendance a, {required DateTime now, L
   final t = alarm.target;
   final link = a.links.where((l) => l.employmentLinkId == t?.linkId).firstOrNull;
   if (t == null || link == null) return false;
-  final split = splitNight(a, link, nights);
-  final night = split.night;
-  final (day, punches) = night != null && night.date == t.workDate
-      ? (night, split.ofNight)
-      : (t.workDate == a.today ? link.days.where((d) => d.date == t.workDate).firstOrNull : null, split.today);
-  if (day == null) return false;
+  final shift = shiftOf(a, link, t.workDate, nights);
+  if (shift == null) return false;
+  final (:day, :punches) = shift;
+  final leave = leaves.where((p) => p.linkId == t.linkId && p.workDate == t.workDate).firstOrNull;
+  final leaving = leave == null ? null : leaveState(leave, a, now, nights: nights);
+  // O lembrete de "Vou sair mais cedo": quem já está fora não precisa dele.
+  if (alarm.isLeave) return leaving == LeaveState.done || punches.lastOrNull?.kind == PunchKind.exit;
   final marks = plannedMarks(day);
-  return t.index < marks.length && marks[t.index].$1 == t.mark && _markDone(punches, day, t.index, t.mark);
+  if (t.index >= marks.length || marks[t.index].$1 != t.mark) return false;
+  return _markDone(punches, day, t.index, t.mark) || (leaving != null && leaveSilences(leave, markAt: marks[t.index].$2, when: now));
 }
 
 /// Avisos dos próximos dias: para cada marcação prevista, 5 min antes, na
@@ -871,11 +926,13 @@ bool alarmPunched(AlarmScreenData alarm, Attendance a, {required DateTime now, L
 /// HOJE já feitas saem pela contagem de pontos CONFIRMADOS de hoje (o
 /// servidor decide o tipo por alternância): com 1 ponto, a entrada já foi
 /// batida; com 2, também a marcação seguinte; e assim por diante.
+/// Quem avisou que sai mais cedo ([leaves]) recebe só o lembrete daquela hora no
+/// lugar de tudo o que viria depois dela na jornada.
 /// Férias, afastamento, feriado e folga do banco não avisam, salvo HOJE para quem bateu a
 /// entrada e está trabalhando: aí os avisos que faltam valem até a saída.
 /// A jornada da noite que começou ONTEM ([nights], guardada no aparelho) segue
 /// avisando depois da meia-noite, até a saída.
-List<PunchReminder> buildReminders(Attendance a, {required String nowDate, required String nowTime, List<StayPlan> stays = const [], List<NightShift> nights = const []}) {
+List<PunchReminder> buildReminders(Attendance a, {required String nowDate, required String nowTime, List<StayPlan> stays = const [], List<LeavePlan> leaves = const [], List<NightShift> nights = const []}) {
   final now = _at(nowDate, nowTime);
   final out = <(DateTime, PunchReminder)>[];
   for (final (li, link) in a.links.indexed) {
@@ -890,6 +947,9 @@ List<PunchReminder> buildReminders(Attendance a, {required String nowDate, requi
       // As batidas da jornada em curso; null nos dias que ainda não começaram.
       final punches = di == _nightIndex ? split.ofNight : (day.date == a.today ? split.today : null);
       if (day.notExpected && !(punches?.length.isOdd ?? false)) continue;
+      final leave = leaves.where((p) => p.linkId == link.employmentLinkId && p.workDate == day.date).firstOrNull;
+      final leaving = leave == null ? null : leaveState(leave, a, now, nights: nights);
+      if (leave != null && leave.remind && leaving == LeaveState.planned) out.add((leave.at, _leaveReminder(_leaveIds + li * 10, leave)));
       for (final (mi, (mark, at)) in plannedMarks(day).indexed) {
         final isExit = mark == PunchMark.exit;
         if (punches != null && _markDone(punches, day, mi, mark)) continue;
@@ -899,6 +959,7 @@ List<PunchReminder> buildReminders(Attendance a, {required String nowDate, requi
           if (stage == ReminderStage.ask && !isExit) continue;
           final when = at.add(Duration(minutes: stage.offsetMinutes));
           if (!when.isAfter(now)) continue;
+          if (leaving != null && leaveSilences(leave, markAt: at, when: when)) continue;
           out.add((
             when,
             PunchReminder(
