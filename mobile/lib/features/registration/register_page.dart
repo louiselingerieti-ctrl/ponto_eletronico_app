@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app/app_services.dart';
@@ -15,7 +17,7 @@ import '../records/arrival_card.dart';
 import 'registration_controller.dart';
 import 'registration_models.dart';
 
-/// + Registrar: 1. localização → 2. foto → 3. Entrada/Saída e confirmação.
+/// + Registrar: 1. localização → 2. foto, que já registra o ponto.
 /// Cada etapa só aparece depois da anterior. O menu mantém "Registrar"
 /// selecionado em todas elas.
 class RegisterPage extends StatelessWidget {
@@ -38,7 +40,7 @@ class RegisterPage extends StatelessWidget {
     bool exempt(String? linkId) => AppScope.of(context).punch?.exemptToday(linkId) ?? false;
     if (r.port == null) {
       return const [
-        PageIntro('Registrar ponto', 'Localização, foto e confirmação.'),
+        PageIntro('Registrar ponto', 'Localização e foto.'),
         Note('O registro de ponto não está disponível nesta versão do app.'),
       ];
     }
@@ -50,7 +52,7 @@ class RegisterPage extends StatelessWidget {
           if (noSchedule(null)) const Note(noScheduleBefore),
           if (exempt(null)) const Note(exemptBefore),
           PrimaryButton('Começar registro', top: 0, onPressed: r.begin),
-          const Note('A localização é conferida na hora, depois vem a foto e, por último, a escolha entre Entrada e Saída.'),
+          const Note('A localização é conferida na hora, depois vem a foto, e o ponto é registrado.'),
         ];
 
       case RegStep.locating:
@@ -136,7 +138,7 @@ class RegisterPage extends StatelessWidget {
               children: [SecondaryButton(busy ? 'Abrindo a câmera…' : 'Tentar novamente', onPressed: busy ? null : r.takePhoto)],
             )
           else ...[
-            _Frame(caption: sim ? 'Prévia ilustrativa da câmera frontal' : 'A câmera frontal abre ao tocar no botão'),
+            PhotoFrame(caption: sim ? 'Prévia ilustrativa da câmera frontal' : 'A câmera frontal abre ao tocar no botão'),
             if (r.photoProblem != null || r.commitError != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -158,53 +160,50 @@ class RegisterPage extends StatelessWidget {
         ];
 
       case RegStep.review:
-        return [
-          const PageIntro('Confira sua foto', 'Você pode refazer antes de continuar.'),
-          const _Steps(current: 2),
-          _Frame(caption: sim ? 'Foto capturada · ilustração' : 'Foto capturada', photo: r.photo, accepted: true),
-          PrimaryButton('Usar esta foto', onPressed: r.usePhoto),
-          SecondaryButton('Tirar outra foto', onPressed: r.takePhoto),
-          const Note('Sua localização já foi validada. Nenhum ponto foi salvo ainda.'),
-        ];
-
       case RegStep.confirm:
       case RegStep.committing:
         final busy = r.step == RegStep.committing;
         final now = r.port!.now();
-        final name = AppScope.of(context).fullName;
-        final next = AppScope.of(context).punch?.nextPunch(r.location!.linkId);
+        final linkId = r.location!.linkId;
+        final next = AppScope.of(context).punch?.nextPunch(linkId);
         final lunch = AppScope.of(context).lunchReturn;
         // Falta a volta do almoço e esta batida parece ser a saída: pergunta antes.
-        if (AppScope.of(context).punch?.returnBeforeExit(r.location!.linkId) case final open? when lunch != null) {
+        final open = lunch == null ? null : AppScope.of(context).punch?.returnBeforeExit(linkId);
+        if (open != null && r.step != RegStep.review) {
           return [
-            const PageIntro('Confirmar registro', 'Localização e foto conferidas.'),
-            const _Steps(current: 3),
-            ReturnBeforeExit(controller: lunch, registration: r, open: open),
+            const PageIntro('Falta a volta do almoço', 'Localização e foto conferidas.'),
+            const _Steps(current: 2),
+            ReturnBeforeExit(controller: lunch!, registration: r, open: open),
             if (!busy) _CancelLink(onPressed: () => _cancel(context, r)),
             const Note('O horário da saída é o do servidor, no momento em que você confirmar.'),
           ];
         }
         // A volta falta há mais de 30 minutos: o horário de agora pode não ser o dela.
-        if (AppScope.of(context).punch?.returnOverdue(r.location!.linkId) case final open? when lunch != null) {
+        final overdue = lunch == null ? null : AppScope.of(context).punch?.returnOverdue(linkId);
+        if (overdue != null && r.step != RegStep.review) {
           return [
-            const PageIntro('Confirmar registro', 'Localização e foto conferidas.'),
-            const _Steps(current: 3),
+            const PageIntro('Antes de registrar', 'Localização e foto conferidas.'),
+            const _Steps(current: 2),
             ReturnOverdue(
-              controller: lunch,
+              controller: lunch!,
               registration: r,
-              open: open,
+              open: overdue,
               onSent: () {
                 final messenger = ScaffoldMessenger.maybeOf(context);
                 _cancel(context, r);
-                messenger?.showSnackBar(SnackBar(content: Text('Pedido enviado. A volta do ${open.what} aguarda o RH.')));
+                messenger?.showSnackBar(SnackBar(content: Text('Pedido enviado. A volta do ${overdue.what} aguarda o RH.')));
               },
             ),
             if (!busy) _CancelLink(onPressed: () => _cancel(context, r)),
           ];
         }
+        final asking = open != null || overdue != null;
+        final retry = r.commitError != null && r.recovery == CommitRecovery.retry;
         return [
-          const PageIntro('Confirmar registro', 'Confira os dados do seu ponto.'),
-          const _Steps(current: 3),
+          const PageIntro('Confira sua foto', 'Seu ponto ainda não foi registrado.'),
+          const _Steps(current: 2),
+          PhotoFrame(caption: sim ? 'Foto capturada · ilustração' : 'Foto capturada', photo: r.photo, accepted: true),
+          const SizedBox(height: 16),
           Surface(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
@@ -212,40 +211,35 @@ class RegisterPage extends StatelessWidget {
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    if (next != null) Text('Você vai registrar', style: cdfText(13, color: context.cdf.sub)),
-                    H2(next?.role.label ?? 'Ponto', size: 22),
-                    Muted('${DatesPt.numeric(now)} · ${DatesPt.hm(now)}', top: 3),
+                    if (overdue == null) Text('Você vai registrar', style: cdfText(13, color: context.cdf.sub)),
+                    if (overdue == null) H2('${next?.role.label ?? 'Ponto'}, ${DatesPt.hm(now)}', size: 20),
+                    Muted(r.location!.areaName, top: 3),
                   ]),
                 ),
               ]),
-              Muted(
-                  next == null
-                      ? 'O sistema define se é entrada ou saída pela sequência dos seus pontos, como no terminal.'
-                      : '${next.skippedLunch ? 'Passou do horário do almoço, então esta conta como fim do expediente. ' : ''}'
-                          'O sistema confirma pela sequência dos seus pontos, como no terminal.',
-                  top: 12),
-              const Divider1(),
-              _Evidence(icon: Lucide.mapPinCheck, title: r.location!.areaName, subtitle: 'Localização validada nesta sessão', inSurface: true),
-              _Evidence(icon: Lucide.camera, title: 'Foto capturada', subtitle: '${name.isEmpty ? 'Você' : name} · este registro', inSurface: true),
+              if (next?.skippedLunch ?? false) const Muted('Passou do horário do almoço, então esta conta como fim do expediente.', top: 12),
               if (r.commitError != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
                   child: Semantics(liveRegion: true, child: StatusBadge(r.commitError!, tone: BadgeTone.pending, icon: Lucide.circleAlert)),
                 ),
-              PrimaryButton(
-                busy
-                    ? 'Registrando…'
-                    : '${r.commitError != null && r.recovery == CommitRecovery.retry ? 'Tentar de novo: registrar ponto' : 'Registrar ponto'}${sim ? ' (simulação)' : ''}',
-                onPressed: busy ? null : r.confirm,
-              ),
+              if (asking)
+                PrimaryButton('Continuar', onPressed: r.usePhoto)
+              else
+                PrimaryButton(
+                  busy ? 'Registrando…' : '${retry ? 'Tentar de novo: registrar ponto' : 'Registrar ponto'}${sim ? ' (simulação)' : ''}',
+                  onPressed: busy ? null : () => _register(context, r),
+                ),
+              // Depois de um envio que falhou, a foto é a mesma: o ponto pode já existir no servidor.
+              if (r.step == RegStep.review) SecondaryButton('Tirar outra foto', top: 10, onPressed: r.takePhoto),
             ]),
           ),
-          if (noSchedule(r.location!.linkId)) const Note(noScheduleBefore),
-          if (exempt(r.location!.linkId)) const Note(exemptBefore),
+          if (noSchedule(linkId)) const Note(noScheduleBefore),
+          if (exempt(linkId)) const Note(exemptBefore),
           if (!busy) _CancelLink(onPressed: () => _cancel(context, r)),
           Note(sim
               ? 'O horário definitivo será obtido no momento da gravação. Horário e evidências desta prévia são fictícios.'
-              : 'O horário oficial é o do servidor, no momento em que você confirmar.'),
+              : 'O horário oficial é o do servidor, no momento em que você registrar. O sistema confirma se é entrada ou saída pela sequência dos seus pontos, como no terminal.'),
         ];
 
       case RegStep.done:
@@ -321,6 +315,16 @@ class RegisterPage extends StatelessWidget {
     }
   }
 
+  /// Os 30 minutos da volta podem ter passado com a foto na tela: confere de
+  /// novo no toque e, se for o caso, pergunta em vez de registrar.
+  static void _register(BuildContext context, RegistrationController r) {
+    final app = AppScope.of(context);
+    final linkId = r.location?.linkId;
+    final ask = app.lunchReturn != null && (app.punch?.returnBeforeExit(linkId) ?? app.punch?.returnOverdue(linkId)) != null;
+    if (ask && r.step == RegStep.review) return r.usePhoto();
+    unawaited(r.register());
+  }
+
   static void _cancel(BuildContext context, RegistrationController r) {
     r.cancel();
     AppShell.of(context).goTab(AppTab.home);
@@ -329,21 +333,21 @@ class RegisterPage extends StatelessWidget {
   static String _distance(int m) => m >= 1000 ? '${(m / 1000).toStringAsFixed(1).replaceAll('.', ',')} km' : '$m m';
 }
 
-/// 1 Localização · 2 Foto · 3 Ponto.
+/// 1 Localização · 2 Foto e registro.
 class _Steps extends StatelessWidget {
   const _Steps({required this.current});
   final int current;
 
   @override
   Widget build(BuildContext context) {
-    const names = ['Localização', 'Foto', 'Ponto'];
+    const names = ['Localização', 'Foto e registro'];
     return Semantics(
-      label: 'Etapa $current de 3: ${names[current - 1]}',
+      label: 'Etapa $current de ${names.length}: ${names[current - 1]}',
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.only(bottom: 20),
         child: Row(children: [
-          for (var i = 1; i <= 3; i++) ...[
+          for (var i = 1; i <= names.length; i++) ...[
             if (i > 1) const Spacer(),
             _StepDot(n: i, label: names[i - 1], done: i < current, active: i == current),
           ],
@@ -430,11 +434,10 @@ class _IconTile extends StatelessWidget {
 
 /// Evidência já conferida nesta sessão (com ✓).
 class _Evidence extends StatelessWidget {
-  const _Evidence({required this.icon, required this.title, required this.subtitle, this.inSurface = false});
+  const _Evidence({required this.icon, required this.title, required this.subtitle});
   final IconData icon;
   final String title;
   final String subtitle;
-  final bool inSurface;
 
   @override
   Widget build(BuildContext context) {
@@ -443,7 +446,7 @@ class _Evidence extends StatelessWidget {
       label: '$title, $subtitle, conferido',
       excludeSemantics: true,
       child: Padding(
-        padding: EdgeInsets.only(bottom: inSurface ? 12 : 16),
+        padding: const EdgeInsets.only(bottom: 16),
         child: Row(children: [
           Icon(icon, size: CdfSize.icon, color: c.success),
           const SizedBox(width: 12),
@@ -463,8 +466,8 @@ class _Evidence extends StatelessWidget {
 
 /// Moldura da câmera frontal: guia oval; depois da captura, a foto (ou a
 /// ilustração da demonstração).
-class _Frame extends StatelessWidget {
-  const _Frame({required this.caption, this.photo, this.accepted = false});
+class PhotoFrame extends StatelessWidget {
+  const PhotoFrame({super.key, required this.caption, this.photo, this.accepted = false});
   final String caption;
   final CapturedPhoto? photo;
   final bool accepted;

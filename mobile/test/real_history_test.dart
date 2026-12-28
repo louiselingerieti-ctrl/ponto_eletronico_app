@@ -162,7 +162,6 @@ void main() {
       });
       await tapNav(t, 'Registrar');
       await tapText(t, 'Tirar foto');
-      await tapText(t, 'Usar esta foto');
       await tapText(t, 'Registrar ponto');
       await settleSimulated(t);
       expect(find.text('Recebido pelo servidor'), findsOneWidget);

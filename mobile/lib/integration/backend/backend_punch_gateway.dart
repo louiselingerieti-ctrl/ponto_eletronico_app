@@ -163,7 +163,7 @@ class BackendPunchGateway implements PunchGateway, AlarmScheduleGateway {
       canPunch: raw['canPunch'] as bool,
       nextKind: PunchKind.parse(raw['nextKind']),
       days: [for (final d in days) _day(d)],
-      punchesToday: [for (final p in punches) _punch(p)],
+      punchesToday: _withSelfConfirmed([for (final p in punches) _punch(p)], raw['selfConfirmedToday']),
       areas: [for (final a in areas) _area(a)],
     );
   }
@@ -223,6 +223,23 @@ class BackendPunchGateway implements PunchGateway, AlarmScheduleGateway {
     }
     final s = raw['breakStartsAt'], e = raw['breakEndsAt'];
     return s is String && e is String ? [BreakPlan(startsAt: s, endsAt: e)] : const [];
+  }
+
+  /// As horas que a pessoa confirmou com foto entram na ordem do dia, e o tipo de
+  /// cada batida passa a ser o da ordem, como o servidor faz. Servidor antigo: não vem.
+  static List<PunchRecord> _withSelfConfirmed(List<PunchRecord> punches, Object? raw) {
+    if (raw is! List || raw.isEmpty) return punches;
+    final day = [
+      ...punches.where((p) => p.confirmed),
+      for (final r in raw)
+        if (r is Map && r['id'] is String)
+          if (DateTime.tryParse('${r['at']}') case final at?)
+            PunchRecord(id: r['id'] as String, kind: PunchKind.entry, recordedAt: at.toUtc(), status: PunchStatus.confirmed, verdict: LocationVerdict.inside, gap: PunchGap.selfConfirmed),
+    ]..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
+    return [
+      for (final (i, p) in day.indexed) p.withKind(i.isEven ? PunchKind.entry : PunchKind.exit),
+      ...punches.where((p) => !p.confirmed),
+    ];
   }
 
   static PunchRecord _punch(Object? raw) {

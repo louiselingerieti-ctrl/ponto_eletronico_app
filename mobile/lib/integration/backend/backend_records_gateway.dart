@@ -152,6 +152,7 @@ class BackendRecordsGateway implements RecordsGateway {
             at: _date(raw['at']),
             reason: _str(raw, 'reason'),
             decidedByName: _str(raw, 'decidedByName'),
+            selfConfirmed: raw['selfConfirmed'] == true,
           )
       ],
       disregarded: [
@@ -576,6 +577,7 @@ class BackendRecordsGateway implements RecordsGateway {
       createdByName: _str(_map(m['createdBy']), 'name'),
       createdByEmployee: m['createdByEmployee'] == true,
       appliedDirectly: m['appliedDirectly'] == true,
+      selfConfirmed: m['selfConfirmed'] == true,
       canCancel: perms is Map && perms['canCancel'] == true,
       requestedEntry: m['requestedEntry'] is String ? m['requestedEntry'] as String : null,
       requestedExit: m['requestedExit'] is String ? m['requestedExit'] as String : null,

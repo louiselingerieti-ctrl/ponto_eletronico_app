@@ -29,7 +29,7 @@ enum PunchKind {
   static PunchKind parse(Object? v) => v == 'exit' ? PunchKind.exit : PunchKind.entry;
 }
 
-/// A volta do intervalo que não foi batida, contada pela própria pessoa.
+/// Uma hora do dia que não é marcação original.
 enum PunchGap {
   /// Pedido de correção esperando o RH.
   awaiting,
@@ -39,6 +39,9 @@ enum PunchGap {
 
   /// A pessoa bateu a saída e não disse a que horas voltou.
   missing,
+
+  /// Começou dentro da área e a própria pessoa confirmou com foto: já vale.
+  selfConfirmed,
 }
 
 enum PunchStatus { pendingFace, confirmed }
@@ -177,7 +180,7 @@ class PunchRecord {
   });
 
   /// null = batida de verdade. Senão, é a volta do almoço que a pessoa contou
-  /// (lunch_return.dart): só entra na ordem do dia, na tela e nos alarmes.
+  /// (lunch_return.dart) ou a batida que ela confirmou com foto: só entra na ordem do dia, na tela e nos alarmes.
   final PunchGap? gap;
 
   /// A mesma batida com o tipo pela ordem do dia.
@@ -364,7 +367,7 @@ class LocationResult {
 /// Resultado da câmera. A checagem de rosto é feita no aparelho e só confere
 /// que há UM rosto na foto; ela não identifica a pessoa.
 enum SelfieProblem {
-  cancelled('A selfie não foi tirada.'),
+  cancelled('A foto não foi tirada, seu ponto ainda não foi registrado.'),
   noFace('Não encontrei um rosto na foto. Fique de frente para a câmera, em um lugar iluminado, e tente de novo.'),
   manyFaces('Há mais de um rosto na foto. A selfie precisa ser só sua.'),
   tooLarge('A foto ficou grande demais para enviar. Tente de novo.'),

@@ -55,7 +55,13 @@ class AttemptTrail {
 
   /// Passou de uma etapa: o que impedia antes foi resolvido.
   void mark(AttemptStep step, {AttemptArea? area, String? linkId}) => _update((d, at) {
-        d.steps.putIfAbsent(step, () => at);
+        // Localizar de novo renova a hora: é ela que diz até quando a foto vale
+        // (o servidor guarda a primeira).
+        if (step == AttemptStep.located) {
+          d.steps[step] = at;
+        } else {
+          d.steps.putIfAbsent(step, () => at);
+        }
         d.problem = null;
         d.area = area ?? d.area;
         d.employmentLinkId = linkId ?? d.employmentLinkId;

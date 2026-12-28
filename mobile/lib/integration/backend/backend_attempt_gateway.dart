@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -11,7 +12,8 @@ import 'session_store.dart';
 /// - POST /v1/me/punch-attempts              → etapas (repetir completa a mesma tentativa)
 /// - GET  /v1/me/punch-attempts              → as que ficaram pela metade
 /// - POST /v1/me/punch-attempts/{id}/dismiss → "não era para bater"
-/// Nunca registra (log) cookie ou corpo de resposta.
+/// - POST /v1/me/punch-attempts/{id}/confirm → a foto faz valer o que começou dentro da área
+/// Nunca registra (log) cookie, foto ou corpo de resposta.
 class BackendAttemptGateway implements AttemptGateway {
   BackendAttemptGateway({required Uri baseUrl, required SessionStore store, http.Client? client, this.timeout = const Duration(seconds: 20)})
       : _base = baseUrl.replace(path: ''),
@@ -49,8 +51,16 @@ class BackendAttemptGateway implements AttemptGateway {
     } on http.ClientException {
       throw const AttemptException(retry: true);
     }
-    if (r.statusCode != expect) throw AttemptException(retry: _retry(r.statusCode));
+    if (r.statusCode != expect) throw AttemptException(retry: _retry(r.statusCode), code: _code(r));
     return r;
+  }
+
+  static String? _code(http.Response r) {
+    try {
+      return ((jsonDecode(utf8.decode(r.bodyBytes)) as Map)['error'] as Map)['code'] as String?;
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
@@ -74,6 +84,17 @@ class BackendAttemptGateway implements AttemptGateway {
   @override
   Future<void> dismiss(String tenantId, String id) => _call(tenantId, '$_path/$id/dismiss', body: const <String, Object?>{}, expect: 204);
 
+  @override
+  Future<DateTime?> confirm(String tenantId, String id, Uint8List photo) async {
+    final r = await _call(tenantId, '$_path/$id/confirm', body: {'dataBase64': base64Encode(photo)}, expect: 201);
+    try {
+      final items = (jsonDecode(utf8.decode(r.bodyBytes)) as Map)['items'] as List;
+      return DateTime.parse('${(items.single as Map)['at']}').toUtc();
+    } catch (_) {
+      return null; // já vale; só não veio a hora
+    }
+  }
+
   static UnfinishedAttempt? _attempt(Object? raw) {
     if (raw is! Map<String, Object?>) return null;
     final opened = DateTime.tryParse('${raw['openedAt']}'), last = DateTime.tryParse('${raw['lastAt']}');
@@ -86,6 +107,7 @@ class BackendAttemptGateway implements AttemptGateway {
       problem: AttemptProblem.parse(raw['problem']),
       openedAt: opened.toUtc(),
       lastAt: last.toUtc(),
+      confirmableAt: raw['confirmableAt'] is String ? DateTime.tryParse(raw['confirmableAt'] as String)?.toUtc() : null,
     );
   }
 }

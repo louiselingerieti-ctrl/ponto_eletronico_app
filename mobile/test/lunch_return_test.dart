@@ -99,7 +99,8 @@ void main() {
   Future<void> toConfirm(WidgetTester t) async {
     await tapNav(t, 'Registrar');
     await tapText(t, 'Tirar foto');
-    await tapText(t, 'Usar esta foto');
+    // Só falta mais uma tela quando a volta do almoço não foi batida.
+    if (find.text('Continuar').evaluate().isNotEmpty) await tapText(t, 'Continuar');
   }
 
   group('alarme da volta pela saída real', () {
@@ -205,9 +206,8 @@ void main() {
       final app = await open(t, '13:20', ['08:00', '12:02']);
       await tapText(t, 'Bater a volta agora');
       await tapText(t, 'Tirar foto');
-      await tapText(t, 'Usar esta foto');
       expect(question, findsNothing);
-      expect(find.text('Volta do almoço'), findsOneWidget);
+      expect(find.textContaining('Volta do almoço, '), findsOneWidget);
       await tapText(t, 'Registrar ponto');
       expect(find.text('Volta do almoço registrada às ${_local('13:20')}'), findsOneWidget);
       expect(app.records.created, isEmpty);
@@ -331,6 +331,30 @@ void main() {
       expect(find.text('Próxima batida: Saída do expediente'), findsOneWidget);
     });
 
+    testWidgets('a foto não registra, e a tela não anuncia o horário de agora', (t) async {
+      final app = await open(t, '15:12', ['08:00', '12:02']);
+      await tapNav(t, 'Registrar');
+      await tapText(t, 'Tirar foto');
+      expect(find.text('Confira sua foto'), findsOneWidget);
+      expect(find.text('Registrar ponto'), findsNothing);
+      expect(find.text('Você vai registrar'), findsNothing);
+      await capture(t, 'v2-68-foto-volta-esquecida-claro');
+      await tapText(t, 'Continuar');
+      expect(overdue, findsOneWidget);
+      expect(app.punch.punches, hasLength(2));
+    });
+
+    testWidgets('os 30 minutos passam com a foto aberta: o toque em registrar pergunta antes', (t) async {
+      final app = await open(t, '13:32', ['08:00', '12:02']);
+      await tapNav(t, 'Registrar');
+      await tapText(t, 'Tirar foto');
+      expect(find.text('Registrar ponto'), findsOneWidget);
+      app.punch.now = _utc('13:33');
+      await tapText(t, 'Registrar ponto');
+      expect(overdue, findsOneWidget);
+      expect(app.punch.punches, hasLength(2));
+    });
+
     testWidgets('volta atrasada de verdade: "Estou voltando agora" bate; até 30 minutos não pergunta', (t) async {
       await open(t, '13:32', ['08:00', '12:02']);
       await toConfirm(t);
@@ -429,7 +453,7 @@ void main() {
       await open(t, '17:01', ['08:00', '12:02', '13:00']);
       await toConfirm(t);
       expect(question, findsNothing);
-      expect(find.text('Saída do expediente'), findsOneWidget);
+      expect(find.textContaining('Saída do expediente, '), findsOneWidget);
     });
   });
 

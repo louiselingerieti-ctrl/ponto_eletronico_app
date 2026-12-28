@@ -25,6 +25,9 @@ const _link = '00000000-0000-4000-8000-0000000000b1';
 class FakePunchServer {
   final requests = <http.Request>[];
   final punches = <Map<String, Object?>>[];
+
+  /// Confirmadas com foto pela própria pessoa; null = servidor antigo.
+  List<Map<String, Object?>>? selfConfirmed;
   DateTime now = DateTime.utc(2026, 11, 11, 11, 0); // 08:00 em São Paulo
   bool hasArea = true;
   bool canPunch = true;
@@ -105,6 +108,7 @@ class FakePunchServer {
                     ]
                   : <Object>[],
               'punchesToday': punches,
+              'selfConfirmedToday': ?selfConfirmed,
             }
         ],
       };
@@ -528,7 +532,6 @@ void main() {
     Future<void> toConfirm(WidgetTester t) async {
       await tapNav(t, 'Registrar');
       await tapText(t, 'Tirar foto');
-      await tapText(t, 'Usar esta foto');
     }
 
     /// "Entrada registrada às 08:00", no relógio do aparelho de teste.
@@ -584,17 +587,18 @@ void main() {
 
       await tapText(t, 'Tirar foto');
       expect(find.text('Confira sua foto'), findsOneWidget);
-      expect(find.textContaining('Nenhum ponto foi salvo ainda.'), findsOneWidget);
-      await tapText(t, 'Usar esta foto');
+      expect(find.textContaining('Seu ponto ainda não foi registrado'), findsOneWidget);
+      // A foto já registra: não há mais a tela "Confirmar registro".
+      expect(find.text('Usar esta foto'), findsNothing);
+      expect(find.text('Confirmar registro'), findsNothing);
       // Como no terminal: a pessoa não escolhe Entrada ou Saída.
-      expect(find.text('Confirmar registro'), findsOneWidget);
       expect(find.text('Qual registro deseja fazer?'), findsNothing);
       // O nome mostrado vem da sequência (o servidor confirma), não de uma escolha.
       expect(find.text('Você vai registrar'), findsOneWidget);
-      expect(find.text('Entrada'), findsOneWidget);
+      expect(find.textContaining('Entrada, '), findsOneWidget);
       expect(find.text('Saída'), findsNothing);
       expect(find.text('Alterar tipo de registro'), findsNothing);
-      expect(find.textContaining('O sistema confirma pela sequência'), findsOneWidget);
+      expect(find.textContaining('O sistema confirma se é entrada ou saída pela sequência'), findsOneWidget);
       expect(writes(server), isEmpty, reason: 'nada é gravado antes de confirmar');
 
       await press(t, 'Registrar ponto');
@@ -654,7 +658,7 @@ void main() {
       expect(find.text('Previsto 12:00 pela sua escala'), findsOneWidget);
       await toConfirm(t);
       expect(find.text('Você vai registrar'), findsOneWidget);
-      expect(find.text('Saída para o almoço'), findsOneWidget);
+      expect(find.textContaining('Saída para o almoço, '), findsOneWidget);
       await press(t, 'Registrar ponto');
       expect(find.text(registered('Saída para o almoço', server.now)), findsOneWidget);
       expect(find.text('Bom almoço! Volta prevista às 13:02.'), findsOneWidget, reason: 'uma hora depois da saída real');
@@ -725,17 +729,17 @@ void main() {
       expect(find.text('Pedir correção do ponto').hitTestable(), findsOneWidget);
     });
 
-    testWidgets('foto sem rosto avisa; desistir da câmera não é erro; câmera indisponível bloqueia', (t) async {
+    testWidgets('foto sem rosto avisa; sair da câmera sem foto também; câmera indisponível bloqueia', (t) async {
       final (_, server, _, camera, _) = await pumpReal(t, setup: (_, _, c, _) => c.result = const SelfieResult.failed(SelfieProblem.noFace));
       await tapNav(t, 'Registrar');
       await tapText(t, 'Tirar foto');
       expect(find.textContaining('Não encontrei um rosto na foto'), findsOneWidget);
-      expect(find.text('Usar esta foto'), findsNothing);
+      expect(find.text('Confira sua foto'), findsNothing);
 
       camera.result = const SelfieResult.failed(SelfieProblem.cancelled);
       await tapText(t, 'Tirar foto');
       expect(find.textContaining('Não encontrei um rosto'), findsNothing);
-      expect(find.text('A selfie não foi tirada.'), findsNothing);
+      expect(find.textContaining('A foto não foi tirada, seu ponto ainda não foi registrado.'), findsOneWidget);
 
       camera.result = const SelfieResult.failed(SelfieProblem.unavailable);
       await tapText(t, 'Tirar foto');
@@ -1255,7 +1259,6 @@ void main() {
       await press(t, 'Bater a saída agora');
       expect(find.text('Agora, tire sua foto').hitTestable(), findsOneWidget);
       await tapText(t, 'Tirar foto');
-      await tapText(t, 'Usar esta foto');
       server.now = server.now.add(const Duration(minutes: 1));
       await press(t, 'Registrar ponto');
       expect(find.text(registered('Saída do expediente', server.now)), findsOneWidget);
@@ -1456,7 +1459,7 @@ void main() {
       expect(find.text('Escala de hoje: Sem escala definida'), findsOneWidget);
       expect(find.text(semEscalaAntes), findsOneWidget, reason: 'aviso na tela inicial');
       await toConfirm(t);
-      expect(find.text('Confirmar registro'), findsOneWidget);
+      expect(find.text('Confira sua foto'), findsOneWidget);
       expect(find.text(semEscalaAntes), findsOneWidget, reason: 'aviso antes de bater');
       await press(t, 'Registrar ponto');
       expect(find.text(registered('Entrada', server.now)), findsOneWidget);
@@ -1469,7 +1472,7 @@ void main() {
         final (_, server, _, _, _) = await pumpReal(t, setup: (s, _, _, _) => s.todayKind = kind);
         expect(find.text(semEscalaAntes), findsNothing);
         await toConfirm(t);
-        expect(find.text('Confirmar registro'), findsOneWidget);
+        expect(find.text('Confira sua foto'), findsOneWidget);
         expect(find.text(semEscalaAntes), findsNothing);
         await press(t, 'Registrar ponto');
         expect(server.punches.single['status'], 'confirmed');
@@ -1519,8 +1522,6 @@ void main() {
         await capture(t, 'ponto-2-foto-$suffix');
         await tapText(t, 'Tirar foto');
         await capture(t, 'ponto-3-conferir-$suffix');
-        await tapText(t, 'Usar esta foto');
-        await capture(t, 'ponto-4-confirmar-$suffix');
         await press(t, 'Registrar ponto');
         await capture(t, 'ponto-5-registrado-$suffix');
       });

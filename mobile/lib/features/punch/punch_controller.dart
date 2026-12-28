@@ -638,6 +638,13 @@ class PunchController extends ChangeNotifier {
     if (t != null && !_loading) await load(t);
   }
 
+  /// Uma leitura nova mesmo com outra em andamento, que pode ter saído antes do
+  /// que acabou de mudar.
+  Future<void> reload() async {
+    final t = _tenantId;
+    if (t != null) await load(t);
+  }
+
   /// Aceite (em resposta a um toque): pede a permissão de notificações e,
   /// se a pessoa aceitar, a de alarme exato (para o aviso chegar na hora
   /// certa). Recusar qualquer uma não trava nada.
@@ -809,6 +816,20 @@ class PunchController extends ChangeNotifier {
     final roles = dayRoles([for (final p in done) (at: p.recordedAt, kind: p.kind)], plan: link.today, closed: leaveOf(link.employmentLinkId)?.state == LeaveState.done);
     return {for (final (i, p) in done.indexed) p.id: roles[i]};
   }
+
+  /// Que batida de hoje seria a de [at], pela ordem do dia; null = sem jornada.
+  PunchRole? roleAt(String linkId, DateTime at) {
+    final link = _attendance?.links.where((l) => l.employmentLinkId == linkId).firstOrNull;
+    if (link == null) return null;
+    final others = [for (final p in _confirmedToday(link)) p.recordedAt];
+    final index = others.where((t) => !t.isAfter(at)).length;
+    final day = [...others.take(index), at, ...others.skip(index)];
+    return dayRoles([for (final (i, t) in day.indexed) (at: t, kind: i.isEven ? PunchKind.entry : PunchKind.exit)], plan: link.today)[index];
+  }
+
+  /// A hora [at] já vale hoje porque a própria pessoa a confirmou com foto.
+  bool selfConfirmedAt(String linkId, DateTime at) =>
+      _attendance?.links.any((l) => l.employmentLinkId == linkId && l.punchesToday.any((p) => p.gap == PunchGap.selfConfirmed && p.recordedAt.isAtSameMomentAs(at))) ?? false;
 
   /// A próxima batida de hoje do vínculo [linkId] (ou do primeiro que pode
   /// bater ponto), se fosse feita agora, e o horário previsto na escala.
