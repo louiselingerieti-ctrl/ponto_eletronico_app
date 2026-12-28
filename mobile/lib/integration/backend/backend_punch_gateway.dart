@@ -115,7 +115,7 @@ class BackendPunchGateway implements PunchGateway, AlarmScheduleGateway {
 
   @override
   Future<PunchRecord> register(String tenantId,
-      {required String employmentLinkId, required String clientEventId, required DeviceLocation? location}) async {
+      {required String employmentLinkId, required String clientEventId, required DeviceLocation? location, Duration? locationAge}) async {
     final headers = await _headers(tenantId, write: true);
     final body = jsonEncode({
       'employmentLinkId': employmentLinkId,
@@ -129,6 +129,8 @@ class BackendPunchGateway implements PunchGateway, AlarmScheduleGateway {
               if (location.accuracyM != null) 'accuracyM': location.accuracyM,
               'mock': location.mock,
             },
+      // Os segundos, e não a hora: o relógio do aparelho não conta.
+      if (location != null && locationAge != null && !locationAge.isNegative) 'locationAgeSeconds': locationAge.inSeconds,
     });
     final r = await _send(() => _client.post(_u('/v1/me/punches'), headers: headers, body: body));
     if (r.statusCode != 201 && r.statusCode != 200) throw PunchException(_failure(r));
@@ -245,6 +247,7 @@ class BackendPunchGateway implements PunchGateway, AlarmScheduleGateway {
       faceDeadline: deadline?.toUtc(),
       fromTerminal: raw['source'] == 'terminal',
       byCode: raw['identificationMethod'] == 'code',
+      locatedAt: raw['locatedAt'] is String ? DateTime.tryParse(raw['locatedAt'] as String)?.toUtc() : null,
     );
   }
 

@@ -127,6 +127,67 @@ void main() {
     });
   });
 
+  group('chegada na área a tempo', () {
+    const card = ValueKey('arrival-card');
+    const text = 'Localização identificada às 08:04, dentro da tolerância.';
+    Map<String, Object?> score(List<Object> arrivals) => {
+          'today': '2026-11-11',
+          'streak': {'current': 1, 'best': 1, 'status': 'active', 'recent': <Object>[]},
+          'month': {
+            'from': '2026-11-01', 'to': '2026-11-10', 'score': 100, 'tier': 'great', 'parts': null, 'scheduledDays': 1, 'presentDays': 1, 'absences': 0, //
+            'onTimeDays': 1, 'completeDays': 1, 'justifiedDays': 0, 'achievements': <Object>[], 'occurrences': <Object>[], 'arrivals': arrivals,
+          },
+        };
+
+    testWidgets('histórico: só o dia avisado mostra que o atraso não foi descontado; a batida continua 08:07', (t) async {
+      await pumpRealApp(t, setup: (_, _, r) {
+        r.punches.addAll([FakeRecordsServer.punch(1, '2026-11-10T11:07:00.000Z'), FakeRecordsServer.punch(2, '2026-11-09T11:07:00.000Z')]);
+        r.score = score([{'date': '2026-11-10', 'locatedAt': '2026-11-10T11:04:00.000Z'}]);
+      });
+      await tapNav(t, 'Histórico');
+      await pickDay(t, '2026-11-10');
+      expect(find.byKey(card), findsOneWidget);
+      expect(find.text('Atraso não descontado'), findsOneWidget);
+      expect(find.text(text), findsOneWidget);
+      expect(find.text('08:07'), findsOneWidget);
+      await pickDay(t, '2026-11-09');
+      expect(find.byKey(card), findsNothing);
+    });
+
+    Future<RealApp> register(WidgetTester t, {DateTime? locatedAt, Map<String, Object?>? body}) async {
+      final app = await pumpRealApp(t, setup: (_, p, r) {
+        p.now = DateTime.utc(2026, 11, 11, 11, 7);
+        p.locatedAt = locatedAt;
+        r.score = body;
+      });
+      await tapNav(t, 'Registrar');
+      await tapText(t, 'Tirar foto');
+      await tapText(t, 'Usar esta foto');
+      await tapText(t, 'Registrar ponto');
+      await settleSimulated(t);
+      expect(find.text('Recebido pelo servidor'), findsOneWidget);
+      return app;
+    }
+
+    final today = score([{'date': '2026-11-11', 'locatedAt': '2026-11-11T11:04:00.000Z'}]);
+    testWidgets('ao registrar: a tela de confirmação já avisa', (t) async {
+      await register(t, locatedAt: DateTime.utc(2026, 11, 11, 11, 4), body: today);
+      expect(find.text(text), findsOneWidget);
+    });
+    testWidgets('ao registrar com servidor antigo, sem atraso perdoado ou sem resposta: tudo como antes', (t) async {
+      await register(t, body: today);
+      expect(find.byKey(card), findsNothing);
+    });
+    testWidgets('servidor diz que não se aplica: nada aparece', (t) async {
+      await register(t, locatedAt: DateTime.utc(2026, 11, 11, 11, 6), body: score([]));
+      expect(find.byKey(card), findsNothing);
+    });
+    testWidgets('sem a resposta da assiduidade: o ponto vale e nada aparece', (t) async {
+      await register(t, locatedAt: DateTime.utc(2026, 11, 11, 11, 4));
+      expect(find.byKey(card), findsNothing);
+    });
+  });
+
   testWidgets('a seta do mês anterior busca o mês de antes', (t) async {
     final app = await pumpRealApp(t, setup: (_, _, r) => r.punches.add(FakeRecordsServer.punch(9, '2026-10-20T11:00:00.000Z')));
     await tapNav(t, 'Histórico');

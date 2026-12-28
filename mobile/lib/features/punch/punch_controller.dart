@@ -910,7 +910,7 @@ class PunchController extends ChangeNotifier {
     if (bytes == null || linkId == null) return const CommitOutcome.failed('Faltam a localização ou a foto deste registro.', CommitRecovery.restart);
     try {
       final record = _provisional[draft.attemptId] ??
-          await _d.gateway.register(t, employmentLinkId: linkId, clientEventId: draft.attemptId, location: draft.location.location);
+          await _d.gateway.register(t, employmentLinkId: linkId, clientEventId: draft.attemptId, location: draft.location.location, locationAge: _d.now().difference(draft.location.at));
       _provisional[draft.attemptId] = record;
       PunchRecord done;
       try {
@@ -945,6 +945,10 @@ class PunchController extends ChangeNotifier {
         serverNote: done.flagged ? '${done.locationText}. O ponto fica sinalizado para o RH avaliar.' : null,
         noSchedule: noScheduleToday(linkId),
         leftToday: leaveOf(linkId)?.state == LeaveState.done,
+        // Só a primeira entrada do dia pode ter o atraso perdoado pela chegada.
+        arrivalCheck: link != null && done.locatedAt != null && done.kind == PunchKind.entry && link.punchesToday.where((p) => p.confirmed).length == 1
+            ? (linkId: linkId, date: _attendance!.today)
+            : null,
         stayOut: link != null && canStayOut(link) ? () => leaveEarly(link) : null,
       ));
     } on PunchException catch (e) {

@@ -119,10 +119,14 @@ class RegistrationDraft {
 @immutable
 class RegistrationReceipt {
   const RegistrationReceipt(
-      {required this.kind, required this.recordedAt, required this.areaName, required this.received, this.serverNote, this.noSchedule = false, this.role, this.nextPlanned, this.leftToday = false, this.stayOut, this.punchId});
+      {required this.kind, required this.recordedAt, required this.areaName, required this.received, this.serverNote, this.noSchedule = false, this.role, this.nextPlanned, this.leftToday = false, this.stayOut, this.arrivalCheck, this.punchId});
 
   /// A batida no servidor (null na demonstração).
   final String? punchId;
+
+  /// Vale perguntar ao servidor se a chegada na área a tempo evitou o atraso
+  /// desta entrada; null = não se aplica.
+  final ({String linkId, String date})? arrivalCheck;
 
   /// A pessoa avisou que não volta hoje: nenhum alarme toca mais.
   final bool leftToday;
