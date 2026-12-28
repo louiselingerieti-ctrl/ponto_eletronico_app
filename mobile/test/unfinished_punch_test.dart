@@ -14,7 +14,7 @@ import 'package:http/testing.dart';
 
 import 'attempt_trail_test.dart' show FakeAttemptGateway;
 import 'fakes/real_app.dart';
-import 'punch_flow_test.dart' show FakeCamera;
+import 'punch_flow_test.dart' show FakeCamera, FakePunchServer;
 import 'support.dart';
 
 UnfinishedAttempt attempt(String id, {String workDate = '2026-11-11', int minute = 2, String? link, AttemptProblem? problem, String stage = 'review', DateTime? confirmableAt}) => UnfinishedAttempt(
@@ -99,14 +99,16 @@ void main() {
   });
 
   group('começou dentro da área: confirma com foto, sem solicitação', () {
-    // O relógio dos testes está às 08:00; a tentativa foi às 07:56.
+    // O relógio dos testes está às 08:00: entrou às 06:00 e tentou sair às 07:56.
+    void entered(Object? _, FakePunchServer p, Object? _) =>
+        p.punches.add({'id': 'p1', 'kind': 'entry', 'recordedAt': '2026-11-11T09:00:00.000Z', 'status': 'confirmed', 'locationStatus': 'inside'});
     final at = DateTime.utc(2026, 11, 11, 10, 56);
     FakeAttemptGateway started() => FakeAttemptGateway()..unfinished = [attempt('a', confirmableAt: at)];
 
     testWidgets('o cartão oferece confirmar; pedir correção só se o horário for outro', (t) async {
-      await pumpRealApp(t, attempts: started());
+      await pumpRealApp(t, attempts: started(), setup: entered);
       expect(find.text('Você começou a bater às 07:56'), findsOneWidget);
-      expect(find.text('Você estava na empresa, mas faltou terminar. Confirme com uma foto.'), findsOneWidget);
+      expect(find.text('Você estava na empresa, mas faltou terminar. Confirme com uma foto até 08:26.'), findsOneWidget);
       expect(find.textContaining('Pedir correção'), findsNothing);
       await capture(t, 'v2-53-comecou-a-bater-claro');
       await tapText(t, 'O horário certo é outro');
@@ -115,7 +117,7 @@ void main() {
 
     testWidgets('foto, "Confirmar 07:56" e pronto: vale, entra no dia e o aviso some', (t) async {
       final g = started();
-      final app = await pumpRealApp(t, attempts: g, setup: (_, p, _) => p.selfConfirmed = []);
+      final app = await pumpRealApp(t, attempts: g, setup: entered);
       g.onConfirm = (_) {
         g.unfinished = const [];
         app.punch.selfConfirmed = [
@@ -124,26 +126,26 @@ void main() {
       };
       await tapText(t, 'Confirmar 07:56');
       expect(find.text('Confirme com uma foto'), findsOneWidget);
-      expect(find.text('Vai valer: Entrada, 07:56'), findsOneWidget);
+      expect(find.text('Vai valer: Saída do expediente, 07:56'), findsOneWidget);
       expect(g.confirmed, isEmpty, reason: 'só vale depois que a pessoa confirma a foto');
       await capture(t, 'v2-54-confirmar-com-foto-claro');
       await tapText(t, 'Confirmar 07:56');
       expect(g.confirmed.single.id, 'a');
       expect(g.confirmed.single.photo, isNotEmpty);
-      expect(find.text('Entrada confirmada às 07:56'), findsOneWidget);
+      expect(find.text('Saída do expediente confirmada às 07:56'), findsOneWidget);
       expect(find.text('Já vale. Não precisa de solicitação.'), findsOneWidget);
       await capture(t, 'v2-55-confirmada-claro');
       await tapText(t, 'Voltar ao início');
       expect(card, findsNothing);
-      expect(find.text('Entrada às ${DatesPt.hm(at.toLocal())}'), findsOneWidget);
+      expect(find.text('Saída do expediente às ${DatesPt.hm(at.toLocal())}'), findsOneWidget);
       expect(find.text('Confirmada por você, com foto'), findsOneWidget);
-      expect(app.punch.punches, isEmpty, reason: 'não cria marcação original');
+      expect(app.punch.punches, hasLength(1), reason: 'não cria marcação original');
     });
 
     testWidgets('câmera fechada sem foto: avisa e nada é enviado', (t) async {
       final g = started();
       final camera = FakeCamera()..result = const SelfieResult.failed(SelfieProblem.cancelled);
-      await pumpRealApp(t, attempts: g, camera: camera);
+      await pumpRealApp(t, attempts: g, camera: camera, setup: entered);
       await tapText(t, 'Confirmar 07:56');
       expect(find.text('A foto não foi tirada, seu ponto ainda não foi registrado.'), findsOneWidget);
       expect(find.text('Confirmar 07:56'), findsNothing);
@@ -153,7 +155,7 @@ void main() {
 
     testWidgets('sem internet: diz que ainda não vale e a mesma foto pode ser enviada de novo', (t) async {
       final g = started();
-      await pumpRealApp(t, attempts: g);
+      await pumpRealApp(t, attempts: g, setup: entered);
       await tapText(t, 'Confirmar 07:56');
       g.failure = const AttemptException(retry: true);
       await tapText(t, 'Confirmar 07:56');
@@ -165,7 +167,7 @@ void main() {
 
     testWidgets('a resposta se perdeu, mas o servidor já tinha aceitado: diz que vale', (t) async {
       final g = started();
-      final app = await pumpRealApp(t, attempts: g);
+      final app = await pumpRealApp(t, attempts: g, setup: entered);
       await tapText(t, 'Confirmar 07:56');
       app.punch.selfConfirmed = [
         {'id': 'item', 'at': at.toIso8601String()}
@@ -177,7 +179,7 @@ void main() {
 
     testWidgets('o servidor recusa: explica o que fazer', (t) async {
       final g = started();
-      await pumpRealApp(t, attempts: g);
+      await pumpRealApp(t, attempts: g, setup: entered);
       await tapText(t, 'Confirmar 07:56');
       for (final (code, text) in [
         ('adjustment_pending_conflict', 'uma solicitação deste dia esperando o RH'),
@@ -189,19 +191,28 @@ void main() {
       }
     });
 
-    testWidgets('na entrada vale a primeira vez; na saída, a última', (t) async {
-      final later = DateTime.utc(2026, 11, 11, 10, 58);
-      final both = [attempt('a', confirmableAt: at), attempt('b', minute: 9, confirmableAt: later)];
-      await pumpRealApp(t, attempts: FakeAttemptGateway()..unfinished = both);
-      expect(find.text('Confirmar 07:56'), findsOneWidget);
-      await pumpRealApp(t, attempts: FakeAttemptGateway()..unfinished = both, setup: (_, p, _) {
-        p.punches.add({'id': 'p1', 'kind': 'entry', 'recordedAt': '2026-11-11T09:00:00.000Z', 'status': 'confirmed', 'locationStatus': 'inside'});
-      });
+    testWidgets('duas vezes dentro da área: vale a última, com o prazo dela', (t) async {
+      final both = [attempt('a', confirmableAt: at), attempt('b', minute: 9, confirmableAt: DateTime.utc(2026, 11, 11, 10, 58))];
+      await pumpRealApp(t, attempts: FakeAttemptGateway()..unfinished = both, setup: entered);
       expect(find.text('Confirmar 07:58'), findsOneWidget);
+      expect(find.textContaining('até 08:28'), findsOneWidget);
+    });
+
+    testWidgets('o prazo acabou com a tela aberta: ao voltar, o cartão oferece a correção', (t) async {
+      final g = started();
+      await pumpRealApp(t, attempts: g, setup: entered);
+      await tapText(t, 'Confirmar 07:56');
+      g
+        ..onConfirm = ((_) => throw const AttemptException(retry: false, code: 'attempt_not_confirmable'))
+        ..unfinished = [attempt('a')];
+      await tapText(t, 'Confirmar 07:56');
+      expect(find.textContaining('não pode mais ser confirmado com foto'), findsOneWidget);
+      await tapText(t, 'Voltar');
+      expect(find.textContaining('Pedir correção para'), findsOneWidget);
     });
 
     testWidgets('a última foi fora da área, mas antes houve uma dentro: oferece a de dentro', (t) async {
-      await pumpRealApp(t, attempts: FakeAttemptGateway()..unfinished = [attempt('a', confirmableAt: at), attempt('b', minute: 9, problem: AttemptProblem.outsideArea)]);
+      await pumpRealApp(t, attempts: FakeAttemptGateway()..unfinished = [attempt('a', confirmableAt: at), attempt('b', minute: 9, problem: AttemptProblem.outsideArea)], setup: entered);
       expect(find.text('Confirmar 07:56'), findsOneWidget);
     });
   });

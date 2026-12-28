@@ -77,6 +77,8 @@ class UnfinishedController extends ChangeNotifier {
       switch (e.code) {
         case 'attempt_not_confirmable' || 'punch_attempt_not_found':
           if (await alreadyCounts()) return (at: a.confirmableAt, problem: null, retakePhoto: false);
+          // O prazo pode ter acabado com a tela aberta: o cartão volta a oferecer a correção.
+          await refresh();
           return refused('Este ponto não pode mais ser confirmado com foto. Se a hora ainda faltar, volte e peça a correção.');
         case 'adjustment_pending_conflict':
           return refused('Você tem uma solicitação deste dia esperando o RH. Este ponto só pode ser confirmado depois que ela for decidida ou cancelada.');

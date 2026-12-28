@@ -13,7 +13,7 @@ import '../registration/register_page.dart' show PhotoFrame;
 import '../registration/registration_models.dart';
 import 'attempt_models.dart';
 
-/// Confirma com uma foto o ponto que a pessoa começou dentro da área e não
+/// Confirma com uma foto a saída que a pessoa começou dentro da área e não
 /// terminou: vale na hora, sem solicitação. A hora é a do servidor.
 class ConfirmAttemptPage extends StatefulWidget {
   const ConfirmAttemptPage({super.key, required this.attempt, required this.linkId, required this.role});

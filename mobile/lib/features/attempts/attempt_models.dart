@@ -4,8 +4,8 @@ import 'package:flutter/foundation.dart' show immutable;
 
 /// Ponto começado e não terminado (servidor: módulo punch-attempts, migração
 /// 0064). É só apoio: não é marcação, não conta horas e só vira batida por
-/// pedido de correção aprovado ou, se começou dentro da área, quando a própria
-/// pessoa confirma com uma foto no mesmo dia (0070). Sem foto e sem coordenadas.
+/// pedido de correção aprovado ou, se é uma saída começada dentro da área, quando a
+/// própria pessoa confirma com uma foto em até 30 minutos (0070). Sem foto e sem coordenadas.
 
 /// Até onde a pessoa chegou, em ordem. [field] é o nome no servidor.
 enum AttemptStep {
@@ -82,6 +82,10 @@ class AttemptDraft {
     return d;
   }
 }
+
+/// Prazo do servidor para confirmar com foto (CONFIRM_WINDOW_MIN no backend);
+/// aqui é só o aviso.
+const confirmWindow = Duration(minutes: 30);
 
 /// Uma tentativa que o servidor diz que ficou pela metade.
 @immutable

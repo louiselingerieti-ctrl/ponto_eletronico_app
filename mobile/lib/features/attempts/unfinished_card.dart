@@ -8,13 +8,15 @@ import '../../shared/icons/lucide.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
 import '../records/history_model.dart' show clockSp, shortDay;
+import 'attempt_models.dart' show confirmWindow;
 import 'confirm_attempt_page.dart';
 import 'unfinished_controller.dart';
 
 /// Lembra a pessoa do ponto que ela começou e não terminou. Some quando há um
 /// ponto que vale perto do horário, quando ela pede a correção ou quando diz
-/// que não era para bater. Se começou dentro da área hoje, ela mesma confirma
-/// com uma foto, sem solicitação.
+/// que não era para bater. Uma saída começada dentro da área ela mesma confirma
+/// com uma foto em até 30 minutos, sem solicitação; quem decide se pode é o
+/// servidor (confirmableAt). Entrada e volta seguem por correção.
 class UnfinishedCard extends StatelessWidget {
   const UnfinishedCard({super.key, required this.controller});
   final UnfinishedController controller;
@@ -29,10 +31,9 @@ class UnfinishedCard extends StatelessWidget {
           if (link == null || group.isEmpty) return const SizedBox.shrink();
           final c = context.cdf;
           final first = group.first, last = group.last;
-          // Na entrada vale a primeira vez em que esteve na área; na saída, a última.
-          final inside = [for (final a in group) if (a.confirmableAt != null) a];
-          final role = inside.isEmpty ? null : s.punch?.roleAt(link.employmentLinkId, inside.first.confirmableAt!);
-          final confirmable = inside.isEmpty || !link.canPunch ? null : (role?.isEntry ?? true ? inside.first : inside.last);
+          // Vale a última vez em que esteve na área.
+          final confirmable = link.canPunch ? group.where((a) => a.confirmableAt != null).lastOrNull : null;
+          final role = confirmable == null ? null : s.punch?.roleAt(link.employmentLinkId, confirmable.confirmableAt!);
           final time = clockSp(confirmable?.confirmableAt ?? first.openedAt);
           final today = first.workDate == s.punch?.attendance?.today;
           final why = last.problem == null ? '' : '${last.problem!.text}. ';
@@ -61,7 +62,7 @@ class UnfinishedCard extends StatelessWidget {
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           H2(confirmable != null ? 'Você começou a bater às $time' : 'Seu ponto ${today ? '' : 'de ${shortDay(first.workDate)} '}das $time não foi finalizado', size: 21),
-                          BodyText(confirmable != null ? 'Você estava na empresa, mas faltou terminar. Confirme com uma foto.' : 'Você parou ${last.stoppedAt}. ${why}Ele ainda não vale.', top: 4),
+                          BodyText(confirmable != null ? 'Você estava na empresa, mas faltou terminar. Confirme com uma foto até ${clockSp(confirmable.confirmableAt!.add(confirmWindow))}.' : 'Você parou ${last.stoppedAt}. ${why}Ele ainda não vale.', top: 4),
                         ]),
                       ),
                     ]),
