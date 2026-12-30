@@ -15,7 +15,6 @@ import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import org.json.JSONObject
 import java.io.File
 
 class MainActivity : FlutterActivity() {
@@ -91,6 +90,7 @@ class MainActivity : FlutterActivity() {
                     // Alarme por cima de outros apps (ver AlarmWindow).
                     "overAppsAllowed" -> result.success(AlarmWindow.allowed(this))
                     "requestOverApps" -> askOverApps(result)
+                    "openChannel" -> openChannel(call.argument<String>("id"), result)
                     "ringing" -> result.success(AlarmWindow.ringing(this))
                     "unlock" -> {
                         overOtherApp = false // a pessoa segue no app
@@ -215,6 +215,8 @@ class MainActivity : FlutterActivity() {
                                 "background" to PresenceGeofence.hasBackground(this),
                                 "servicesOn" to PresenceGeofence.servicesOn(this),
                                 "configured" to PresenceGeofence.configured(this),
+                                "watched" to PresenceGeofence.watched(this),
+                                "watchedAtMs" to PresenceGeofence.watchedAtMs(this),
                             )
                         )
                         "requestFine" -> askPermissions(
@@ -232,7 +234,7 @@ class MainActivity : FlutterActivity() {
                             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             result.success(null)
                         }
-                        "start" -> PresenceGeofence.start(this, JSONObject(call.argument<String>("config") ?: error("config ausente"))) { ok -> result.success(ok) }
+                        "start" -> PresenceGeofence.start(this, call.argument<String>("config") ?: error("config ausente")) { ok -> result.success(ok) }
                         "stop" -> {
                             PresenceGeofence.stop(this, call.argument<Boolean>("discard") == true)
                             result.success(null)
@@ -266,10 +268,35 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private var channelWait: MethodChannel.Result? = null
+
+    /** Abre os ajustes de um tipo de notificação do app; responde quando a pessoa volta. */
+    private fun openChannel(id: String?, result: MethodChannel.Result) {
+        if (id == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return result.success(null)
+        channelWait?.success(null)
+        channelWait = result
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, id),
+                REQUEST_CHANNEL,
+            )
+        } catch (e: android.content.ActivityNotFoundException) {
+            channelWait = null
+            result.success(null)
+        }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_CHANNEL) {
+            channelWait?.success(null)
+            channelWait = null
+        }
         if (requestCode != REQUEST_OVER_APPS) return
         overAppsWait?.success(AlarmWindow.allowed(this))
         overAppsWait = null
@@ -306,5 +333,6 @@ class MainActivity : FlutterActivity() {
         private const val REQUEST_FINE = 7101
         private const val REQUEST_BACKGROUND = 7102
         private const val REQUEST_OVER_APPS = 7103
+        private const val REQUEST_CHANNEL = 7104
     }
 }

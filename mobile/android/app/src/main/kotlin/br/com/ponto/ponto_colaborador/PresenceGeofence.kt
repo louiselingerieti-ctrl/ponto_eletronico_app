@@ -33,6 +33,9 @@ object PresenceGeofence {
     private const val PREFS = "presence_geofence"
     private const val KEY_CONFIG = "config"
     private const val KEY_PENDING = "pending"
+    /** A configuração que o sistema está vigiando agora, e desde quando. */
+    private const val KEY_WATCHED = "watched"
+    private const val KEY_WATCHED_AT = "watched_at"
     /** O Android não detecta bem área menor que isso. */
     private const val MIN_RADIUS_M = 150f
     /** Limite do sistema por app. */
@@ -59,6 +62,17 @@ object PresenceGeofence {
 
     fun configured(context: Context) = prefs(context).getString(KEY_CONFIG, null) != null
 
+    /** A configuração vigiada agora, ou null se é preciso cadastrar as áreas (de novo). */
+    fun watched(context: Context): String? {
+        // Sem permissão ou com a localização desligada o sistema pode ter largado as áreas.
+        if (!hasFine(context) || !hasBackground(context) || !servicesOn(context)) forgetWatched(context)
+        return prefs(context).getString(KEY_WATCHED, null)
+    }
+
+    fun watchedAtMs(context: Context): Long = prefs(context).getLong(KEY_WATCHED_AT, 0)
+
+    fun forgetWatched(context: Context) = prefs(context).edit().remove(KEY_WATCHED).remove(KEY_WATCHED_AT).apply()
+
     private fun pendingIntent(context: Context): PendingIntent {
         val intent = Intent(context, PresenceGeofenceReceiver::class.java).setAction(ACTION_TRANSITION)
         // O sistema completa o Intent com o evento: precisa ser mutável (Android 12+).
@@ -67,8 +81,9 @@ object PresenceGeofence {
     }
 
     /** Guarda a configuração e cadastra as áreas. Chama [done] com true se o sistema aceitou. */
-    fun start(context: Context, config: JSONObject, done: (Boolean) -> Unit) {
-        prefs(context).edit().putString(KEY_CONFIG, config.toString()).apply()
+    fun start(context: Context, config: String, done: (Boolean) -> Unit) {
+        JSONObject(config).getJSONArray("areas") // estragada: falha aqui, antes de guardar
+        prefs(context).edit().putString(KEY_CONFIG, config).apply()
         register(context, done)
     }
 
@@ -76,6 +91,7 @@ object PresenceGeofence {
     @SuppressLint("MissingPermission")
     fun register(context: Context, done: (Boolean) -> Unit = {}) {
         val raw = prefs(context).getString(KEY_CONFIG, null)
+        forgetWatched(context)
         if (raw == null || !hasFine(context) || !hasBackground(context)) return done(false)
         val areas = JSONObject(raw).getJSONArray("areas")
         val fences = (0 until minOf(areas.length(), MAX_AREAS)).map { i ->
@@ -95,7 +111,11 @@ object PresenceGeofence {
             val request = GeofencingRequest.Builder().setInitialTrigger(0).addGeofences(fences).build()
             try {
                 client.addGeofences(request, intent)
-                    .addOnSuccessListener { done(true) }
+                    .addOnSuccessListener {
+                        // Desligada ou trocada enquanto o sistema respondia: não vale mais.
+                        if (prefs(context).getString(KEY_CONFIG, null) == raw) prefs(context).edit().putString(KEY_WATCHED, raw).putLong(KEY_WATCHED_AT, System.currentTimeMillis()).apply()
+                        done(true)
+                    }
                     .addOnFailureListener { done(false) }
             } catch (_: SecurityException) {
                 done(false)
@@ -106,7 +126,7 @@ object PresenceGeofence {
     /** Desliga: tira as áreas do sistema e esquece a configuração. [discard] também apaga a fila (ao sair da conta). */
     fun stop(context: Context, discard: Boolean) {
         LocationServices.getGeofencingClient(context).removeGeofences(pendingIntent(context))
-        val edit = prefs(context).edit().remove(KEY_CONFIG)
+        val edit = prefs(context).edit().remove(KEY_CONFIG).remove(KEY_WATCHED).remove(KEY_WATCHED_AT)
         if (discard) edit.remove(KEY_PENDING)
         edit.apply()
     }
@@ -155,7 +175,7 @@ class PresenceGeofenceReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val event = GeofencingEvent.fromIntent(intent) ?: return
         // Erro (ex.: localização desligada): o sistema tira as áreas; o app recadastra ao abrir.
-        if (event.hasError()) return
+        if (event.hasError()) return PresenceGeofence.forgetWatched(context)
         val transition = when (event.geofenceTransition) {
             Geofence.GEOFENCE_TRANSITION_ENTER -> "enter"
             Geofence.GEOFENCE_TRANSITION_EXIT -> "exit"

@@ -750,6 +750,15 @@ abstract interface class PunchReminders {
   /// quando a pessoa volta.
   Future<bool> requestOverApps();
 
+  /// O aviso de 5 min antes foi desligado, posto no silencioso ou ficou sem
+  /// vibrar nas notificações do Android? É separado do alarme: um pode estar
+  /// desligado e o outro não. Não pede nada.
+  Future<bool> beforeSilenced();
+
+  /// Abre os ajustes do Android desse aviso (só em resposta a um toque);
+  /// responde como [beforeSilenced] quando a pessoa volta.
+  Future<bool> openBeforeSettings();
+
   /// Toca o alarme agora, por poucos segundos, para a pessoa ouvir o som.
   Future<void> testAlarm();
 

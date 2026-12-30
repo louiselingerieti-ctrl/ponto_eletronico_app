@@ -257,6 +257,8 @@ class _PunchLine extends StatelessWidget {
 const overAppsHelp = 'Ainda não liberado. Se o Android mostrar "Configuração restrita", abra Configurações › Apps › Ponto Casa do Futuro, '
     'toque nos três pontinhos, em "Permitir configurações restritas", e tente de novo.';
 
+const beforeSilencedText = 'O aviso de 5 minutos antes está desligado, silencioso ou sem vibrar nas notificações do Android.';
+
 /// Avisos do ponto: o celular lembra 5 min antes e toca um ALARME na hora e
 /// 10 min depois de cada marcação da escala (o último só se ainda não bateu).
 class _RemindersRow extends StatelessWidget {
@@ -272,6 +274,10 @@ class _RemindersRow extends StatelessWidget {
             ? 'Avisos do ponto: ativados. Não há horário de escala nos próximos dias.'
             : 'Avisos do ponto: ativados. O celular lembra 5 minutos antes e toca um alarme na hora e 10 minutos depois se você esquecer '
                 '($n ${n == 1 ? 'aviso agendado' : 'avisos agendados'}).'),
+        if (controller.beforeSilenced) ...[
+          const Note('$beforeSilencedText O alarme da hora continua.'),
+          TextAction('Ligar o aviso de 5 minutos', onPressed: controller.fixBefore),
+        ],
         if (!controller.remindersOnTime) ...[
           const Note('Sem a permissão de alarmes, o aviso pode atrasar alguns minutos.'),
           TextAction('Permitir alarmes na hora certa', onPressed: controller.enableOnTime),
