@@ -10,7 +10,8 @@ import '../../features/punch/punch_models.dart' show WorkArea;
 /// a saída ficam numa fila no aparelho até o app enviar.
 /// Fora do Android (testes, outra plataforma): tudo desligado.
 class AndroidGeofenceDevice implements GeofenceDevice {
-  const AndroidGeofenceDevice();
+  const AndroidGeofenceDevice({this._now = DateTime.now});
+  final DateTime Function() _now;
 
   static const _channel = MethodChannel('br.com.ponto.colaborador/presence');
 
@@ -38,15 +39,28 @@ class AndroidGeofenceDevice implements GeofenceDevice {
   @override
   Future<void> openSettings() => _call<void>('openSettings');
 
+  /// De tempos em tempos cadastra de novo mesmo sem mudança: se o sistema
+  /// largou as áreas sem avisar, a chegada volta a ser anotada.
+  static const _renewAfter = Duration(days: 30);
+
+  /// Áreas já vigiadas ficam como estão. Cadastrar de novo faz o sistema
+  /// esquecer que a pessoa estava fora: quem abre o app ao chegar, antes de o
+  /// Android perceber a entrada (leva alguns minutos), perderia a entrada.
   @override
   Future<bool> start({required String tenantId, required String employmentLinkId, required List<WorkArea> areas}) async {
     final config = jsonEncode({
       'tenantId': tenantId,
       'employmentLinkId': employmentLinkId,
       'areas': [
-        for (final a in areas) {'id': a.id, 'latitude': a.latitude, 'longitude': a.longitude, 'radiusM': a.radiusM},
+        // Sempre na mesma ordem: a do servidor não conta como mudança.
+        for (final a in [...areas]..sort((x, y) => x.id.compareTo(y.id))) {'id': a.id, 'latitude': a.latitude, 'longitude': a.longitude, 'radiusM': a.radiusM},
       ],
     });
+    final s = await _call<Map<Object?, Object?>>('status') ?? const {};
+    if (s['watched'] == config && s['watchedAtMs'] is int) {
+      final age = _now().difference(DateTime.fromMillisecondsSinceEpoch(s['watchedAtMs']! as int));
+      if (!age.isNegative && age < _renewAfter) return true;
+    }
     return await _call<bool>('start', {'config': config}) ?? false;
   }
 

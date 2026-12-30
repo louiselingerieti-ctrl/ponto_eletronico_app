@@ -71,8 +71,9 @@ class LocalPunchReminders implements PunchReminders {
 
   /// O canal do alarme que toca (o mesmo nome está em AlarmWindow.kt).
   static const _alarmChannelId = 'ponto_alarme';
+  static const _reminderChannelId = 'ponto_horario_v2';
   static final _reminderChannel = AndroidNotificationDetails(
-    'ponto_horario_v2',
+    _reminderChannelId,
     'Avisos do ponto',
     channelDescription: 'Vibra 5 minutos antes de cada marcação da sua escala.',
     importance: Importance.max,
@@ -325,6 +326,28 @@ class LocalPunchReminders implements PunchReminders {
     } catch (_) {
       return false;
     }
+  }
+
+  @override
+  Future<bool> beforeSilenced() async {
+    try {
+      await _init();
+      final channels = await _android?.getNotificationChannels() ?? const <AndroidNotificationChannel>[];
+      // Só existe depois do primeiro aviso; antes disso não há o que desligar.
+      return channels.any((c) => c.id == _reminderChannelId && (c.importance.value <= Importance.low.value || !c.enableVibration));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> openBeforeSettings() async {
+    try {
+      await _window.invokeMethod<void>('openChannel', {'id': _reminderChannelId});
+    } catch (_) {
+      // sem a tela do Android: fica como está
+    }
+    return beforeSilenced();
   }
 
   @override

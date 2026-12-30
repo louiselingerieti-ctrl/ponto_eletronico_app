@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../shared/theme/tokens.dart';
 import '../../shared/widgets/cdf_widgets.dart';
 import '../punch/punch_controller.dart';
-import '../punch/punch_widgets.dart' show overAppsHelp;
+import '../punch/punch_widgets.dart' show beforeSilencedText, overAppsHelp;
 
 /// Perfil: alarme do ponto. Mostra o que o Android já liberou e oferece
 /// "Permitir" no que falta, mais o teste do som. Cada pedido só sai de um toque.
@@ -21,6 +21,12 @@ class AlarmSettingsCard extends StatelessWidget {
               const H2('Alarme do ponto'),
               const Muted('Toca na hora de cada marcação da sua escala, mesmo no silencioso.', top: 4),
               _PermissionRow(title: 'Notificações', subtitle: 'Para o app poder avisar.', allowed: on, onAllow: controller.enableReminders),
+              if (controller.beforeSilenced)
+                _Row(
+                  title: 'Aviso de 5 minutos antes',
+                  subtitle: beforeSilencedText,
+                  trailing: TextAction('Ligar', onPressed: controller.fixBefore),
+                ),
               _PermissionRow(
                 title: 'Alarmes e lembretes',
                 subtitle: 'Para tocar na hora certa, sem atraso.',

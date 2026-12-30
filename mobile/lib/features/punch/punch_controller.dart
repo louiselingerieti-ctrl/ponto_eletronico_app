@@ -496,6 +496,16 @@ class PunchController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _beforeSilenced = false;
+
+  /// O aviso de 5 min antes está desligado ou silencioso no Android.
+  bool get beforeSilenced => _remindersOn && _beforeSilenced;
+
+  Future<void> fixBefore() async {
+    _beforeSilenced = await _d.reminders.openBeforeSettings();
+    notifyListeners();
+  }
+
   Future<void> testAlarm() => _d.reminders.testAlarm();
 
   /// A pessoa tocou num aviso: o app deve abrir o + Registrar.
@@ -609,6 +619,7 @@ class PunchController extends ChangeNotifier {
       _onTime = _remindersOn && await _d.reminders.exactEnabled();
       _fullScreen = _remindersOn && await _d.reminders.fullScreenEnabled();
       _overApps = _remindersOn && await _d.reminders.overAppsEnabled();
+      _beforeSilenced = _remindersOn && await _d.reminders.beforeSilenced();
     } catch (_) {
       // Sem resposta do aparelho: fica o que já se sabia.
     }
@@ -653,6 +664,7 @@ class PunchController extends ChangeNotifier {
     _onTime = _remindersOn && await _d.reminders.requestExact();
     _fullScreen = _remindersOn && await _d.reminders.fullScreenEnabled();
     _overApps = _remindersOn && await _d.reminders.overAppsEnabled();
+    _beforeSilenced = _remindersOn && await _d.reminders.beforeSilenced();
     await _reschedule();
     notifyListeners();
   }

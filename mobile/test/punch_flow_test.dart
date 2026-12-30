@@ -221,6 +221,13 @@ class FakeReminders implements PunchReminders {
   /// A pessoa toca no aviso, na barra de notificações.
   void tap() => _onTap?.call();
 
+  /// Aviso de 5 min antes desligado no Android; a pessoa liga nos ajustes.
+  bool silenced = false;
+  @override
+  Future<bool> beforeSilenced() async => silenced;
+  @override
+  Future<bool> openBeforeSettings() async => silenced = false;
+
   bool fullScreen = false;
   bool grantFullScreen = true;
   int fullScreenRequests = 0;
@@ -1430,6 +1437,26 @@ void main() {
       expect(find.text('Liberado'), findsNWidgets(4));
       await tapText(t, 'Testar');
       expect(reminders.tests, 1);
+    });
+
+    testWidgets('aviso de 5 min antes desligado no Android: o início diz e o botão leva aos ajustes', (t) async {
+      final (_, _, _, _, reminders) = await pumpReal(t, setup: (_, _, _, r) => r
+        ..on = true
+        ..silenced = true);
+      expect(find.textContaining('O aviso de 5 minutos antes está desligado'), findsOneWidget);
+      expect(reminders.scheduled, isNotEmpty, reason: 'os alarmes seguem agendados');
+      await tapText(t, 'Ligar o aviso de 5 minutos');
+      expect(find.textContaining('O aviso de 5 minutos antes está desligado'), findsNothing);
+    });
+
+    testWidgets('Configurações: aviso de 5 min antes desligado aparece só quando está', (t) async {
+      await pumpReal(t, setup: (_, _, _, r) => r
+        ..on = true
+        ..silenced = true);
+      await openSettings(t);
+      expect(find.text('Aviso de 5 minutos antes'), findsOneWidget);
+      await tapText(t, 'Ligar');
+      expect(find.text('Aviso de 5 minutos antes'), findsNothing);
     });
 
     testWidgets('Configurações: alarme por cima de outros apps; voltar sem liberar explica a configuração restrita', (t) async {
